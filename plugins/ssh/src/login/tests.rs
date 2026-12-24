@@ -4,6 +4,71 @@ use russh::server::{self, Auth};
 
 struct Demo;
 
+type AgentSocket = tokio::io::DuplexStream;
+thread_local! {
+    static AGENT: std::cell::RefCell<Option<Sender<io::Result<AgentSocket>>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn test_agent() -> Option<LocalAgent> {
+    let (client, server) = tokio::io::duplex(8192);
+    AGENT.with_borrow(|tx| tx.as_ref()?.try_send(Ok(server)).ok())?;
+    Some(AgentClient::connect(client).dynamic())
+}
+
+#[test]
+fn key_login_offers_only_after_success_and_reuses_the_matching_identity() {
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let fp = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("id_ed25519");
+    key.write_openssh_file(&file, keys::ssh_key::LineEnding::LF)
+        .unwrap();
+    let login = |answer: Option<Answer>| {
+        let expected = fp.clone();
+        let mut answer = answer;
+        // Each in-memory connection has its own generated host key.
+        let hosts = tempfile::tempdir().unwrap();
+        attempt(
+            hosts.path(),
+            "user",
+            AuthMethod::Key(file.clone()),
+            move |prompt| {
+                let Prompt::AddToAgent { fingerprint } = prompt else {
+                    panic!("unexpected prompt")
+                };
+                assert_eq!(fingerprint, expected);
+                answer.take().expect("unexpected or repeated offer")
+            },
+        )
+        .unwrap();
+    };
+    login(None);
+    let (tx, rx) = async_channel::unbounded();
+    AGENT.set(Some(tx));
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let server = runtime.spawn(keys::agent::server::serve(Box::pin(rx), ()));
+    let identities =
+        || runtime.block_on(async { test_agent().unwrap().request_identities().await.unwrap() });
+    login(Some(Answer::Skip));
+    assert!(identities().is_empty());
+    login(Some(Answer::AddToAgent));
+    let ids = identities();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(ids[0].public_key().key_data(), key.public_key().key_data());
+    // A second sign-in must not prompt to decrypt the same key.
+    key.encrypt(&mut rand::rng(), "test")
+        .unwrap()
+        .write_openssh_file(&file, keys::ssh_key::LineEnding::LF)
+        .unwrap();
+    login(None);
+    AGENT.set(None);
+    runtime.block_on(server).unwrap().unwrap();
+}
+
 #[test]
 fn encrypted_identity_is_portable_but_rotated_material_is_distinct() {
     assert_eq!(encrypted_key_id("a\nb\n"), encrypted_key_id("a\r\nb"));

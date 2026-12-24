@@ -14,7 +14,7 @@ impl Filter {
 }
 
 impl Manager {
-    pub(super) fn open_editor(
+    pub(in crate::remote::profiles) fn open_editor(
         &self,
         profile: Option<u64>,
         page: Page,
@@ -29,6 +29,14 @@ impl Manager {
                 let anchor = if self.sidebar { w.active } else { self.anchor };
                 let form = Self::dialog(store, anchor, page, profile, win, cx);
                 form.update(cx, |m, cx| {
+                    if profile.is_none() && page == Page::Account {
+                        m.user.update(cx, |input, cx| {
+                            input.set_value(w.settings.default_ssh_user.clone(), win, cx)
+                        });
+                        if !w.settings.default_ssh_key.is_empty() {
+                            m.use_key(w.settings.default_ssh_key.clone(), win, cx);
+                        }
+                    }
                     m.chooser_id = chooser;
                     if let Destination::Split(axis) = target {
                         m.set_split(axis, win, cx);

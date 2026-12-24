@@ -284,8 +284,7 @@ impl Guide {
     ) -> Result<Option<(AuthResult, String)>, ConnectError> {
         stage(&self.events, Stage::Key).await?;
         // A pinned key must never silently select another identity from the agent.
-        let mac_agent = cfg!(all(target_os = "macos", not(test)));
-        if mac_agent && matches!(self.method, AuthMethod::Key(_)) {
+        if matches!(self.method, AuthMethod::Key(_)) {
             let known = self
                 .managed
                 .iter()
@@ -355,16 +354,14 @@ impl Guide {
         let answer = ssh
             .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key.clone(), hash))
             .await?;
-        if mac_agent
-            && matches!(
-                answer,
-                AuthResult::Success
-                    | AuthResult::Failure {
-                        partial_success: true,
-                        ..
-                    }
-            )
-        {
+        if matches!(
+            answer,
+            AuthResult::Success
+                | AuthResult::Failure {
+                    partial_success: true,
+                    ..
+                }
+        ) {
             *unlocked = Some(key);
         }
         Ok(Some((answer, fp)))
@@ -373,6 +370,10 @@ impl Guide {
 
 async fn running_agent() -> Option<(LocalAgent, Vec<AgentIdentity>)> {
     tokio::time::timeout(Duration::from_secs(3), async {
+        // A test login must never inspect or modify the developer's agent.
+        #[cfg(test)]
+        let mut client = tests::test_agent()?;
+        #[cfg(not(test))]
         let mut client = local_agent(Agent::OpenSsh).await.ok()?;
         let ids = client.request_identities().await.ok()?;
         Some((client, ids))

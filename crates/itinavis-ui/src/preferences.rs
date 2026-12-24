@@ -137,6 +137,8 @@ struct Preferences {
     profiles: BTreeMap<u64, String>,
     startup_paths: [Entity<InputState>; 2],
     search: Entity<InputState>,
+    default_ssh_user: Entity<InputState>,
+    default_ssh_key: Entity<InputState>,
     icon_pattern: Entity<InputState>,
     plugins: plugins::Plugins,
     associations: Entity<associations::Editor>,
@@ -305,7 +307,12 @@ impl Preferences {
                     }
                 }
             }
-            Section::Import | Section::Servers | Section::Plugins | Section::Associations => (),
+            Section::Servers => {
+                for field in [&self.default_ssh_user, &self.default_ssh_key] {
+                    field.update(cx, |input, cx| input.set_value("", win, cx));
+                }
+            }
+            Section::Import | Section::Plugins | Section::Associations => (),
             Section::PluginOptions => self.plugins.reset(win, cx),
             Section::Bars => {
                 let commands = std::mem::take(&mut self.draft.bars.commands);
@@ -350,6 +357,15 @@ impl Preferences {
             cx.notify();
             return false;
         }
+        let user = self.default_ssh_user.read(cx).value().trim().to_owned();
+        let key = self.default_ssh_key.read(cx).value().to_string();
+        if let Err(message) = remote::validate_ssh_defaults(&user, &key) {
+            self.error = Some(label(message));
+            cx.notify();
+            return false;
+        }
+        self.draft.default_ssh_user = user;
+        self.draft.default_ssh_key = key;
         if !self.save_startup_paths(cx) {
             return false;
         }
@@ -625,10 +641,7 @@ impl Render for Preferences {
                             empty
                                 || matches!(
                                     self.section,
-                                    Section::Servers
-                                        | Section::Import
-                                        | Section::Plugins
-                                        | Section::Associations
+                                    Section::Import | Section::Plugins | Section::Associations
                                 )
                                 || (self.section == Section::PluginOptions
                                     && !self.plugins.can_reset()),
@@ -965,6 +978,13 @@ impl Workspace {
                 pending_import: Default::default(),
                 owner,
                 search,
+                default_ssh_user: cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .default_value(self.settings.default_ssh_user.clone())
+                }),
+                default_ssh_key: cx.new(|cx| {
+                    InputState::new(window, cx).default_value(self.settings.default_ssh_key.clone())
+                }),
                 icon_pattern: cx
                     .new(|cx| InputState::new(window, cx).placeholder("png, jpg, jpeg")),
                 plugins: plugins::Plugins::new(window, cx),

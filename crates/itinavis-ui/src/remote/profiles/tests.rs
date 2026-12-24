@@ -288,6 +288,58 @@ fn defaults_are_inherited_and_batch_changes_are_explicit() {
 }
 
 #[gpui_kit::test]
+async fn server_defaults_seed_only_new_profiles(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let original = catalog::load(&path).unwrap().profiles.remove(0);
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let panel = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(path.clone()), cx);
+            w.update(cx, |w, cx| {
+                w.settings.default_ssh_user = "deploy".into();
+                w.settings.default_ssh_key = "my key".into();
+                Manager::sidebar(w, Some(store), win, cx)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        let form = panel
+            .update(cx, |m, cx| {
+                m.open_editor(None, super::Page::Account, win, cx)
+            })
+            .unwrap();
+        let p = form.read(cx).profile(cx);
+        assert_eq!(p.user, "deploy");
+        assert_eq!(p.private_key, "my key");
+        assert_eq!(p.agent.as_deref(), Some("ssh_only_key"));
+        form.update(cx, |m, cx| m.use_key("other".into(), win, cx));
+        assert_eq!(w.read(cx).settings.default_ssh_key, "my key");
+        w.update(cx, |w, _| w.settings.default_ssh_user = "changed".into());
+        form.update(cx, |m, cx| m.fill_editor(Some(original.id), win, cx));
+        let edited = form.read(cx).profile(cx);
+        assert_eq!(edited.user, original.user);
+        assert_eq!(edited.private_key, original.private_key);
+    })
+    .unwrap();
+    assert_eq!(catalog::load(&path).unwrap().profiles[0], original);
+}
+
+#[gpui_kit::test]
 async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

@@ -40,6 +40,35 @@ async fn open_terminal_settings(
 }
 
 #[gpui_kit::test]
+async fn ssh_defaults_apply_only_after_confirmation(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let (window, workspace) = open_terminal_settings(cx, temp.path()).await;
+    cx.update_window(window, |_, win, cx| {
+        win.click("ssh.sidebar.manager", cx);
+        win.render_frame(cx);
+        for (field, value) in [
+            ("ssh.defaults.user", "deploy"),
+            ("ssh.defaults.key", "my key"),
+        ] {
+            win.click(field, cx);
+            win.input(value, cx);
+        }
+        assert!(workspace.read(cx).settings.default_ssh_user.is_empty());
+        win.click("apply", cx);
+        win.render_frame(cx);
+        let saved = Settings::read();
+        assert_eq!(saved.default_ssh_user, "deploy");
+        assert_eq!(saved.default_ssh_key, "my key");
+        assert!(crate::remote::validate_ssh_defaults("deploy", "id.pub").is_err());
+        assert!(
+            crate::remote::validate_ssh_defaults("deploy", "-----BEGIN OPENSSH PRIVATE KEY-----")
+                .is_err()
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn terminal_encoding_menu_saves_ibm866_and_restores_defaults(cx: &mut TestAppContext) {
     use crate::terminal::encoding::{self, Encoding};
     let temp = tempfile::tempdir().unwrap();

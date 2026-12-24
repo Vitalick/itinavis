@@ -33,15 +33,29 @@ Replace the application files in the existing folder without uninstalling Itinav
 
 ### Default username and SSH key for new servers
 
+**CHECKING**
+
 Let users set a default username and SSH key in the application settings. When they choose **Add server** in **Server list**, prefill the new SSH profile with those values. An override in one profile should apply only to that server. Changing the defaults must leave saved profiles untouched.
 
+- [x] Windows - 0.5.2, UI tests saved both defaults, prefilled a new SSH profile and kept edits local to that profile.
+- [x] Linux - 0.5.2, UI tests saved both defaults, prefilled a new SSH profile and kept edits local to that profile.
+- [ ] macOS - apply default credentials in Settings, edit one new server and check that saved servers keep their values.
+
 ### Adding a key to the SSH agent after sign-in
+
+**CHECKING**
 
 On Linux and Windows, offer to add a key to the local SSH agent after a successful sign-in with that key if the agent is already running. This lets users reuse it for later connections. Declining should leave the current session and the agent's keys unchanged.
 
 **Verification.** On Linux and Windows, sign in with a key while the agent is running with no keys loaded. Decline the offer and check that the agent stays empty. Accept on the next sign-in and check that the key appears. With the agent stopped, no offer should appear.
 
+- [x] Windows - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
+- [x] Linux - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
+- [ ] macOS - sign in twice with a test key and check that adding it to OpenSSH still requires consent and the second sign-in reuses it.
+
 ### Terminal profiles when importing sessions from XML
+
+**IN PROGRESS**
 
 The importer currently copies appearance settings into each connection without saving the named terminal profile for reuse. Preserve how each session gets its appearance and respect the fields selected in **Import settings**.
 

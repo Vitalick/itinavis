@@ -1,7 +1,7 @@
 agent:
   add: "Add key"
-  add_hint: "Other programs using the same agent can use this key without its passphrase until it is removed or the agent stops."
-  add_title: "Add this key to the macOS SSH agent?"
+  add_hint: "Other programs using the same agent can use this key without its passphrase while the agent holds it."
+  add_title: "Add this key to the OpenSSH agent?"
   continue: "Continue"
   failed: "The agent could not add this key. You are still connected."
   skip: "Skip"

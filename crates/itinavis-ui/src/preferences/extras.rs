@@ -415,7 +415,43 @@ impl Preferences {
             .collect()
     }
     pub(super) fn server_page(&self, cx: &Context<Self>) -> Vec<Field> {
-        self.destinations(&[Item::Servers, Item::Sidebar], cx)
+        let mut fields = vec![
+            Field::new(
+                "ssh.defaults.user",
+                Input::new(&self.default_ssh_user)
+                    .id("ssh.defaults.user")
+                    .aria_label(label("ssh.defaults.user"))
+                    .cleanable(true),
+            )
+            .labelled(),
+            Field::new(
+                "ssh.defaults.key",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        div().min_w_0().flex_1().child(
+                            Input::new(&self.default_ssh_key)
+                                .id("ssh.defaults.key")
+                                .aria_label(label("ssh.defaults.key"))
+                                .cleanable(true),
+                        ),
+                    )
+                    .child(
+                        Button::new("ssh-defaults-browse")
+                            .label(label("ssh.credentials.pick_key"))
+                            .on_click(cx.listener(|form, _, win, cx| {
+                                remote::pick_ssh_key(&form.default_ssh_key, win, cx)
+                            })),
+                    ),
+            )
+            .labelled()
+            .hint("ssh.defaults.hint", cx),
+        ];
+        fields.extend(self.destinations(&[Item::Servers, Item::Sidebar], cx));
+        fields
     }
     pub(super) fn import_page(&self, cx: &Context<Self>) -> Vec<Field> {
         let button = |item: Item, title: &'static str| {

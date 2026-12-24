@@ -527,6 +527,12 @@ Click a server to select it. Double-click its name or press **Enter** to open an
 
 Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. Click the checkmark above the list for separate checkboxes. **Manage > Show login and address** adds a second line to each profile. Use the cross in the search field to clear the filter. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
 
+To prefill new SSH profiles, have the path to your private key ready if you use one.
+
+1. Open **Settings > Server manager**. Fill in **Default SSH username** and use **Choose key file** for **Default private key file**. Either field can stay empty. Click **OK**.
+2. Open **Server list** and click **+**. Check the username and key path, then edit them for this server if needed. A default key selects key authentication.
+3. Save the profile. Change the defaults and reopen the saved server. Its username and key should stay the same.
+
 Use **+** in the server list to add a server. The editor shows just one profile. **Save** returns to the list. **Connect** uses the form without saving its changes. To add a server to a group, right-click the group. The folder button creates a group. Right-click empty space in the list to add a server, create a group or import profiles. This menu also works when the list is empty.
 
 Drag the divider to resize the sidebar. A double-click resets its width. The filter switches between all servers, favorites, recent connections and active sessions. **By name** sorts groups and servers within their parent. **Manual** restores the saved order and enables moving servers from the context menu. New groups start collapsed. The sidebar and server picker share selections and restore the order and expanded folders from `ssh-profiles.tree.json`.
@@ -538,7 +544,11 @@ Drag the divider to resize the sidebar. A double-click resets its width. The fil
 
 In **Other ways to sign in**, choose a private key file or an encrypted copy from **Itinavis keys**. Selecting a key starts a new attempt. Cancelling the file picker leaves the current prompt in place. The OpenSSH agent and Pageant on Windows use keys you have already loaded. Use **Server prompts** for a one-time code or a series of questions.
 
-On macOS, after a successful key login, Itinavis can offer to add the key to your running OpenSSH agent. Check the fingerprint and choose **Add key** or **Skip**. Other clients using that agent can use the key until it is removed or the agent stops. Skipping or a failed addition leaves the connection open. No agent is started by Itinavis.
+To reuse a key with OpenSSH on Windows, Linux or macOS, start the local OpenSSH agent before connecting.
+
+1. Sign in with a key that the agent does not yet hold. Check the fingerprint in the prompt after sign-in.
+2. Choose **Add key** to allow other clients of that agent to use the key, or **Skip** to keep it out of the agent. The session stays connected even if the agent cannot add the key.
+3. Run `ssh-add -l` with the same agent to check the fingerprint. The next sign-in can use the matching key from the agent. If the agent is unavailable, Itinavis skips the prompt.
 
 The connection tab shows the current step, prompts, cancellation and retry options. An explicit authentication method takes priority. Automatic sign-in can use the OpenSSH agent, configured or default keys, and an interactive password prompt when supported. Key passphrases and server passwords have separate prompts. By default each secret is used once. Select **Until app exit** or, on Windows, **Windows Credential Manager** before submitting to reuse it after successful sign-in. Passwords belong to the server profile and username. A passphrase applies to the same encrypted key across profiles, even if its file path changes. Replacing or re-encrypting the key requires entering the passphrase again.
 

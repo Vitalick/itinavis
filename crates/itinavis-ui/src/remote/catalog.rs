@@ -282,7 +282,7 @@ pub(super) struct Profile {
     pub prefs: Preferences,
 }
 
-fn valid_name(s: &str) -> bool {
+pub(super) fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.trim() == s && !s.contains(char::is_control)
 }
 

@@ -29,7 +29,7 @@ pub(super) fn pick<T: 'static>(
     .detach();
 }
 
-pub(super) fn pick_for_input(input: &Entity<InputState>, win: &mut Window, cx: &mut App) {
+pub(crate) fn pick_for_input(input: &Entity<InputState>, win: &mut Window, cx: &mut App) {
     input.update(cx, |_, cx| {
         pick(win, cx, |field, result, win, cx| match result {
             Ok(path) => field.set_value(path.to_string_lossy().into_owned(), win, cx),
@@ -44,7 +44,7 @@ pub(super) fn pick_for_input(input: &Entity<InputState>, win: &mut Window, cx: &
     });
 }
 
-fn validate(path: PathBuf) -> Result<PathBuf, &'static str> {
+pub(super) fn validate(path: PathBuf) -> Result<PathBuf, &'static str> {
     // Both the editor and saved profiles use UTF-8. Never replace a character
     // with U+FFFD or silently trim a path to a different file.
     let value = path.to_str().ok_or("server.key_error")?;

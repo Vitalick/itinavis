@@ -1,4 +1,8 @@
 ssh:
+  defaults:
+    user: "Default SSH username"
+    key: "Default private key file"
+    hint: "Prefill new SSH profiles only. You can change these values for each server."
   auth: "Sign in with"
   auth_failed: "Sign-in failed. Check your username, key or password."
   connect: "SSH…"

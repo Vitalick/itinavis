@@ -149,6 +149,10 @@ pub struct Settings {
     pub ask_at_start: bool,
     #[serde(default)]
     pub startup_profile: Option<u64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_ssh_user: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_ssh_key: String,
     #[serde(default)]
     pub viewers: itinavis_viewer::document::Rules,
     #[serde(serialize_with = "write_scheme", deserialize_with = "read_scheme")]
@@ -465,6 +469,8 @@ impl Settings {
             configured: false,
             ask_at_start: false,
             startup_profile: None,
+            default_ssh_user: String::new(),
+            default_ssh_key: String::new(),
             viewers: Default::default(),
             scheme: Scheme::default(),
             terminal_font: None,

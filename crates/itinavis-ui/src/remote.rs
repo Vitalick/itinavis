@@ -2,6 +2,20 @@ mod attempt;
 mod availability;
 mod catalog;
 mod key_picker;
+pub(crate) use key_picker::pick_for_input as pick_ssh_key;
+
+pub(crate) fn validate_ssh_defaults(user: &str, key: &str) -> Result<(), &'static str> {
+    if !user.is_empty() && !catalog::valid_name(user) {
+        return Err("ssh.profile.invalid_user");
+    }
+    if key.contains("PRIVATE KEY-----") || user.contains("PRIVATE KEY-----") {
+        return Err("server.key_error");
+    }
+    if !key.is_empty() {
+        key_picker::validate(key.into())?;
+    }
+    Ok(())
+}
 mod sidebar;
 mod sudo;
 pub(crate) use attempt::Attempt;
