@@ -173,7 +173,12 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     };
     check(cx, true);
     cx.update_window(window, |_, win, cx| {
-        win.press("ctrl-a", cx);
+        let select_all = if cx.platform_info().is_mac() {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        };
+        win.press(select_all, cx);
         win.input("echo updated", cx);
     })
     .unwrap();
