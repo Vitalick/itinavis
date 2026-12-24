@@ -108,6 +108,8 @@ On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also
 
 ### Keep dialogs below the macOS title bar
 
+**IN PROGRESS**
+
 When the main window gets smaller, a modal dialog can slide under the red, yellow and green window controls. Keep the dialog within the area below the title bar as the window resizes. Leave the system controls visible. If space runs out, scroll the dialog content and keep the title and action buttons in reach.
 
 **Verification.** On macOS, open **Settings**, reduce the window height to the minimum and enlarge it again. Repeat with the window already small when opening the dialog. The title and buttons should stay clear of the system controls, and the last setting should remain reachable.
@@ -125,6 +127,16 @@ Clicking a button again should close only its list. Keep both buttons in place. 
 - [x] macOS - 0.5.1, both buttons stayed visible on startup, after closing the last tab and after hiding each list. Editing and saving a command worked without tabs. **Insert into draft** was disabled until a folder with command input opened and disabled again on close.
 - [ ] Windows - Enable the sidebar, close the last tab and toggle both lists. Both buttons should stay visible. Edit and save a command, then check that insertion requires an editable input.
 - [ ] Linux - With the sidebar enabled and no tabs, toggle both lists and edit a command. Both buttons should stay visible and insertion should require an editable input.
+
+### File actions in the pane where they apply
+
+**CHECKING**
+
+Keep the left edge for **Server list** and **Saved commands**. When the vertical toolbar is enabled, show it between two side-by-side panes. In other layouts, make its actions available in **Tabs and pane actions** for the chosen pane without adding another column. Preserve the configured order and shortcuts.
+
+- [x] macOS - 0.5.1, GPUI tests kept the left strip in place in single, stacked and grid layouts. The pane menu opened the new folder dialog for the chosen pane. Two columns kept their divider toolbar.
+- [ ] Windows - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
+- [ ] Linux - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
 
 ## 0.5.2 - Server management
 

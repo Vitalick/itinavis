@@ -261,14 +261,11 @@ impl Workspace {
 
     fn max_server_width(&self, window: &Window) -> Pixels {
         let rem = window.rem_size();
-        let mut rail = if self.settings.bars.rail {
+        let rail = if self.settings.bars.rail {
             rem * 2.
         } else {
             px(0.)
         };
-        if self.settings.bars.vertical && !self.divider_toolbar() {
-            rail += rem * 2.5;
-        }
         let available = (window.viewport_size().width - rail).max(px(0.));
         if self.sidebar_pinned() {
             // Leave a strip of the file pane accessible in compact windows.

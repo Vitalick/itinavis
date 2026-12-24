@@ -1242,13 +1242,6 @@ impl Render for Workspace {
                         }),
                     )
                     .flex()
-                    .when(
-                        !self.expanded
-                            && self.settings.bars.vertical
-                            && self.has_toolbar(menus::Bar::Side)
-                            && !self.divider_toolbar(),
-                        |d| d.child(self.toolbar(menus::Bar::Side, window, cx)),
-                    )
                     .child(self.with_servers(work_area.into_any_element(), window, cx)),
             )
             .when_some(self.settings_error.as_ref(), |d, e| {

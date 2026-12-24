@@ -377,13 +377,48 @@ impl Workspace {
         self.settings.bars.vertical
             && self.has_toolbar(Bar::Side)
             && !self.solo
-            // A grid has no fixed center seam. Moving a segment can change
-            // the outer split axis, so keep its toolbar outside the grid.
+            // Only a single, full-height divider can host the tools.
             && matches!(
                 &self.layout,
                 Layout::Split { axis: SplitAxis::Columns, children }
                     if matches!(children.as_ref(), [Layout::Pane(_), Layout::Pane(_)])
             )
+    }
+
+    pub(crate) fn pane_tools_menu(
+        &mut self,
+        id: tabs::TabId,
+        mut menu: PopupMenu,
+        cx: &mut Context<Self>,
+    ) -> PopupMenu {
+        if !self.settings.bars.vertical || self.divider_toolbar() || !self.has_toolbar(Bar::Side) {
+            return menu;
+        }
+        // Compute availability and dispatch against the same visible tab.
+        self.activate(id, cx);
+        menu = menu.separator();
+        for &item in self.settings.bars.entries(Bar::Side) {
+            if !item.available() {
+                continue;
+            }
+            let owner = cx.weak_entity();
+            menu = menu.item(
+                itinavis_files_ui::menu_item(
+                    item.menu_title(),
+                    item.shortcut(self.settings.legacy_pane_keys),
+                    self.reason(item, cx).map(label),
+                )
+                .checked(self.checked(item, cx))
+                .on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        if w.active == id && w.files.contains_key(&id) {
+                            w.perform(item, win, cx);
+                        }
+                    });
+                }),
+            );
+        }
+        menu
     }
 
     fn tool(

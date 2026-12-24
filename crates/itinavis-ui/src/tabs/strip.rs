@@ -1452,6 +1452,7 @@ impl Workspace {
                             }
                             let subject = current.tabs.iter().copied()
                                 .find(|t| current.marked.contains(t)).unwrap_or(id);
+                            let menu = w.pane_tools_menu(current.active, menu, cx);
                             w.tab_actions(subject, menu.separator(), cx)
                         })
                     }),

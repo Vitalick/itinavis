@@ -298,9 +298,13 @@ Click **+** or choose **File > New tab** for local files, all drives, a local sh
 
 Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. Over a tab bar, the tab itself previews its new position. Over the pane, shading shows where the content will open. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
 
-**Resize four panes**
+**Find the tools for a pane**
 
-If the vertical toolbar is enabled, it sits between two side-by-side panes. When you add a third pane, the toolbar moves to the left of the grid.
+1. In **Settings > Toolbars**, enable **Show vertical toolbar** and click **OK**.
+2. With two panes side by side, use the buttons between them. In other layouts, click the arrow **Tabs and pane actions** in the pane you want to use.
+3. Check that the actions appear in the order configured under **Side**. The server and command buttons stay at the left edge.
+
+**Resize four panes**
 
 1. Start with one pane. Choose **Window > Split side by side**, then **Local files**. Click inside each pane in turn and choose **Window > Split top and bottom**, then **Local files** or **Local terminal**.
 2. Point at either half of a horizontal or vertical divider. The entire connected line lights up. Drag the left edge of the bottom-right pane to the left, or its top edge up, to resize all four panes.

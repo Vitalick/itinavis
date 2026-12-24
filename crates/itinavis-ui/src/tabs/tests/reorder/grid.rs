@@ -107,6 +107,41 @@ async fn grid_snaps_on_a_fresh_drag_from_the_opposite_side_after_restore(cx: &mu
 }
 
 #[gpui_kit::test]
+async fn pane_tools_follow_the_pane_menu_without_moving_the_sidebar(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 1).await;
+    let rail = strip.frame(cx, 0, |win, cx| {
+        let rail = win.find("workspace-rail").bounds();
+        strip.workspace.update(cx, |w, cx| {
+            w.settings.bars.vertical = true;
+            cx.notify();
+        });
+        rail
+    });
+    strip.frame(cx, 0, |win, cx| {
+        assert_eq!(win.find("workspace-rail").bounds(), rail);
+        assert!(win.try_find("side-tools").is_none());
+        strip.workspace.update(cx, |w, cx| w.split(Rows, win, cx));
+    });
+    cx.run_until_parked();
+    strip.frame(cx, 0, |win, cx| {
+        assert_eq!(win.find("workspace-rail").bounds(), rail);
+        assert!(win.try_find("side-tools").is_none());
+        assert_ne!(strip.workspace.read(cx).active, 0);
+        win.click(("tab-list", 0usize), cx);
+    });
+    cx.run_until_parked();
+    strip.frame(cx, 150, |win, cx| {
+        assert_eq!(strip.workspace.read(cx).active, 0);
+        let mut menu = win.within("popup-menu");
+        assert!(menu.find("shortcut-F5").visible());
+        assert!(menu.find("shortcut-F8").visible());
+        menu.click("shortcut-F7", cx);
+    });
+    cx.run_until_parked();
+    strip.frame(cx, 150, |win, cx| assert!(win.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
 async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut TestAppContext) {
     let strip = four_panes(cx).await;
     let panes = |cx: &mut TestAppContext| {
@@ -116,7 +151,11 @@ async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut 
     };
     let initial = panes(cx);
     strip.frame(cx, 0, |win, _| {
-        assert!(win.find("side-tools").bounds().right() <= initial[0].left());
+        assert!(win.try_find("side-tools").is_none());
+        assert_eq!(
+            win.find("workspace-rail").bounds().right(),
+            win.find(("workspace-split", 1usize)).bounds().left()
+        );
     });
     let gap = initial[1].left() - initial[0].right();
     assert!(gap > px(0.));
