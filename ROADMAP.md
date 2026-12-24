@@ -27,6 +27,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 - [x] Windows - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane. After restoring the layout, dragged the opposite half without holding. The segments snapped together and each line lit up in full on hover.
 - [x] Linux - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane. After restoring the layout, dragged the opposite half without holding. The segments snapped together and each line lit up in full on hover.
+- [x] macOS - 0.5.1, GPUI tests moved both dividers in a four-pane grid with the vertical toolbar enabled. Dropping in a gap and pressing Escape preserved the layout. After reopening it, dragging the opposite segment without a hold snapped the dividers back into line and restored full hover highlighting.
 
 ### Smooth scrolling for tabs and drive tiles
 
@@ -38,10 +39,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 - [x] Windows - 0.5.1, wheel and trackpad input moved the strips by pixels. Checked the overlay thumb, selection and reordering of a clipped tab, and the destination folder of a file dropped on it.
 - [x] Linux - 0.5.1, wheel and trackpad input moved the strips by pixels. Checked the overlay thumb, selection and reordering of a clipped tab, and the destination folder of a file dropped on it.
+- [x] macOS - 0.5.1, GPUI tests scrolled both strips by pixels and checked the overlay thumb on hover. A partially visible tab could be selected and reordered, and dropping a file on it targeted the correct folder.
 
 ### System attention requests for background windows
 
-**CHECKING**
+**DONE**
 
 When an event needs the user's attention while they work in another app, ask the OS to signal the relevant Itinavis window without taking keyboard focus. A file conflict waiting for a decision is one possible trigger. Respect system preferences, avoid repeated signals for the same pending event and clear the request when the window becomes active or the event is resolved.
 
@@ -55,7 +57,7 @@ When an event needs the user's attention while they work in another app, ask the
 
 - [x] Windows - 0.5.1, `native_transfer_attention` created a copy conflict in a background window, issued a taskbar request and kept the other window active. Activation or cancellation cleared the request. The active window issued none.
 - [x] Linux - 0.5.1, the same native test under X11/Openbox set the urgency hint without changing focus, cleared the request on activation or cancellation and skipped the active window.
-- [ ] macOS - copy files with **Ask each time** into a folder with a duplicate name. Switch to another app before the conflict. Check the Dock signal and keyboard focus, return and verify the signal stops. Repeat in the foreground and check for no signal.
+- [x] macOS - 0.5.1, each of two background copy conflicts with **Ask each time** issued one AppKit request. The Dock log recorded both signals. Typing continued in another app. Returning to the window or cancelling cleared the request. A foreground conflict issued none.
 
 ### Rectangle selection in every file view
 
@@ -68,6 +70,7 @@ Allow selecting a group of files and folders by dragging from empty space in a f
 
 - [x] Windows - 0.5.1, dragged from empty space in the detailed and brief lists, both icon sizes and the gallery. Shrinking from four items to one updated the marks and byte count. The mark remained after release.
 - [x] Linux - 0.5.1, dragged from empty space in the detailed and brief lists, both icon sizes and the gallery. Shrinking from four items to one updated the marks and byte count. The mark remained after release.
+- [x] macOS - 0.5.1, GPUI tests shrank the rectangle from four items to one in both lists, both icon sizes and the gallery. The marked byte count updated and the last item stayed marked after release.
 
 ### Retry saving file associations after a rollback
 
