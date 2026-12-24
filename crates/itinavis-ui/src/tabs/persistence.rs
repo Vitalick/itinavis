@@ -7,7 +7,7 @@ mod named;
 mod tests;
 mod windows;
 pub(crate) use named::Resume;
-pub(crate) use windows::{LayoutWriter, WindowPlacement, initial_bounds};
+pub(crate) use windows::{LayoutWriter, StartupWindow, WindowPlacement, initial_bounds};
 
 /// An offline placeholder has no listing or running shell. Keep those
 /// properties separately until the user explicitly reopens the provider.

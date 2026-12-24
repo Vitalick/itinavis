@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Workspace, connections, settings, editor and disk usage | [0.5.1](#051---workspace-layout) **IN PROGRESS** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Workspace, connections, settings, editor and disk usage | [0.5.1](#051---workspace-layout) **DONE** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,7 +14,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.1 - Workspace layout
 
-**IN PROGRESS**
+**DONE**
 
 ### Pane layout and dividers
 
@@ -84,7 +84,7 @@ Allow another save immediately after a settings rollback, even when another proc
 
 ### Restoring the main window after restarting on Windows
 
-**IN PROGRESS**
+**DONE**
 
 On Windows, the main window can once again reopen at a smaller size after it was closed while filling the screen. Restore the last display, position, size and maximized state independently of tab restoration. On macOS, restoration appears to work as expected.
 
@@ -92,6 +92,8 @@ On Windows, the main window can once again reopen at a smaller size after it was
 
 - Maximize the main window using the title bar button, close it and start Itinavis again. The window should reopen maximized on the same display.
 - In windowed mode, drag the edges to fill the work area, close the window and restart Itinavis. It should reopen in windowed mode at the same position and size.
+
+- [x] Windows - 0.5.1, in debug and release builds launched with `SW_SHOWNORMAL`, the maximized window reopened maximized on the same display. Restoring down recovered its original bounds. A 3840 × 2088 window filling the work area kept its position, size and windowed mode. Both cases passed with tab restoration on and off.
 
 ### Reopen closed folders in reverse order
 

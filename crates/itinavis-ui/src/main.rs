@@ -1542,7 +1542,8 @@ fn main() {
             .unwrap_or_else(|| tabs::initial_bounds(cx));
         #[cfg(not(windows))]
         let (bounds, display_id) = tabs::initial_bounds(cx);
-        let options = workspace_options(bounds, display_id);
+        let startup_window = tabs::StartupWindow::new(bounds);
+        let options = workspace_options(startup_window.bounds, display_id);
         gpui_kit::open_window(options, cx, move |window, cx| {
             let folder = Location {
                 source: Arc::new(LocalFiles),
@@ -1569,6 +1570,7 @@ fn main() {
             });
             let owner = workspace.downgrade();
             window.on_next_frame(move |win, cx| {
+                startup_window.restore_after_first_frame(win, cx);
                 #[cfg(windows)]
                 if let Some(ack) = acknowledge {
                     let _ = owner.update(cx, |w, cx| {

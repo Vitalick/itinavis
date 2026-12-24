@@ -1,6 +1,58 @@
 use super::*;
 use std::io;
 
+#[cfg(not(windows))]
+mod gpui;
+#[cfg(windows)]
+mod win32;
+
+trait WindowMode {
+    fn minimized(&self) -> bool;
+    fn launcher_forces_normal_window() -> bool;
+}
+
+pub(crate) struct StartupWindow {
+    pub(crate) bounds: WindowBounds,
+    maximize_after_show: bool,
+}
+
+impl StartupWindow {
+    pub(crate) fn new(requested: WindowBounds) -> Self {
+        Self::for_launch(requested, Window::launcher_forces_normal_window())
+    }
+
+    fn for_launch(requested: WindowBounds, forces_normal_window: bool) -> Self {
+        if let WindowBounds::Maximized(rect) = requested
+            && forces_normal_window
+        {
+            return Self {
+                bounds: WindowBounds::Windowed(rect),
+                maximize_after_show: true,
+            };
+        }
+        Self {
+            bounds: requested,
+            maximize_after_show: false,
+        }
+    }
+
+    pub(crate) fn restore_after_first_frame(self, win: &Window, cx: &App) {
+        if !self.maximize_after_show {
+            return;
+        }
+        // GPUI presents the first frame inside the native show task. Queue
+        // the maximize on the UI thread after that task has returned.
+        win.spawn(cx, async |cx| {
+            let _ = cx.update(|win, _| {
+                if !win.minimized() && !win.is_fullscreen() && !win.is_maximized() {
+                    win.zoom_window();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct WindowPlacement {
     monitor: Option<String>,
@@ -17,8 +69,7 @@ impl WindowPlacement {
     pub(crate) fn capture(win: &Window, cx: &App) -> Option<Self> {
         // A minimized Windows window can still report a valid restore
         // rectangle, but no longer reports that it was maximized.
-        #[cfg(windows)]
-        if minimized(win) {
+        if win.minimized() {
             return None;
         }
         let state = win.window_bounds();
@@ -82,20 +133,6 @@ impl WindowPlacement {
         let path = settings::config_file("window.json").ok()?;
         settings::read_json::<Option<Self>>(&path).ok().flatten()
     }
-}
-
-#[cfg(windows)]
-fn minimized(win: &Window) -> bool {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows_sys::Win32::UI::WindowsAndMessaging::IsIconic;
-    let Ok(handle) = HasWindowHandle::window_handle(win) else {
-        return false;
-    };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return false;
-    };
-    // SAFETY: the live GPUI window owns this HWND for the duration of the call.
-    unsafe { IsIconic(handle.hwnd.get() as _) != 0 }
 }
 
 pub(crate) fn initial_bounds(cx: &App) -> (WindowBounds, Option<DisplayId>) {
@@ -203,7 +240,27 @@ impl LayoutWriter {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, WindowBounds, WindowPlacement, point, px, size};
+    use super::{Bounds, StartupWindow, WindowBounds, WindowPlacement, point, px, size};
+
+    #[test]
+    fn only_a_forced_normal_launch_defers_maximizing_the_window() {
+        let rect = Bounds::new(point(px(-1920.), px(0.)), size(px(1920.), px(1040.)));
+        let maximized = WindowBounds::Maximized(rect);
+        let windowed = WindowBounds::Windowed(rect);
+        let deferred = StartupWindow::for_launch(maximized, true);
+        assert_eq!(deferred.bounds, windowed);
+        assert!(deferred.maximize_after_show);
+        for (requested, forced) in [
+            (maximized, false),
+            (windowed, true),
+            (WindowBounds::Fullscreen(rect), true),
+        ] {
+            let startup = StartupWindow::for_launch(requested, forced);
+            assert_eq!(startup.bounds, requested);
+            assert!(!startup.maximize_after_show);
+        }
+    }
+
     #[test]
     fn disconnected_display_and_new_dpi_keep_the_window_visible() {
         let place = WindowPlacement {

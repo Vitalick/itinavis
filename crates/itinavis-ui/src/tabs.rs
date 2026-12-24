@@ -13,7 +13,7 @@ pub(crate) use create::{Content, TabPopup, TabTrigger};
 mod persistence;
 mod selection;
 pub(crate) use persistence::{
-    LayoutWriter, Resume, ResumeView, SavedLayout, WindowPlacement, initial_bounds,
+    LayoutWriter, Resume, ResumeView, SavedLayout, StartupWindow, WindowPlacement, initial_bounds,
 };
 mod strip;
 pub(crate) use strip::DividerDrag;
