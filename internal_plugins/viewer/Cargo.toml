@@ -9,7 +9,7 @@ license.workspace = true
 itinavis = {path = "../../crates/itinavis"}
 itinavis-plugins.workspace = true
 serde = {version = "1", features = ["derive"]}
-itinavis-viewer-sdk = { version = "0.5.1", path = "../../sdk/itinavis-viewer-sdk" }
+itinavis-viewer-sdk = { version = "0.5.2", path = "../../sdk/itinavis-viewer-sdk" }
 itinavis-config = { path = "../../crates/itinavis-config" }
 tempfile = "3"
 

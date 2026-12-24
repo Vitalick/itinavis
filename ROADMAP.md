@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **IN PROGRESS** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,7 +14,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.2 - Server management
 
+**IN PROGRESS**
+
 ### In-place updates on Windows
+
+**IN PROGRESS**
 
 Two attempts to update from 0.5.0 to 0.5.1 through Itinavis failed with Windows Installer error `1639` (“Invalid command line argument”). On the same PC, another attempt succeeded after Windows prompted for administrator approval. Identify and fix the intermittent failure. Request elevation when needed.
 
