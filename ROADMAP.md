@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) **CHECKING** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) **IN PROGRESS** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,7 +14,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.5.1 - Workspace layout
 
-**CHECKING**
+**IN PROGRESS**
 
 ### Pane layout and dividers
 
@@ -77,6 +77,15 @@ Allow another save immediately after a settings rollback, even when another proc
 - [x] Windows - 0.5.1, all eight association tests passed. A second save was blocked during the change and succeeded immediately after rollback with a duplicate handle still open.
 - [x] Linux - 0.5.1, reproduced `WouldBlock` after rollback with a duplicate handle. All eight association tests passed after explicitly releasing the lock.
 - [ ] macOS - run `cargo test --locked -p itinavis-ui preferences::associations::tests`. Check that all eight tests pass, including the immediate retry after rollback with a duplicate handle.
+
+### Restoring the main window after restarting on Windows
+
+On Windows, the main window can once again reopen at a smaller size after it was closed while filling the screen. Restore the last display, position, size and maximized state independently of tab restoration. On macOS, restoration appears to work as expected.
+
+**Verification.** On Windows, repeat both cases with tab restoration enabled and disabled.
+
+- Maximize the main window using the title bar button, close it and start Itinavis again. The window should reopen maximized on the same display.
+- In windowed mode, drag the edges to fill the work area, close the window and restart Itinavis. It should reopen in windowed mode at the same position and size.
 
 ## 0.5.2 - Server management
 
