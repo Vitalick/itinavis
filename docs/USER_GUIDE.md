@@ -558,6 +558,13 @@ If the XML specifies an unknown sign-in method, the session stays checked. Choos
 
 Use **Import settings** to choose fields for all servers or a subset, independently of which sessions you are importing. Open **Details** to change one entry. Clear **All terminal appearance settings** to skip fonts, styles and colors together. You can also keep your own colors while importing the font, keyboard layout and connection settings. The summary counts unsupported fields and manual exclusions separately for checked sessions, including flags set to zero.
 
+To reuse a terminal profile from an XML file with named profiles and individual settings, follow these steps.
+
+1. Open the file under **Import** and check the sessions. Review the profile names in **Details**.
+2. Keep the desired appearance fields under **Import settings** and click **Import selected**.
+3. In **Settings > Terminal > Terminal profiles**, check for a single copy of each referenced profile. A different existing profile with the same name is preserved and the new copy gets a numbered suffix. Sessions with manual values keep **Individual overrides**, even if they look identical.
+4. To share the copy with another SSH server, open **Profile > Terminal profiles**, select its name, click **Apply** and **Save**. Open a new connection to check the appearance.
+
 In the SSH profile editor, open [Terminal profiles](#terminal-profiles) or expand **Individual overrides**. Set the text, background and 16 ANSI colors or copy them from another profile. **Save scheme as** saves these colors immediately. Apply, replace or delete a named copy under **My schemes**. Changing the library leaves previously applied colors intact.
 
 You can remap individual function and navigation keys, Backspace, Delete, Tab and Escape. XML import accepts recognized keyboard layouts and simple named key pairs. Scripts, arbitrary strings and unsupported bindings stay out of the profile. **Offer recording** adds a text or raw output recording option to the SSH tab. Confirm and choose a new file to start. Imported log paths are ignored. Output can include sensitive text echoed by the server.

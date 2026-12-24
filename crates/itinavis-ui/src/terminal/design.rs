@@ -1,4 +1,4 @@
-//! A profile is a snapshot. Editing a copy never changes another connection.
+//! Server profiles may reference a saved design by name or use individual overrides.
 use super::*;
 mod editor;
 mod font_panel;

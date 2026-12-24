@@ -31,6 +31,10 @@ pub struct Session<E, F> {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Report {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub profile_font: bool,
     pub also_sftp: bool,
     pub inherited: bool,
     pub external_key: bool,

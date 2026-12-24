@@ -55,7 +55,7 @@ On Linux and Windows, offer to add a key to the local SSH agent after a successf
 
 ### Terminal profiles when importing sessions from XML
 
-**IN PROGRESS**
+**CHECKING**
 
 The importer currently copies appearance settings into each connection without saving the named terminal profile for reuse. Preserve how each session gets its appearance and respect the fields selected in **Import settings**.
 
@@ -64,7 +64,13 @@ The importer currently copies appearance settings into each connection without s
 
 **Verification.** Import two sessions that share a named terminal profile and a third with the same appearance set manually. Check that the first two share one copy under the original name and the third has only manual overrides.
 
+- [x] Windows - 0.5.2, the XML tests linked two sessions to one named profile, kept matching manual values independent and checked field exclusions and name conflicts.
+- [x] Linux - 0.5.2, the XML tests linked two sessions to one named profile, kept matching manual values independent and checked field exclusions and name conflicts.
+- [ ] macOS - import two references and one matching manual session, reopen the list and change the shared profile. Only the two linked sessions should change.
+
 ### Visible branches in the server tree
+
+**IN PROGRESS**
 
 In **Server list**, indentation alone makes it hard to tell which folder contains a server. Follow the [tree mockup](docs/images/roadmap/sidebar-trees.webp) for both servers and saved commands.
 

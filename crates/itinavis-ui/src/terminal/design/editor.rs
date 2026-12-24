@@ -116,6 +116,12 @@ fn heading(key: &str) -> Div {
 }
 
 impl Editor {
+    pub(crate) fn selected_server_profile(&self) -> Option<&str> {
+        self.editing.as_deref().filter(|name| {
+            self.scope == Scope::Server && self.profiles.get(*name).is_some_and(Option::is_some)
+        })
+    }
+
     pub(crate) fn snapshot(&self) -> (Design, Profiles) {
         let mut profiles = self.profiles.clone();
         if let Some(name) = &self.editing
@@ -141,7 +147,7 @@ impl Editor {
             editing: profiles
                 .entries(&current)
                 .into_iter()
-                .find(|(_, d)| *d == current)
+                .find(|(_, d)| scope != Scope::Server && *d == current)
                 .map(|(n, _)| n),
             selected_design: current.clone(),
             encodings: settings.terminal_encodings.clone(),

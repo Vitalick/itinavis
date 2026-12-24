@@ -55,6 +55,8 @@ pub(super) struct Preferences {
     pub local_dir: Option<String>,
     pub remote_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_profile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_scheme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
@@ -123,6 +125,15 @@ impl Preferences {
     }
 
     pub fn resolved(&self, defaults: &Self) -> Self {
+        // A named server design takes precedence over the server-list appearance.
+        let mut base;
+        let defaults = if self.terminal_profile.is_some() {
+            base = defaults.clone();
+            base.clear_appearance();
+            &base
+        } else {
+            defaults
+        };
         // Choosing a built-in scheme also replaces the defaults' custom palette.
         let inherited = self.terminal_scheme.is_none().then_some(defaults);
         Self {
@@ -172,6 +183,10 @@ impl Preferences {
                 .remote_dir
                 .clone()
                 .or_else(|| defaults.remote_dir.clone()),
+            terminal_profile: self
+                .terminal_profile
+                .clone()
+                .or_else(|| defaults.terminal_profile.clone()),
             terminal_scheme: self
                 .terminal_scheme
                 .clone()
@@ -180,6 +195,13 @@ impl Preferences {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self
+            .terminal_profile
+            .as_deref()
+            .is_some_and(|s| !valid_name(s) || s.chars().count() > 80)
+        {
+            return Err("server.font.style_error");
+        }
         if self.keepalive_max.is_some_and(|v| v > 255) {
             return Err("server.transport.keepalive_max_error");
         }

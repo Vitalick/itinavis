@@ -102,6 +102,22 @@ pub(crate) struct ServerImport {
 }
 
 impl ServerImport {
+    pub(super) fn save_profiles_with(
+        path: PathBuf,
+        before: Catalog,
+        after: Catalog,
+        save: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Catalog> {
+        let mut import = Self {
+            path,
+            before,
+            after,
+            skipped: 0,
+        };
+        import.save_with(save)?;
+        Ok(import.after)
+    }
+
     pub(crate) fn save_with(&mut self, save: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
         if self.before == self.after {
             // Duplicate-only imports must not publish a stale catalog over a later edit.

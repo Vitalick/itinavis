@@ -28,6 +28,7 @@ impl Source {
 }
 use crate::commands::buttons;
 use crate::controls::Checkbox;
+use crate::settings::Settings;
 use gpui_kit::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollStrategy, Styled,
     UniformListScrollHandle, WeakEntity, Window,
@@ -108,6 +109,8 @@ fn blocker(plugin: Plugin) -> Option<&'static str> {
 
 #[derive(Default)]
 struct Report {
+    terminal_profile: Option<String>,
+    profile_font: bool,
     missing: Option<&'static str>,
     also_sftp: bool,
     omitted: BTreeSet<options::Part>,
@@ -398,6 +401,71 @@ impl Plan {
         next.validate()?;
         Ok(next)
     }
+
+    // Work on the selected, filtered copies, never the source rows in the preview.
+    fn link_designs(&self, added: &mut [Profile], settings: &mut Settings) {
+        let rows = self
+            .rows
+            .iter()
+            .filter(|row| row.checked && row.profile.is_some());
+        for (row, server) in rows.zip(added) {
+            let Some(name) = &row.report.terminal_profile else {
+                continue;
+            };
+            let p = &mut server.prefs;
+            if server.storage.is_some()
+                || name.trim() != name
+                || name.is_empty()
+                || name.chars().count() > 80
+                || name.contains(char::is_control)
+            {
+                continue;
+            }
+            let mut source = catalog::Preferences {
+                terminal_scheme: p.terminal_scheme.clone(),
+                foreground: p.foreground,
+                background: p.background,
+                ansi_colors: p.ansi_colors,
+                ..Default::default()
+            };
+            // A reference to a colour scheme does not own the session's font.
+            if row.report.profile_font {
+                source.font_family.clone_from(&p.font_family);
+                source.font_size = p.font_size;
+                source.face = p.face;
+            } else if source.terminal_scheme.is_none() && source.foreground.is_none() {
+                continue;
+            }
+            if source == catalog::Preferences::default() {
+                continue;
+            }
+            let design = source.design(settings);
+            let mut id = name.clone();
+            let mut suffix = 2;
+            while let Some(existing) = settings.terminal_profiles.get(&id) {
+                if existing.as_ref() == Some(&design) {
+                    break;
+                }
+                let tail = format!(" ({suffix})");
+                id = name.chars().take(80 - tail.len()).collect::<String>() + &tail;
+                suffix += 1;
+            }
+            settings
+                .terminal_profiles
+                .entry(id.clone())
+                .or_insert(Some(design));
+            p.terminal_profile = Some(id);
+            p.terminal_scheme = None;
+            p.foreground = None;
+            p.background = None;
+            p.ansi_colors = None;
+            if row.report.profile_font {
+                p.font_family = None;
+                p.font_size = None;
+                p.face = None;
+            }
+        }
+    }
 }
 
 struct Preview {
@@ -631,7 +699,7 @@ impl Manager {
                                 .footer(buttons("legacy.undo.button"))
                                 .on_ok(move |_, win, cx| {
                                     let _ = weak.update(cx, |m, cx| {
-                                        m.commit_legacy(&before, restore.clone(), false, win, cx)
+                                        m.commit_legacy(&before, restore.clone(), None, win, cx)
                                     });
                                     true
                                 })
@@ -646,8 +714,8 @@ impl Manager {
     fn commit_legacy(
         &mut self,
         base: &Catalog,
-        next: Catalog,
-        import: bool,
+        mut next: Catalog,
+        plan: Option<&Plan>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -656,7 +724,41 @@ impl Manager {
             self.import_error("ssh.profile.conflict", cx);
             return;
         }
-        self.save_catalog(next, None, import, win, cx);
+        if let Some(plan) = plan.filter(|plan| plan.xml) {
+            let Some(owner) = self.owner.upgrade() else {
+                return;
+            };
+            let mut settings = owner.read(cx).settings.clone();
+            plan.link_designs(&mut next.profiles[base.profiles.len()..], &mut settings);
+            if settings.terminal_profiles != owner.read(cx).settings.terminal_profiles {
+                let Some(path) = store.path.clone() else {
+                    return;
+                };
+                let result =
+                    super::ServerImport::save_profiles_with(path, base.clone(), next, || {
+                        settings.save()
+                    });
+                match result {
+                    Ok(saved) => {
+                        owner.update(cx, |w, cx| {
+                            w.settings = settings;
+                            w.share_settings(cx);
+                            cx.notify();
+                        });
+                        self.store.update(cx, |store, cx| {
+                            store.replace_data(saved, cx);
+                            store.can_undo_import = true;
+                            store.error = None;
+                            cx.notify();
+                        });
+                        self.error = None;
+                    }
+                    Err(_) => self.import_error("ssh.profile.write_error", cx),
+                }
+                return;
+            }
+        }
+        self.save_catalog(next, None, plan.is_some(), win, cx);
     }
 }
 
@@ -868,7 +970,9 @@ impl Render for Preview {
                             .disabled(count == 0 || pending)
                             .on_click(cx.listener(|p, _, win, cx| {
                                 let _ = p.owner.update(cx, |m, cx| match p.plan.apply(&p.before) {
-                                    Ok(next) => m.commit_legacy(&p.before, next, true, win, cx),
+                                    Ok(next) => {
+                                        m.commit_legacy(&p.before, next, Some(&p.plan), win, cx)
+                                    }
                                     Err(k) => {
                                         m.error = Some(k);
                                         cx.notify()

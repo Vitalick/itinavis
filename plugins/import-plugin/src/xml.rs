@@ -30,6 +30,7 @@ type Users = BTreeMap<String, Option<String>>;
 struct References<'a> {
     users: Users,
     colors: appearance::Colors<'a>,
+    profiles: BTreeMap<&'a str, Option<Node<'a, 'a>>>,
 }
 
 fn credentials(root: Node<'_, '_>) -> Users {
@@ -165,7 +166,7 @@ pub(super) fn parse(text: &str) -> Result<Export, u32> {
     ];
     for node in root.children().filter(|n| n.is_element()) {
         let name = node.attribute("name").unwrap_or("");
-        if matches!(name, "Sessions" | "Credentials") {
+        if matches!(name, "Sessions" | "Credentials" | "Terminal Profiles") {
             continue;
         }
         if let Some(section) = SECTIONS.iter().find(|k| **k == name) {
@@ -174,7 +175,22 @@ pub(super) fn parse(text: &str) -> Result<Export, u32> {
             plan.unknown_sections += 1;
         }
     }
+    let mut profiles = BTreeMap::new();
+    for folder in root
+        .children()
+        .filter(|n| n.has_tag_name("key") && n.attribute("name") == Some("Terminal Profiles"))
+    {
+        for node in folder.children().filter(|n| n.has_tag_name("key")) {
+            if let Some(name) = node.attribute("name") {
+                profiles
+                    .entry(name)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(node));
+            }
+        }
+    }
     let references = References {
+        profiles,
         users: credentials(root),
         colors: appearance::Colors::read(root),
     };
@@ -332,9 +348,30 @@ fn folder_rows(
                     report.review.insert("Emulation".into());
                 }
             }
-            appearance::font(node, &mut prefs, &mut report);
+            let explicit = field(node, "string", "Terminal Profile").filter(|s| !s.is_empty());
+            let named = explicit.and_then(|name| references.profiles.get(name).copied().flatten());
+            let source = named.unwrap_or(node);
+            appearance::font(source, &mut prefs, &mut report);
             behavior::apply(node, &mut prefs, &mut report);
-            references.colors.apply(node, &mut prefs, &mut report);
+            references.colors.apply(source, &mut prefs, &mut report);
+            // Never infer a profile by comparing font or palette values.
+            let name = if named.is_some() {
+                report.profile_font = true;
+                report.review.remove("Terminal Profile");
+                explicit
+            } else if explicit.is_none()
+                && prefs.foreground.is_some()
+                && !report.review.contains("Color Scheme")
+            {
+                field(node, "string", "Color Scheme")
+            } else {
+                None
+            };
+            report.terminal_profile = name
+                .filter(|s| {
+                    !s.is_empty() && s.chars().count() <= 80 && !s.contains(char::is_control)
+                })
+                .map(str::to_owned);
             network::apply(node, &mut prefs, &mut report);
             if let Some(methods) = field(node, "string", "SSH2 Authentications V2") {
                 agent = auth_method(methods).map(str::to_owned);

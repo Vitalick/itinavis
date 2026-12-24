@@ -70,7 +70,49 @@ impl ServerStore {
 }
 
 impl Preferences {
-    fn design(&self, settings: &Settings) -> Design {
+    pub(in crate::remote) fn clear_appearance(&mut self) {
+        self.terminal_profile = None;
+        self.terminal_scheme = None;
+        self.font_family = None;
+        self.font_size = None;
+        self.server_font_size = None;
+        self.face = None;
+        self.terminal_style = None;
+        self.foreground = None;
+        self.background = None;
+        self.ansi_colors = None;
+    }
+
+    fn with_terminal_profile(&self, settings: &Settings) -> std::borrow::Cow<'_, Self> {
+        let Some(design) = self
+            .terminal_profile
+            .as_ref()
+            .and_then(|name| settings.terminal_profiles.get(name))
+            .and_then(Option::as_ref)
+        else {
+            return std::borrow::Cow::Borrowed(self);
+        };
+        let mut p = self.clone();
+        p.font_size.get_or_insert(design.size);
+        p.font_family = p.font_family.or_else(|| design.family.clone());
+        p.face.get_or_insert(design.style.face);
+        p.terminal_style
+            .get_or_insert_with(|| design.style.options.clone());
+        if p.terminal_scheme.is_none() {
+            p.terminal_scheme = Some(design.scheme.key().to_owned());
+            p.foreground = p.foreground.or(design.style.colors.foreground);
+            p.background = p.background.or(design.style.colors.background);
+            p.ansi_colors = p.ansi_colors.or(design.style.colors.ansi);
+        }
+        std::borrow::Cow::Owned(p)
+    }
+
+    pub(super) fn design(&self, settings: &Settings) -> Design {
+        self.with_terminal_profile(settings)
+            .individual_design(settings)
+    }
+
+    fn individual_design(&self, settings: &Settings) -> Design {
         let mut current = Design::application(settings);
         if let Some(scheme) = self.scheme() {
             current.scheme = scheme;
@@ -132,12 +174,13 @@ impl Preferences {
         settings: &Settings,
         cx: &App,
     ) -> (Scheme, terminal::Appearance) {
-        let mut appearance = self.appearance(cx);
+        let prefs = self.with_terminal_profile(settings);
+        let mut appearance = prefs.appearance(cx);
         appearance.inherit(settings, cx);
-        if self.scheme().is_none() {
+        if prefs.scheme().is_none() {
             appearance.inherit_colors(settings);
         }
-        (self.scheme().unwrap_or(settings.scheme), appearance)
+        (prefs.scheme().unwrap_or(settings.scheme), appearance)
     }
 
     pub(in crate::remote) fn appearance(&self, cx: &App) -> terminal::Appearance {
@@ -161,6 +204,7 @@ impl Preferences {
 }
 
 pub(super) struct Form {
+    terminal_profile: Option<String>,
     font: Field,
     size: Field,
     face: Option<Face>,
@@ -221,6 +265,7 @@ impl Form {
             f
         };
         Self {
+            terminal_profile: None,
             font: field(),
             size: field(),
             keepalive_max: field(),
@@ -240,6 +285,7 @@ impl Form {
     }
 
     pub(super) fn load(&mut self, p: &Preferences, win: &mut Window, cx: &mut Context<Manager>) {
+        self.terminal_profile.clone_from(&p.terminal_profile);
         self.face = p.face;
         self.options.clone_from(&p.terminal_style);
         self.logging = p.logging;
@@ -293,6 +339,7 @@ impl Form {
         let retries = text(&self.keepalive_max, cx);
         let read = |f: &Color| f.read(cx).value().map(terminal::packed);
         Preferences {
+            terminal_profile: self.terminal_profile.clone(),
             terminal_scheme: (scheme != "server.inherit").then(|| scheme.to_owned()),
             font_family: (!family.is_empty()).then_some(family),
             font_size: (!size.is_empty()).then(|| size.parse().unwrap_or(0)),
@@ -407,7 +454,19 @@ impl Manager {
         {
             let (next, profiles) = editor.read(cx).snapshot();
             let mut draft = self.appearance.draft(value(&self.scheme, cx), cx);
-            draft.set_design(&before, next);
+            if let Some(name) = editor.read(cx).selected_server_profile() {
+                draft.clear_appearance();
+                draft.terminal_profile = Some(name.to_owned());
+            } else {
+                if draft
+                    .terminal_profile
+                    .as_ref()
+                    .is_some_and(|name| !profiles.contains_key(name))
+                {
+                    draft.terminal_profile = None;
+                }
+                draft.set_design(&before, next);
+            }
             self.load_design(&draft, win, cx);
             let _ = self.owner.update(cx, |w, cx| {
                 if w.settings.terminal_profiles != profiles {
@@ -462,6 +521,13 @@ impl Manager {
         };
         let owner = self.owner.upgrade();
         let settings = owner.as_ref().map(|w| &w.read(cx).settings);
+        let mut size = size;
+        if let Some(settings) = settings
+            && prefs.terminal_profile.is_some()
+        {
+            prefs = prefs.with_terminal_profile(settings).into_owned();
+            size = prefs.terminal_font_size();
+        }
         let scheme = prefs
             .scheme()
             .or_else(|| settings.map(|s| s.scheme))
@@ -518,6 +584,9 @@ impl Manager {
                             })),
                     ),
             );
+            if let Some(name) = &form.terminal_profile {
+                rows = rows.child(div().text_sm().child(name.clone()));
+            }
             if !form.show_overrides {
                 return rows
                     .child(

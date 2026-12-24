@@ -20,6 +20,71 @@ fn hex(data: &[u8]) -> String {
 }
 
 #[test]
+fn named_appearance_is_shared_only_by_explicit_references() {
+    let mut font = [0; 96];
+    font[..4].copy_from_slice(&(-21_i32).to_le_bytes());
+    font[16..20].copy_from_slice(&400_i32.to_le_bytes());
+    font[28] = b'M';
+    let manual = format!(r#"<binary name="Normal Font v2">{}</binary>"#, hex(&font));
+    let source = format!(
+        r#"<VanDyke>
+        <key name="Terminal Profiles"><key name="Build">{manual}</key></key>
+        <key name="Sessions">
+        <key name="One"><string name="Hostname">a.test</string><string name="Protocol Name">SSH2</string><string name="Terminal Profile">Build</string></key>
+        <key name="Two"><string name="Hostname">b.test</string><string name="Protocol Name">SSH2</string><string name="Terminal Profile">Build</string></key>
+        <key name="Three"><string name="Hostname">c.test</string><string name="Protocol Name">SSH2</string>{manual}</key>
+        </key></VanDyke>"#
+    );
+    let base = Catalog::default();
+    let mut plan = Plan::xml(&source, &base).unwrap();
+    let mut settings = crate::settings::Settings::default();
+    let mut next = plan.apply(&base).unwrap();
+    plan.link_designs(&mut next.profiles, &mut settings);
+    assert_eq!(settings.terminal_profiles.len(), 1);
+    let body = serde_json::to_string(&next).unwrap();
+    let next: Catalog = serde_json::from_str(&body).unwrap();
+    for server in &next.profiles[..2] {
+        assert_eq!(server.prefs.terminal_profile.as_deref(), Some("Build"));
+        assert_eq!(server.prefs.font_size, None);
+        assert_eq!(server.prefs.design(&settings).size, 21);
+    }
+    let individual = &next.profiles[2].prefs;
+    assert_eq!(individual.terminal_profile, None);
+    assert_eq!(individual.font_size, Some(21));
+    settings
+        .terminal_profiles
+        .get_mut("Build")
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .size = 18;
+    assert_eq!(next.profiles[0].prefs.design(&settings).size, 18);
+    assert_eq!(individual.design(&settings).size, 21);
+    let mut conflict = plan.apply(&base).unwrap();
+    plan.link_designs(&mut conflict.profiles, &mut settings);
+    assert_eq!(
+        conflict.profiles[0].prefs.terminal_profile.as_deref(),
+        Some("Build (2)")
+    );
+    assert_eq!(settings.terminal_profiles.len(), 2);
+    plan.rows[0].checked = false;
+    plan.rows[1]
+        .report
+        .omitted
+        .extend([Part::Font, Part::Size, Part::Face]);
+    let mut selected = plan.apply(&base).unwrap();
+    settings.terminal_profiles.clear();
+    plan.link_designs(&mut selected.profiles, &mut settings);
+    assert!(settings.terminal_profiles.is_empty());
+    assert!(
+        selected
+            .profiles
+            .iter()
+            .all(|p| p.prefs.terminal_profile.is_none())
+    );
+}
+
+#[test]
 fn normal_font_and_named_palette_are_resolved_without_changing_shared_defaults() {
     let mut font = [0; 96];
     font[..4].copy_from_slice(&(-17_i32).to_le_bytes());
@@ -65,6 +130,23 @@ fn normal_font_and_named_palette_are_resolved_without_changing_shared_defaults()
     );
     assert_eq!(p.ansi_colors.unwrap()[15], 0x0F4567);
     assert!(plan.rows[0].report.review.is_empty());
+    let mut settings = crate::settings::Settings::default();
+    let mut next = plan.apply(&Catalog::default()).unwrap();
+    plan.link_designs(&mut next.profiles, &mut settings);
+    assert_eq!(
+        next.profiles[0].prefs.terminal_profile.as_deref(),
+        Some("Demo")
+    );
+    assert_eq!(next.profiles[0].prefs.font_size, Some(17));
+    assert_eq!(
+        next.profiles[0]
+            .prefs
+            .design(&settings)
+            .style
+            .colors
+            .foreground,
+        Some(0x004567)
+    );
 
     let duplicate = read(&global.repeat(2), &session);
     let row = &duplicate.rows[0];

@@ -298,6 +298,17 @@ impl Preview {
                     }
                 ));
                 let mut terminal = vec![];
+                if let Some(name) = &report.terminal_profile
+                    && (prefs.foreground.is_some()
+                        || prefs.terminal_scheme.is_some()
+                        || (report.profile_font
+                            && (prefs.font_family.is_some()
+                                || prefs.font_size.is_some()
+                                || prefs.face.is_some()
+                                || prefs.ansi_colors.is_some())))
+                {
+                    terminal.push(name.clone());
+                }
                 if let Some(term) = prefs.emulation {
                     terminal.push(term.term().to_string());
                 }

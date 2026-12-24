@@ -148,6 +148,8 @@ impl Plan {
                 return Err("server.groups.error");
             }
             let mut report = Report {
+                terminal_profile: summary.terminal_profile,
+                profile_font: summary.profile_font,
                 also_sftp: summary.also_sftp,
                 inherited: summary.inherited,
                 external_key: summary.external_key,
