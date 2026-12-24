@@ -14,6 +14,14 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.2 - Server management
 
+### In-place updates on Windows
+
+Two attempts to update from 0.5.0 to 0.5.1 through Itinavis failed with Windows Installer error `1639` (“Invalid command line argument”). On the same PC, another attempt succeeded after Windows prompted for administrator approval. Identify and fix the intermittent failure. Request elevation when needed.
+
+Replace the application files in the existing installation folder without uninstalling Itinavis first. Update the version in the existing Windows registration. Leave shortcuts and pins untouched.
+
+**Verification.** Install Itinavis with **For all users** selected. Launch it without elevation and choose **Install and restart**. Decline the administrator prompt and check that the old version still runs. Retry and approve the prompt. The same entry in **Installed apps** should show the new version. The Start menu shortcut should launch it with its last modified time unchanged.
+
 ### Default username and SSH key for new servers
 
 Let users set a default username and SSH key in the application settings. When they choose **Add server** in **Server list**, prefill the new SSH profile with those values. An override in one profile should apply only to that server. Changing the defaults must leave saved profiles untouched.
