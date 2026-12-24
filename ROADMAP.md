@@ -104,17 +104,17 @@ On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also
 
 - [x] macOS - 0.5.1, four presses of `⇧⌘T` restored `C`, `B` and `A` in one pane and stopped. `⌥⌘T` split the pane. Alternating the menu and shortcut restored both folders in the active pane. The shortcut test also passed with tab and pane keys swapped.
 - [ ] Windows - Close two local tabs, then press `Ctrl+Alt+T` twice. Both should reopen in reverse order in one pane. `Ctrl+Shift+T` should still split the pane with default settings.
-- [ ] Linux - Repeat the Windows shortcut check with the default settings.
+- [ ] Linux - With default shortcuts, close two local tabs and press `Ctrl+Alt+T` twice. Verify that they reopen in reverse order in one pane and `Ctrl+Shift+T` splits the pane.
 
 ### Keep dialogs below the macOS title bar
 
-**IN PROGRESS**
+**DONE**
 
 When the main window gets smaller, a modal dialog can slide under the red, yellow and green window controls. Keep the dialog within the area below the title bar as the window resizes. Leave the system controls visible. If space runs out, scroll the dialog content and keep the title and action buttons in reach.
 
 **Verification.** On macOS, open **Settings**, reduce the window height to the minimum and enlarge it again. Repeat with the window already small when opening the dialog. The title and buttons should stay clear of the system controls, and the last setting should remain reachable.
 
-- [ ] macOS - 0.5.1, at 760 × 480 the top edge of **Settings** overlapped the title bar both after resizing and on reopening. **Tabs and shortcuts** scrolled to the last row with the action buttons visible. Retest the top edge in both cases.
+- [x] macOS - 0.5.1, **Settings** stayed below the title bar when resized to 760 × 480, reopened at that size and enlarged again. **Tabs and shortcuts** scrolled to the last row while the actions stayed visible.
 
 ### Servers and commands sidebar in an empty window
 
@@ -134,7 +134,7 @@ Clicking a button again should close only its list. Keep both buttons in place. 
 
 Keep the left edge for **Server list** and **Saved commands**. When the vertical toolbar is enabled, show it between two side-by-side panes. In other layouts, make its actions available in **Tabs and pane actions** for the chosen pane without adding another column. Preserve the configured order and shortcuts.
 
-- [x] macOS - 0.5.1, GPUI tests kept the left strip in place in single, stacked and grid layouts. The pane menu opened the new folder dialog for the chosen pane. Two columns kept their divider toolbar.
+- [x] macOS - 0.5.1, with the vertical toolbar enabled, no extra column appeared on the left. The right pane menu offered `F5` through `F8`. GPUI tests verified single, stacked and grid layouts, the new folder dialog in the chosen pane and the toolbar between two columns.
 - [ ] Windows - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
 - [ ] Linux - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
 
@@ -144,7 +144,7 @@ Keep the left edge for **Server list** and **Saved commands**. When the vertical
 
 Open the editor in place when selecting a command or choosing **New**. Keep the sidebar width and workspace layout unchanged. Return to the same search and page with **Back to commands**.
 
-- [x] macOS - 0.5.1, in a GPUI test, editing a command on page two, going back and choosing **New** kept the sidebar and file pane bounds unchanged. **Back to commands** restored page two.
+- [x] macOS - 0.5.1, opening a command from page two and choosing **New** both kept the sidebar width and file pane position unchanged. **Back to commands** returned to page two each time. The GPUI test also verified the pane bounds.
 - [ ] Windows - Pin **Saved commands**, choose a command on the second page and go back. Check the page and the file pane width, then try **New**.
 - [ ] Linux - Pin **Saved commands**, choose a command on the second page and go back. Check the page and the file pane width, then try **New**.
 

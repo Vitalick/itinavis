@@ -3,13 +3,54 @@ use super::*;
 use gpui_kit::{
     base,
     component::{
-        Icon,
+        Icon, TITLE_BAR_HEIGHT,
         command::{Command, CommandState},
+        dialog::Dialog,
     },
 };
 use std::rc::Rc;
 
 type Change<T> = Rc<dyn Fn(&T, &mut Window, &mut App)>;
+
+/// The macOS viewport includes the system window buttons. Measure the
+/// available area on every render, including while a dialog is already open.
+pub(crate) fn workspace_dialog(
+    dialog: Dialog,
+    win: &Window,
+    cx: &App,
+    width_rems: f32,
+    height_rems: f32,
+) -> Dialog {
+    let viewport = win.viewport_size();
+    let rem = win.rem_size();
+    let dialog = dialog.width((viewport.width - rem * 2.).min(rem * width_rems));
+    if !cx.platform_info().is_mac() {
+        return dialog
+            .centered()
+            .h((viewport.height - rem * 2.).min(rem * height_rems));
+    }
+    let top = TITLE_BAR_HEIGHT + rem / 2.;
+    let available = (viewport.height - top - rem).max(px(0.));
+    let height = available.min(rem * height_rems);
+    dialog
+        .margin_top(top + (available - height) / 2.)
+        .when(height == available, |dialog| dialog.py_2())
+        .h(height)
+}
+
+/// Import forms use a fraction of the window as a margin at each end.
+pub(crate) fn import_dialog_layout(dialog: Dialog, margin: f32, win: &Window, cx: &App) -> Dialog {
+    let height = win.viewport_size().height;
+    if cx.platform_info().is_mac() {
+        let available = (height - TITLE_BAR_HEIGHT).max(px(0.));
+        let inset = (available * margin).max(win.rem_size());
+        dialog
+            .margin_top(TITLE_BAR_HEIGHT + inset)
+            .h((available - inset * 2.).max(px(0.)))
+    } else {
+        dialog.margin_top(height * margin)
+    }
+}
 
 /// Keep Command's search model, focus and keyboard handling. Its internal
 /// input has no suffix slot, so reserve a fixed gutter for a clear button.

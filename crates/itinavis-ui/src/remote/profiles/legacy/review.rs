@@ -70,11 +70,11 @@ impl Preview {
             .collect::<Vec<_>>()
             .join(", ");
         let owner = cx.weak_entity();
-        win.open_dialog(cx, move |d, win, _| {
+        win.open_dialog(cx, move |d, win, cx| {
             let edit = owner.clone();
-            d.title(label("legacy.review.overview"))
+            crate::controls::import_dialog_layout(d, 0.06, win, cx)
+                .title(label("legacy.review.overview"))
                 .width(px(820.).min(win.viewport_size().width * 0.94))
-                .margin_top(win.viewport_size().height * 0.06)
                 .child(status.clone())
                 .when_some(skipped.clone(), |d, notice| {
                     d.child(div().text_sm().child(notice))

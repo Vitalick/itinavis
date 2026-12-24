@@ -680,11 +680,11 @@ impl Preview {
             issues_only: false,
         });
         let content = view.clone();
-        win.open_dialog(cx, move |d, win, _| {
+        win.open_dialog(cx, move |d, win, cx| {
             let width = (win.viewport_size().width * 0.93).min(win.rem_size() * 76.);
-            d.title(label(source.title()))
+            crate::controls::import_dialog_layout(d, 0.035, win, cx)
+                .title(label(source.title()))
                 .width(width)
-                .margin_top(win.viewport_size().height * 0.035)
                 .child(content.clone())
         });
         view

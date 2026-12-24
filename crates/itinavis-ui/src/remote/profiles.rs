@@ -433,10 +433,14 @@ impl Manager {
                 _ => "ssh.profile.new",
             };
             let width = if m.page == Page::Summary { 33. } else { 46. };
+            let mut top = (win.viewport_size().height * 0.055).min(px(52.));
+            if cx.platform_info().is_mac() {
+                top = top.max(gpui_kit::component::TITLE_BAR_HEIGHT + win.rem_size() / 2.);
+            }
             dialog
                 .title(label(title))
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * width))
-                .margin_top((win.viewport_size().height * 0.055).min(px(52.)))
+                .margin_top(top)
                 .overlay_closable(m.page == Page::Summary)
                 .child(content.clone())
         });

@@ -121,12 +121,8 @@ impl Workspace {
             }
         });
         win.open_dialog(cx, move |d, win, cx| {
-            let viewport = win.viewport_size();
-            let rem = win.rem_size();
-            d.centered()
+            crate::controls::workspace_dialog(d, win, cx, 74., 50.)
                 .overlay_closable(false)
-                .width((viewport.width - rem * 2.).min(rem * 74.))
-                .h((viewport.height - rem * 2.).min(rem * 50.))
                 .title(label("import.settings"))
                 .child(form.clone())
                 .footer(form.update(cx, |w, cx| w.footer(cx)))

@@ -53,17 +53,12 @@ pub(crate) fn open(
 ) {
     let form = cx.new(|cx| Editor::new(current, settings, scope, win, cx));
     let apply = Rc::new(apply);
-    win.open_dialog(cx, move |dialog, win, _| {
+    win.open_dialog(cx, move |dialog, win, cx| {
         let apply = apply.clone();
         let body = form.clone();
         let editor = form.clone();
-        let viewport = win.viewport_size();
-        let rem = win.rem_size();
-        dialog
-            .centered()
+        crate::controls::workspace_dialog(dialog, win, cx, 60., 46.)
             .overlay_closable(false)
-            .width((viewport.width - rem * 2.).min(rem * 60.))
-            .h((viewport.height - rem * 2.).min(rem * 46.))
             .title(label("terminal.design.title"))
             .content(move |body_div, _, _| body_div.min_h_0().overflow_hidden().child(body.clone()))
             .footer(

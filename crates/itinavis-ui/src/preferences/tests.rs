@@ -370,6 +370,67 @@ async fn plugin_details_and_workspace_visibility_are_independent(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+async fn mac_settings_fit_below_the_title_bar_on_open_and_resize(cx: &mut TestAppContext) {
+    use gpui_kit::{OperatingSystem, PlatformInfo, PlatformTarget, component::TITLE_BAR_HEIGHT};
+    cx.set_platform_info(PlatformInfo {
+        os: OperatingSystem::Mac,
+        target: PlatformTarget::Native,
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let resize = |cx: &mut TestAppContext, width, height| {
+        cx.simulate_window_resize(window, size(px(width), px(height)));
+        cx.run_until_parked();
+    };
+    let check = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let frame = win.find("surface").bounds();
+            assert!(frame.top() > TITLE_BAR_HEIGHT, "{frame:?}");
+            assert!(frame.bottom() < win.viewport_size().height, "{frame:?}");
+            for id in ["settings-search", "cancel", "apply", "ok"] {
+                let control = win.find(id);
+                assert!(
+                    control.visible() && frame.contains(&control.bounds().center()),
+                    "{id}"
+                );
+            }
+        })
+        .unwrap();
+    };
+    for (width, height) in [(1200., 820.), (760., 480.)] {
+        resize(cx, width, height);
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| w.settings_page(super::Section::Tabs, win, cx));
+        })
+        .unwrap();
+        check(cx);
+        resize(cx, 760., 480.);
+        check(cx);
+        resize(cx, 1200., 820.);
+        check(cx);
+        cx.update_window(window, |_, win, cx| win.click("cancel", cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
     cx: &mut TestAppContext,
 ) {

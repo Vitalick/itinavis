@@ -1010,13 +1010,8 @@ impl Workspace {
         window.open_dialog(cx, move |dialog, win, cx| {
             let form = form.clone();
             let content = form.clone();
-            let viewport = win.viewport_size();
-            let rem = win.rem_size();
-            dialog
-                .centered()
+            crate::controls::workspace_dialog(dialog, win, cx, 84., 57.)
                 .overlay_closable(false)
-                .width((viewport.width - rem * 2.).min(rem * 84.))
-                .h((viewport.height - rem * 2.).min(rem * 57.))
                 .title(label("menu.settings"))
                 // Each column scrolls independently. The default dialog body
                 // adds another scrollbar that would move the sidebar too.

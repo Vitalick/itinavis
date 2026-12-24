@@ -261,13 +261,13 @@ impl Preview {
             rows,
             single,
         });
-        win.open_dialog(cx, move |d, win, _| {
-            d.title(label("legacy.fields.title"))
+        win.open_dialog(cx, move |d, win, cx| {
+            crate::controls::import_dialog_layout(d, 0.05, win, cx)
+                .title(label("legacy.fields.title"))
                 .width(
                     (win.viewport_size().width * 0.94)
                         .min(win.rem_size() * if single.is_some() { 34. } else { 62. }),
                 )
-                .margin_top(win.viewport_size().height * 0.05)
                 .child(editor.clone())
         });
     }
