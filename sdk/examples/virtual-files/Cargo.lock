@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "example-virtual-files"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "itinavis-plugin-sdk",
 ]
 
 [[package]]
 name = "itinavis-plugin-sdk"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde_json",
 ]

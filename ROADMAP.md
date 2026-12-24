@@ -6,13 +6,15 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) **IN PROGRESS** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
 ## 0.5.1 - Workspace layout
+
+**IN PROGRESS**
 
 ### Pane layout and dividers
 
@@ -27,6 +29,8 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - Show a subtle shadow at each edge with more items beyond it. Hide the corresponding shadow at the start or end and both shadows when everything fits.
 
 ### System attention requests for background windows
+
+**IN PROGRESS**
 
 When an event needs the user's attention while they work in another app, ask the OS to signal the relevant Itinavis window without taking keyboard focus. A file conflict waiting for a decision is one possible trigger. Respect system preferences, avoid repeated signals for the same pending event and clear the request when the window becomes active or the event is resolved.
 
