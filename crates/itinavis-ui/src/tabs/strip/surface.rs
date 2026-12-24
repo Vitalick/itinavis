@@ -4,6 +4,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct TabFace {
     pub width: Pixels,
+    pub slot_width: Option<Pixels>,
     pub compact: bool,
     pub dx: Pixels,
     pub preview: bool,
@@ -15,6 +16,7 @@ pub(super) struct TabFace {
 
 pub(super) fn layer(
     geometry: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    clip: Rc<Cell<Option<Bounds<Pixels>>>>,
     lifts: Vec<f32>,
     bottom: bool,
     aura: Option<Arc<RenderImage>>,
@@ -46,45 +48,53 @@ pub(super) fn layer(
 
             // Paint recessed faces first. The sheet casts a shadow back onto
             // them. Clipping here also protects content during a tab switch.
-            win.with_content_mask(Some(ContentMask { bounds: strip }), |win| {
-                for (bounds, lift) in tabs.clone() {
-                    if lift == 0. {
-                        win.paint_quad(fill(bounds, theme.tab.opacity(0.87)).corner_radii(corners));
+            win.with_content_mask(
+                Some(ContentMask {
+                    bounds: clip.get().unwrap_or(strip),
+                }),
+                |win| {
+                    for (bounds, lift) in tabs.clone() {
+                        if lift == 0. {
+                            win.paint_quad(
+                                fill(bounds, theme.tab.opacity(0.87)).corner_radii(corners),
+                            );
+                        }
                     }
-                }
-                let mut sheet = strip;
-                sheet.origin.y += if bottom {
-                    -strip.size.height
-                } else {
-                    strip.size.height
-                };
-                win.paint_drop_shadows(sheet, Corners::default(), &[shadow(depth, 5.)]);
-                for (bounds, lift) in tabs.clone() {
-                    if lift > 0. {
-                        win.paint_drop_shadows(bounds, corners, &[shadow(depth * lift, 8.)]);
+                    let mut sheet = strip;
+                    sheet.origin.y += if bottom {
+                        -strip.size.height
+                    } else {
+                        strip.size.height
+                    };
+                    win.paint_drop_shadows(sheet, Corners::default(), &[shadow(depth, 5.)]);
+                    for (bounds, lift) in tabs.clone() {
+                        if lift > 0. {
+                            win.paint_drop_shadows(bounds, corners, &[shadow(depth * lift, 8.)]);
+                        }
                     }
-                }
 
-                // Reuse the same atlas entry and window coordinates as the
-                // pane, including when a split moves or loses keyboard focus.
-                let viewport = Bounds::new(Point::default(), win.viewport_size());
-                for (bounds, lift) in tabs {
-                    if lift <= 0. {
-                        continue;
+                    // Reuse the same atlas entry and window coordinates as the
+                    // pane, including when a split moves or loses keyboard focus.
+                    let viewport = Bounds::new(Point::default(), win.viewport_size());
+                    for (bounds, lift) in tabs {
+                        if lift <= 0. {
+                            continue;
+                        }
+                        // Same undercoat as the root, including the first frame
+                        // before the texture is ready.
+                        win.paint_quad(fill(bounds, theme.background).corner_radii(corners));
+                        if let Some(image) = &aura {
+                            let _ =
+                                win.paint_image(bounds, viewport, corners, image.clone(), 0, false);
+                        }
+                        if lift < 1. {
+                            win.paint_quad(
+                                fill(bounds, recessed.opacity(1. - lift)).corner_radii(corners),
+                            );
+                        }
                     }
-                    // Same undercoat as the root, including the first frame
-                    // before the texture is ready.
-                    win.paint_quad(fill(bounds, theme.background).corner_radii(corners));
-                    if let Some(image) = &aura {
-                        let _ = win.paint_image(bounds, viewport, corners, image.clone(), 0, false);
-                    }
-                    if lift < 1. {
-                        win.paint_quad(
-                            fill(bounds, recessed.opacity(1. - lift)).corner_radii(corners),
-                        );
-                    }
-                }
-            });
+                },
+            );
         },
     )
     .absolute()

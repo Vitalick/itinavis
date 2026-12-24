@@ -538,7 +538,7 @@ async fn single_tab_fits_title_and_overflow_scrolls_without_changing_focus(
         assert!(win.try_find(("tab", 21usize)).is_none());
         win.scroll(
             ("strip", 0usize),
-            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-800.))),
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-4000.))),
             cx,
         );
     });
@@ -570,6 +570,47 @@ async fn single_tab_fits_title_and_overflow_scrolls_without_changing_focus(
     strip.frame(cx, 0, |win, cx| {
         assert_eq!(strip.workspace.read(cx).active, 1);
         assert!(win.find(("tab", 1usize)).visible());
+    });
+}
+
+#[gpui_kit::test]
+async fn pixel_scroll_keeps_partial_tabs_clickable_and_reorders_the_visible_slot(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 22).await;
+    let [first, second] = strip.tabs(cx, 150, [0, 1]);
+    let delta = second.left() - first.left() + px(25.);
+    strip.frame(cx, 0, |win, cx| {
+        win.scroll(
+            ("strip", 0usize),
+            gpui_kit::ScrollDelta::Pixels(point(-delta, px(0.))),
+            cx,
+        );
+    });
+    let [partial, target] = strip.tabs(cx, 0, [1, 3]);
+    assert!((partial.left() - first.left() + px(25.)).abs() <= px(1.));
+    let grab = partial.center();
+    strip.begin(cx, grab);
+    strip.drag(cx, target.center() - point(px(8.), px(0.)));
+    strip.release(cx, target.center() - point(px(8.), px(0.)));
+    assert_eq!(&strip.order(cx, 0)[..4], &[0, 2, 1, 3]);
+    strip.frame(cx, 150, |win, cx| {
+        win.scroll(
+            ("strip", 0usize),
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(4000.))),
+            cx,
+        );
+    });
+    strip.frame(cx, 0, |win, cx| {
+        win.scroll(
+            ("strip", 0usize),
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), -delta)),
+            cx,
+        );
+    });
+    strip.frame(cx, 0, |win, cx| {
+        win.click(("tab", 2usize), cx);
+        assert_eq!(strip.workspace.read(cx).active, 2);
     });
 }
 
@@ -1041,7 +1082,14 @@ async fn reduced_motion_reorders_overflow_without_moving_hidden_tabs(cx: &mut Te
         let visible = strip.frame(cx, 0, |win, _| {
             order
                 .iter()
-                .take_while(|&&id| !win.find_all(("tab", id)).is_empty())
+                // Drag to the last fully visible face. A partial trailing
+                // tab can extend past the controls and even the window.
+                .take_while(|&&id| {
+                    win.try_find(("tab", id)).is_some_and(|tab| {
+                        tab.bounds().right()
+                            <= win.find(("tab-content", 0usize)).bounds().right() + px(1.)
+                    })
+                })
                 .count()
         });
         assert!((3..order.len()).contains(&visible));

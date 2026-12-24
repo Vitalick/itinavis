@@ -71,6 +71,8 @@ pub(super) struct Drives {
     removal_error: Option<(Drive, String)>,
     actions: Option<(HeaderMenu, Entity<PopupMenu>, Subscription)>,
     place: usize,
+    bar_scroll: ScrollHandle,
+    bar_hovered: bool,
     place_scroll: UniformListScrollHandle,
     sidebar_scroll: UniformListScrollHandle,
 }
@@ -101,6 +103,8 @@ impl Drives {
             removal_error: None,
             actions: None,
             place: 0,
+            bar_scroll: ScrollHandle::default(),
+            bar_hovered: false,
             place_scroll: UniformListScrollHandle::default(),
             sidebar_scroll: UniformListScrollHandle::default(),
         };

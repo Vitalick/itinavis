@@ -24,9 +24,14 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ### Smooth scrolling for tabs and drive tiles
 
+**DONE**
+
 - Scroll the tab strip continuously with the wheel or trackpad, like the drive strip. Avoid jumping by whole tabs. Keep selection, reordering and drop targets aligned with the visible tabs.
 - Give both strips the same thin overlay scrollbar. It should grow slightly on hover without taking up layout space.
 - Show a subtle shadow at each edge with more items beyond it. Hide the corresponding shadow at the start or end and both shadows when everything fits.
+
+- [x] Windows - 0.5.1, wheel and trackpad input moved the strips by pixels. Checked the overlay thumb, selection and reordering of a clipped tab, and the destination folder of a file dropped on it.
+- [x] Linux - 0.5.1, wheel and trackpad input moved the strips by pixels. Checked the overlay thumb, selection and reordering of a clipped tab, and the destination folder of a file dropped on it.
 
 ### System attention requests for background windows
 

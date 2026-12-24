@@ -679,6 +679,7 @@ impl Workspace {
         let slot = &self.files[&id];
         let TabFace {
             width,
+            slot_width,
             compact,
             preview,
             marked,
@@ -748,6 +749,9 @@ impl Workspace {
             })
             .when(self.settings.tab_bar.width == TabWidth::Title, |d| {
                 d.w_auto().min_w(rems(6.)).max_w(width)
+            })
+            .when_some(slot_width, |d, width| {
+                d.flex_none().min_w_0().max_w(width).w(width)
             })
             .relative()
             .left(dx)
@@ -1070,11 +1074,18 @@ impl Workspace {
             first = first.min(left);
             end = end.max(right + 1);
         }
-        let (scroll, from) =
-            view.scroll
-                .page(shown_tabs.len(), limit, end.saturating_sub(limit), first);
+        let overflowing = show && shown_tabs.len() > limit;
+        let (scroll, from, leading) = view.scroll.page(
+            shown_tabs.len(),
+            limit,
+            room,
+            self.settings.tab_bar.width == TabWidth::Fixed,
+            first..end,
+            rem,
+        );
         let original_from = first_slot.unwrap_or(from);
-        let visible = &shown_tabs[from..(from + limit).min(shown_tabs.len())];
+        let slots = ((leading + scroll.room) / scroll.stride).ceil().max(1.) as usize;
+        let visible = &shown_tabs[from..(from + slots).min(shown_tabs.len())];
         let count = if show { visible.len() } else { 1 };
         let measured =
             Badge::active(group, win, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
@@ -1170,8 +1181,9 @@ impl Workspace {
                 let selected = incoming.unwrap_or(selected_id) == tab;
                 let face = TabFace {
                     width,
+                    slot_width: overflowing.then(|| (scroll.stride - TAB_GAP).max(px(1.))),
                     compact,
-                    dx: shifts.get(index).copied().unwrap_or_default(),
+                    dx: shifts.get(index).copied().unwrap_or_default() - leading,
                     preview,
                     marked: view.marked.contains(&tab),
                     selected,
@@ -1193,8 +1205,13 @@ impl Workspace {
             }
         }
         let geometry = Rc::<RefCell<Vec<Bounds<Pixels>>>>::default();
+        let clip = Rc::new(Cell::new(None));
+        let viewport = clip.clone();
+        let slot_bounds = Rc::<RefCell<Vec<Bounds<Pixels>>>>::default();
+        let measured_slots = slot_bounds.clone();
         let surface = surface::layer(
             geometry.clone(),
+            clip.clone(),
             lifts,
             self.settings.tab_bar.bottom,
             aura.cloned(),
@@ -1203,6 +1220,10 @@ impl Workspace {
         let areas = self.window_areas.clone();
         let strip = div()
             .on_children_prepainted(move |mut children, win, cx| {
+                // The clipped row replaces the individual faces in the parent flex layout.
+                if overflowing {
+                    children.splice(2..3, measured_slots.take());
+                }
                 // The background canvas and the grip precede the tab faces.
                 // Paint the live bounds, but hit test the original slots.
                 if let Some(receiver) = &receiver {
@@ -1223,7 +1244,7 @@ impl Workspace {
                     areas.strip(
                         group,
                         if show { &order } else { &[] },
-                        bounds.get(2..2 + count).unwrap_or_default(),
+                        bounds.get(2..2 + count).unwrap_or_default(), clip.get(),
                     );
                 }
                 let Some(measured) = &drop_slots else { return };
@@ -1234,12 +1255,18 @@ impl Workspace {
                 let drag = cx.global::<DockDrag>();
                 if !previewing && matches!(drag.source, Drag::Tab(t) if incoming.is_none() && order.contains(&t)) {
                     // Track the painted offsets separately from the fixed hit zones.
-                    areas.strip(group, &order, tabs);
+                    areas.strip(group, &order, tabs, clip.get());
                 }
                 let mut slots = drag.slots.borrow_mut();
                 drag.pages.borrow_mut().entry(group).or_insert(from);
                 let tabs = slots.entry(group).or_insert_with(|| tabs.to_vec());
-                measured.borrow_mut().clone_from(tabs);
+                // Slide by full face widths, but split only the visible part
+                // of a clipped tab into before/after drop zones.
+                let mut hits = measured.borrow_mut();
+                hits.clone_from(tabs);
+                if let Some(viewport) = clip.get() {
+                    for hit in hits.iter_mut() { *hit = hit.intersect(&viewport); }
+                }
                 let pointer = win.mouse_position();
                 let grip = children[1];
                 let pane = drag.pane.get();
@@ -1254,7 +1281,7 @@ impl Workspace {
                     Drag::Group(_) => drag.target.set(Some(pane)),
                     Drag::Tab(_) => {
                         let x = if show { pointer.x } else { pane.right() };
-                        let index = insertion(tabs, x);
+                        let index = insertion(&hits, x);
                         let next = Some((group, if drag.moving.len() > 1 { original_from + index } else { index }));
                         if drag.over.replace(next) != next {
                             win.request_animation_frame();
@@ -1304,7 +1331,24 @@ impl Workspace {
                     )
                     .on_drag(Drag::Group(group), drag_group.clone()),
             )
-            .children(tabs)
+            .map(|strip| {
+                if overflowing {
+                    strip.child(div()
+                        .on_children_prepainted(move |mut slots, _, _| {
+                            // Exclude the viewport measurement and edge shadow canvases.
+                            slots.remove(0);
+                            slots.pop();
+                            slot_bounds.replace(slots);
+                        })
+                        .id(("tab-content", group)).test_support()
+                        .relative().h_full().w(scroll.room).flex_none().flex().gap(TAB_GAP).items_center().overflow_hidden()
+                        .on_prepaint(move |bounds, _, _| viewport.set(Some(bounds)))
+                        .children(tabs)
+                        .child(itinavis_ui_components::strip::strip_shadows(scroll.clone())))
+                } else {
+                    strip.children(tabs)
+                }
+            })
             .when(!show && !shown_tabs.is_empty(), |d| {
                 let id = selected_id;
                 d.when_some(self.files[&id].privilege_marker(cx), |d, marker| {
@@ -1374,7 +1418,7 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(IconName::ChevronDown)
-                    .when(visible.len() < shown_tabs.len() || !show, |b| {
+                    .when(overflowing || !show, |b| {
                         b.label(shown_tabs.len().to_string())
                     })
                     .tooltip(label("tabs.menu"))

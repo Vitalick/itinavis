@@ -274,7 +274,13 @@ Press **Ctrl+B** to list files in this folder and its subfolders together. The r
 
 **Alt+Enter** opens properties. Copy the path or URI, check the owner and group when available, or change the Windows read-only attribute or Unix permissions where supported. To navigate matching subfolders in two panes, open the two roots and enable **Link folder navigation**. The second pane stays in place if its folder is missing.
 
-Tabs fit their titles while space allows, then shrink and show an ellipsis. Use the wheel or trackpad to scroll. Hover over the tab strip to reveal the scrollbar. The thumb widens when you point at it, and you can drag it in either direction. **Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
+Tabs fit their titles while space allows, then shrink and show an ellipsis. When tabs or drive tiles extend beyond the pane, you can scroll either strip without switching tabs or drives.
+
+1. Move the pointer over the strip and scroll with the wheel or trackpad. A shadow marks each edge with more items beyond it.
+2. Point at the thin scrollbar to widen it and drag the thumb. At the end of the strip, the shadow on that side disappears.
+3. Click the visible part of a tab to activate it. You can also drag it to reorder it or drop files there to review a copy to that folder.
+
+**Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
 
 Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, click **×** beside the count. Right-click a selected tab to group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
 

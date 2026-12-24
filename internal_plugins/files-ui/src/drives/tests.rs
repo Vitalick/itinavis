@@ -436,6 +436,22 @@ async fn drive_tiles_keep_catalog_order_and_offer_hidden_drives_in_overflow(
                 win.find(("drive", 3usize)).bounds().left()
                     > win.find("drive-bar").bounds().right()
             );
+            let bar = win.find("drive-bar").bounds();
+            let x = win.find(("drive", 0usize)).bounds().left();
+            for distance in [-13., 13.] {
+                win.scroll(
+                    "drive-bar",
+                    gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(distance))),
+                    cx,
+                );
+                win.render_frame(cx);
+                let current = win.find(("drive", 0usize)).bounds().left();
+                assert!(
+                    (current - x - px(distance.min(0.))).abs() < px(1.),
+                    "{current:?} vs {x:?}"
+                );
+                assert_eq!(bar, win.find("drive-bar").bounds());
+            }
             if trigger == "drive-selector" {
                 let expected = if cfg!(windows) { "C" } else { "/C" };
                 assert_eq!(win.find("drive-selector-root").label(), Some(expected));

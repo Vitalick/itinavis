@@ -1,5 +1,8 @@
 use super::*;
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{
+    DropdownMenu,
+    strip::{strip_scrollbar, strip_shadows},
+};
 mod browser;
 use gpui_kit::component::{Selectable, tooltip::Tooltip};
 
@@ -220,48 +223,73 @@ impl FilePane {
                         .when(options.drive_bar, |row| {
                             row.child(
                                 div()
-                                    .id("drive-bar")
-                                    .test_support()
-                                    .role(Role::Toolbar)
-                                    .aria_label(label("drives.choose"))
-                                    .flex()
+                                    .id("drive-viewport")
+                                    .relative()
                                     .min_w_0()
-                                    .gap_1()
-                                    .py_0p5()
-                                    .items_center()
-                                    .overflow_x_scroll()
+                                    .flex()
                                     .when(info.is_some(), |d| d.max_w(relative(0.5)))
-                                    .children(self.drives.items.iter().enumerate().map(
-                                        |(i, drive)| {
-                                            let path = drive.root.clone();
-                                            let title = self.drive_title(drive, cx);
-                                            let width =
-                                                if mac_disk_id(drive.device.as_deref()).is_some() {
-                                                    rems(12.)
-                                                } else {
-                                                    rems(5.)
-                                                };
-                                            drive_button(("drive", i), current == Some(drive), cx)
-                                                .when(self.drives.server.is_none(), |b| {
-                                                    Self::drive_context(
-                                                        b,
-                                                        cx.weak_entity(),
-                                                        DriveTarget::Volume(path.clone()),
+                                    .on_hover(cx.listener(|pane, over: &bool, _, cx| {
+                                        pane.drives.bar_hovered = *over;
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .id("drive-bar")
+                                            .test_support()
+                                            .role(Role::Toolbar)
+                                            .aria_label(label("drives.choose"))
+                                            .flex()
+                                            .min_w_0()
+                                            .gap_1()
+                                            .py_0p5()
+                                            .items_center()
+                                            .overflow_x_scroll()
+                                            .track_scroll(&self.drives.bar_scroll)
+                                            .children(self.drives.items.iter().enumerate().map(
+                                                |(i, drive)| {
+                                                    let path = drive.root.clone();
+                                                    let title = self.drive_title(drive, cx);
+                                                    let width =
+                                                        if mac_disk_id(drive.device.as_deref())
+                                                            .is_some()
+                                                        {
+                                                            rems(12.)
+                                                        } else {
+                                                            rems(5.)
+                                                        };
+                                                    drive_button(
+                                                        ("drive", i),
+                                                        current == Some(drive),
+                                                        cx,
                                                     )
-                                                })
-                                                .child(self.drive_image(drive, cx).render())
-                                                .child(
-                                                    div()
-                                                        .max_w(width)
-                                                        .truncate()
-                                                        .child(self.drive_caption(drive, cx)),
-                                                )
-                                                .accessibility_label(title.clone())
-                                                .tooltip(title)
-                                                .on_click(cx.listener(move |pane, _, _, cx| {
-                                                    pane.switch_drive(&path, cx)
-                                                }))
-                                        },
+                                                    .when(self.drives.server.is_none(), |b| {
+                                                        Self::drive_context(
+                                                            b,
+                                                            cx.weak_entity(),
+                                                            DriveTarget::Volume(path.clone()),
+                                                        )
+                                                    })
+                                                    .child(self.drive_image(drive, cx).render())
+                                                    .child(
+                                                        div()
+                                                            .max_w(width)
+                                                            .truncate()
+                                                            .child(self.drive_caption(drive, cx)),
+                                                    )
+                                                    .accessibility_label(title.clone())
+                                                    .tooltip(title)
+                                                    .on_click(cx.listener(move |pane, _, _, cx| {
+                                                        pane.switch_drive(&path, cx)
+                                                    }))
+                                                },
+                                            )),
+                                    )
+                                    .child(strip_shadows(self.drives.bar_scroll.clone()))
+                                    .child(strip_scrollbar(
+                                        "drive-scroll",
+                                        &self.drives.bar_scroll,
+                                        true,
+                                        self.drives.bar_hovered,
                                     )),
                             )
                         })

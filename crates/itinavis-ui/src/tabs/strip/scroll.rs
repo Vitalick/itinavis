@@ -1,22 +1,23 @@
 use super::*;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
+use gpui_kit::component::scroll::ScrollbarHandle;
+use itinavis_ui_components::strip::{scroll_strip, strip_scrollbar};
 
-// The strip renders whole tab slots so insertions and hit tests keep their
-// existing coordinates. Keep fractional offsets for trackpad gestures.
 #[derive(Clone, Default)]
 pub(in crate::tabs) struct TabScroll {
-    position: Rc<Cell<f32>>,
+    position: Rc<Cell<Pixels>>,
     manual: Rc<Cell<bool>>,
     hovered: Rc<Cell<bool>>,
     viewport: Rc<Cell<Bounds<Pixels>>>,
-    visible: usize,
-    total: usize,
+    pub(super) stride: Pixels,
+    pub(super) room: Pixels,
+    overflow: Pixels,
 }
 
 impl TabScroll {
     pub(super) fn preview(&self) -> Self {
         Self {
             position: Rc::new(Cell::new(self.position.get())),
+            manual: Rc::new(Cell::new(self.manual.get())),
             ..Default::default()
         }
     }
@@ -25,35 +26,50 @@ impl TabScroll {
         self.manual.set(false);
     }
 
+    // Only the two edge slots can be clipped. Keep the fractional remainder
+    // in the actual layout so painting, clicks and drop geometry all move together.
     pub(super) fn page(
         &self,
         total: usize,
         limit: usize,
-        first: usize,
-        last: usize,
-    ) -> (Self, usize) {
-        let page = Self {
-            total,
-            visible: limit.min(total),
-            ..self.clone()
-        };
-        let maximum = total.saturating_sub(limit);
-        let mut offset = self.position.get().min(maximum as f32);
-        if !self.manual.get() {
-            offset = offset.clamp(first as f32, last as f32);
+        room: Pixels,
+        fixed: bool,
+        reveal: std::ops::Range<usize>,
+        rem: Pixels,
+    ) -> (Self, usize, Pixels) {
+        let room = room.max(px(1.));
+        let mut stride = (room + TAB_GAP) / limit as f32;
+        if fixed {
+            stride = stride.min(rem * FIXED_WIDTH + TAB_GAP);
         }
-        if maximum == 0 {
+        let overflow = if total > limit {
+            (stride * total as f32 - TAB_GAP - room).max(px(0.))
+        } else {
+            px(0.)
+        };
+        let mut offset = self.position.get().min(overflow);
+        if !self.manual.get() {
+            let first = (stride * reveal.end as f32 - TAB_GAP - room).clamp(px(0.), overflow);
+            let last = (stride * reveal.start as f32).min(overflow);
+            offset = offset.clamp(first.min(last), last);
+        }
+        if overflow == px(0.) {
             self.reveal_active();
             self.hovered.set(false);
         }
         self.position.set(offset);
-        (page, offset.round() as usize)
-    }
-
-    fn set_position(&self, offset: f32) {
-        self.manual.set(true);
-        self.position
-            .set(offset.clamp(0., (self.total - self.visible) as f32));
+        let from = ((offset + px(0.001)) / stride).floor() as usize;
+        let leading = offset - stride * from as f32;
+        (
+            Self {
+                stride,
+                room,
+                overflow,
+                ..self.clone()
+            },
+            from,
+            leading,
+        )
     }
 
     pub(super) fn wrap(
@@ -63,66 +79,36 @@ impl TabScroll {
         bottom: bool,
         cx: &Context<Workspace>,
     ) -> AnyElement {
-        if self.visible == self.total {
+        if self.overflow == px(0.) {
             return strip;
         }
         let bounds = self.viewport.clone();
         let hovered = self.hovered.clone();
-        let mode = if hovered.get() || cx.has_active_drag() {
-            ScrollbarMode::Always
-        } else {
-            ScrollbarMode::Hover
-        };
-        let thickness = px(8.);
-        let scroll = div()
-            .id(("tab-scroll", group))
-            .test_support()
-            .absolute()
-            .left_0()
-            .when(bottom, |d| d.bottom_0())
-            .when(!bottom, |d| d.top_0())
-            .w_full()
-            .h(thickness)
-            .on_prepaint(move |area, _, _| bounds.set(area))
-            .child(
-                Scrollbar::horizontal(&self)
-                    .id(("tab-thumb", group))
-                    .mode(mode)
-                    .styles(move |s| {
-                        s.track(|t| t.width(thickness))
-                            .thumb(|t| t.width(px(3.)).inset(px(1.)))
-                            .thumb_hover(|t| t.width(px(6.)))
-                            .thumb_active(|t| t.width(px(6.)))
-                    }),
-            );
+        let scroll = strip_scrollbar(
+            ("tab-scroll", group),
+            &self,
+            bottom,
+            hovered.get() || cx.has_active_drag(),
+        );
         div()
             .id(("tab-viewport", group))
             .size_full()
             .relative()
+            .on_prepaint(move |area, _, _| bounds.set(area))
             .on_hover(cx.listener(move |_, over: &bool, _, cx| {
                 if hovered.replace(*over) != *over {
                     cx.notify();
                 }
             }))
             .on_scroll(cx.listener(move |_, e: &ScrollEvent, win, cx| {
-                let step = win.rem_size() * 2.;
-                let delta = e.delta.pixel_delta(step);
-                let distance = if delta.x.abs() > delta.y.abs() {
-                    delta.x
-                } else {
-                    delta.y
-                };
-                self.set_position(self.position.get() - distance / step);
-                cx.stop_propagation();
-                cx.notify();
+                if scroll_strip(&self, e, win) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }))
             .child(strip)
             .child(scroll)
             .into_any_element()
-    }
-
-    fn unit(&self) -> Pixels {
-        self.viewport.get().size.width.max(px(1.)) / self.visible.max(1) as f32
     }
 }
 
@@ -132,14 +118,15 @@ impl ScrollbarHandle for TabScroll {
     }
     fn content_size(&self) -> Size<Pixels> {
         size(
-            self.unit() * self.total as f32,
+            self.viewport.get().size.width + self.overflow,
             self.viewport.get().size.height,
         )
     }
     fn offset(&self) -> Point<Pixels> {
-        point(-self.unit() * self.position.get(), px(0.))
+        point(-self.position.get(), px(0.))
     }
     fn set_offset(&self, offset: Point<Pixels>) {
-        self.set_position(-offset.x / self.unit());
+        self.manual.set(true);
+        self.position.set((-offset.x).clamp(px(0.), self.overflow));
     }
 }

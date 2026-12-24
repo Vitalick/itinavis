@@ -71,12 +71,21 @@ impl WindowAreas {
             .then(|| peers.map(|(_, bounds)| *bounds).collect())
     }
 
-    pub(in crate::tabs) fn strip(&self, group: PaneId, ids: &[TabId], rects: &[Bounds<Pixels>]) {
+    pub(in crate::tabs) fn strip(
+        &self,
+        group: PaneId,
+        ids: &[TabId],
+        rects: &[Bounds<Pixels>],
+        clip: Option<Bounds<Pixels>>,
+    ) {
         let mut areas = self.0.borrow_mut();
         let area = areas.entry(group).or_default();
         area.tabs.clear();
-        area.tabs
-            .extend(ids.iter().copied().zip(rects.iter().copied()));
+        area.tabs.extend(
+            ids.iter()
+                .copied()
+                .zip(rects.iter().map(|r| clip.map_or(*r, |v| r.intersect(&v)))),
+        );
     }
 }
 

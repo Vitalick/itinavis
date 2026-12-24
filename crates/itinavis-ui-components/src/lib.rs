@@ -2,6 +2,7 @@
 mod button;
 mod group;
 pub mod motion;
+pub mod strip;
 pub use button::{Button, ButtonCustomVariant};
 pub use group::ButtonGroup;
 mod menu;

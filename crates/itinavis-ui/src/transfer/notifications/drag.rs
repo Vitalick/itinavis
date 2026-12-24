@@ -7,6 +7,57 @@ use itinavis_files::{LocalFiles, Location};
 use std::{fs, path::Path, sync::Arc};
 
 #[gpui_kit::test]
+async fn file_drag_targets_the_partially_visible_tab(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, point, px, size};
+    let temp = tempfile::tempdir().unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let folder = source.at(temp.path().join("target"));
+    fs::create_dir(&folder.path).unwrap();
+    let file = temp.path().join("partial.txt");
+    fs::write(&file, "payload").unwrap();
+    let (window, w) = workspace(cx, &source).await;
+    cx.simulate_window_resize(window, size(px(820.), px(640.)));
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.settings.show_tabs = true;
+            w.create_tab(0, Some(folder.clone()), win, cx);
+            for _ in 0..8 {
+                w.create_tab(w.active, Some(source.clone()), win, cx);
+            }
+            w.select_tab(0, win, cx);
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let left = win.find(("tab", 0usize)).bounds().left();
+        let delta = win.find(("tab", 1usize)).bounds().left() - left + px(35.);
+        win.scroll(
+            ("strip", 0usize),
+            ScrollDelta::Pixels(point(px(0.), -delta)),
+            cx,
+        );
+        win.render_frame(cx);
+        let partial = win.find(("tab", 1usize)).bounds();
+        assert!(partial.left() < left && partial.right() > left);
+        let start = win.find(Arc::<Path>::from(file)).bounds().center();
+        win.drag(start, point(left + px(8.), partial.center().y), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-path").value(), folder.path.to_str());
+        win.press("escape", cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn file_drag_targets_inactive_tabs_and_both_pane_axes(cx: &mut TestAppContext) {
     for axis in [Axis::Columns, Axis::Rows] {
         let temp = tempfile::tempdir().unwrap();
