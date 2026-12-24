@@ -595,7 +595,15 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 [Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
-Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
+**Edit a saved command in an empty window**
+
+1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
+2. Close the last tab. Click **Saved commands** below **Server list** on the left. Click either button again to hide just its list.
+3. Choose a command, edit it and click **Save**. Confirm the replacement, then reopen the list and check the saved text.
+
+**Insert into draft** becomes available when a folder or terminal has an editable command field.
+
+Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 

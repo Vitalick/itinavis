@@ -40,27 +40,38 @@ impl Workspace {
         cx.notify();
     }
 
+    fn command_insert_target<'a>(&'a self, cx: &'a App) -> Option<&'a Entity<TextareaState>> {
+        if !self.settings.command || self.files.is_empty() {
+            return None;
+        }
+        let input = if let Some(dispatch) = &self.command_dispatch {
+            let form = dispatch.read(cx);
+            if form.active != self.active || form.direct || form.sending() || !form.valid_draft(cx)
+            {
+                return None;
+            }
+            &form.input
+        } else {
+            self.file_draft(cx)?
+        };
+        (!input.read(cx).is_composing()).then_some(input)
+    }
+
     fn insert_command(&mut self, text: &str, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(input) = self.command_insert_target(cx).cloned() else {
+            return false;
+        };
+        input.update(cx, |input, cx| {
+            input.replace(text.to_owned(), win, cx);
+            input.focus(win, cx);
+        });
         if let Some(dispatch) = &self.command_dispatch {
-            return dispatch.update(cx, |form, cx| {
-                if form.active != self.active
-                    || form.direct
-                    || form.sending()
-                    || !form.valid_draft(cx)
-                    || form.input.read(cx).is_composing()
-                {
-                    return false;
-                }
-                form.input.update(cx, |input, cx| {
-                    input.replace(text.to_owned(), win, cx);
-                    input.focus(win, cx);
-                });
+            dispatch.update(cx, |form, cx| {
                 form.picker = false;
                 cx.notify();
-                true
             });
         }
-        self.insert_file_draft(text, win, cx)
+        true
     }
 }
 
@@ -322,11 +333,13 @@ impl Render for Library {
         let pinned = owner
             .as_ref()
             .is_some_and(|w| w.read(cx).server_view.commands_pinned);
-        let command = owner.as_ref().is_some_and(|w| w.read(cx).settings.command);
+        let has_target = owner
+            .as_ref()
+            .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
         let name = self.name.read(cx).value();
         let body = self.text.read(cx).value();
         let parameterized = body.contains("{{value}}");
-        let can_insert = command
+        let can_insert = has_target
             && !body.trim().is_empty()
             && (!parameterized || !self.variable.read(cx).value().is_empty());
         let pin_label = label(if pinned {
@@ -551,8 +564,13 @@ impl Render for Library {
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(label(if command {
+                                    .child(label(if has_target {
                                         "snippet.help"
+                                    } else if owner
+                                        .as_ref()
+                                        .is_some_and(|w| w.read(cx).settings.command)
+                                    {
+                                        "snippet.no_target"
                                     } else {
                                         "menu.requires.command"
                                     })),

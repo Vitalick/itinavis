@@ -46,6 +46,7 @@ snippet:
   library: "Saved commands"
   name: "Folder/Name"
   new: "New"
+  no_target: "Open a folder or terminal with command input to insert a draft."
   overwrite: "Replace the saved command?"
   param: "Value for {{value}}"
   pin: "Pin saved commands"

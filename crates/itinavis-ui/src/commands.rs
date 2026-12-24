@@ -466,18 +466,9 @@ impl Workspace {
         self.files.get_mut(&self.active)?.command.as_mut()
     }
 
-    pub(crate) fn insert_file_draft(&self, text: &str, win: &mut Window, cx: &mut App) -> bool {
-        let Some(line) = self.file_command(self.active, cx) else {
-            return false;
-        };
-        if line.input.read(cx).is_composing() || line.opening_ssh {
-            return false;
-        }
-        line.input.update(cx, |field, cx| {
-            field.replace(text.to_owned(), win, cx);
-            field.focus(win, cx);
-        });
-        true
+    pub(crate) fn file_draft(&self, cx: &App) -> Option<&Entity<TextareaState>> {
+        let line = self.file_command(self.active, cx)?;
+        (!line.opening_ssh).then_some(&line.input)
     }
 
     // Kit identifies the input inside a Textarea by its state entity.

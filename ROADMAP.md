@@ -116,11 +116,15 @@ When the main window gets smaller, a modal dialog can slide under the red, yello
 
 ### Servers and commands sidebar in an empty window
 
+**CHECKING**
+
 When **Servers and commands sidebar** is enabled, keep the left strip with **Server list** and **Saved commands** visible before the first tab opens and after the last tab closes. Currently the strip disappears when the server list closes, and saved commands are missing from the empty window.
 
 Clicking a button again should close only its list. Keep both buttons in place. Allow users to browse and edit commands without opening a tab. Keep **Insert into draft** unavailable until there is a suitable input field.
 
-- [ ] macOS - 0.5.1, closing the last tab with the sidebar enabled hid both buttons. Opening **Server list** from the start screen restored only its own button. Closing the list hid the strip again. Check that both buttons stay visible throughout.
+- [x] macOS - 0.5.1, both buttons stayed visible on startup, after closing the last tab and after hiding each list. Editing and saving a command worked without tabs. **Insert into draft** was disabled until a folder with command input opened and disabled again on close.
+- [ ] Windows - Enable the sidebar, close the last tab and toggle both lists. Both buttons should stay visible. Edit and save a command, then check that insertion requires an editable input.
+- [ ] Linux - With the sidebar enabled and no tabs, toggle both lists and edit a command. Both buttons should stay visible and insertion should require an editable input.
 
 ## 0.5.2 - Server management
 

@@ -349,13 +349,7 @@ impl Workspace {
                                 .child(message),
                         )
                     })
-                    .map(|body| {
-                        if self.servers_visible() && Start::Servers.available() {
-                            self.with_servers(body.size_full().into_any_element(), win, cx)
-                        } else {
-                            body.into_any_element()
-                        }
-                    }),
+                    .map(|body| self.with_servers(body.size_full().into_any_element(), win, cx)),
             )
             .when(transfers, |root| root.children(self.operations_panel(cx)))
     }

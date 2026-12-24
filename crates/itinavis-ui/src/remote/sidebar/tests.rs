@@ -118,6 +118,81 @@ async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut Test
 }
 
 #[gpui_kit::test]
+async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1100.), px(760.)));
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("server-button").visible());
+            assert!(win.find("commands-library").visible());
+            win.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click(cx, "server-button");
+    click(cx, "commands-library");
+    click(cx, "server-button");
+    click(cx, "saved-command-0");
+    let check = |cx: &mut TestAppContext, empty: bool| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(workspace.read(cx).files.is_empty(), empty);
+            assert!(win.try_find("server-list").is_none());
+            assert!(win.find("library-panel").visible());
+            assert_ne!(win.find("editor.save").disabled(), Some(true));
+            assert_eq!(win.find("snippet.insert").disabled() == Some(true), empty);
+        })
+        .unwrap();
+    };
+    check(cx, true);
+    click(cx, "pin-library");
+    click(cx, "empty-files");
+    check(cx, false);
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| w.close_tab(w.active, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    check(cx, true);
+    click(cx, "commands-library");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("library-panel").is_none());
+        assert!(win.find("server-button").visible());
+        assert!(win.find("commands-library").visible());
+        workspace.update(cx, |w, cx| {
+            w.settings.bars.rail = false;
+            cx.notify();
+        });
+        win.render_frame(cx);
+        assert!(win.try_find("workspace-rail").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn sidebar_can_stack_and_pin_both_tools_independently(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {

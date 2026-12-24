@@ -180,9 +180,7 @@ impl Workspace {
 
     fn sidebar_pinned(&self) -> bool {
         (self.servers_visible() && self.server_view.pinned)
-            || (self.server_view.commands_visible
-                && self.server_view.commands_pinned
-                && !self.files.is_empty())
+            || (self.server_view.commands_visible && self.server_view.commands_pinned)
     }
 
     fn collapse_floating(&mut self) {
@@ -376,9 +374,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shown = self.servers_visible() && !self.expanded;
-        let library = self.server_view.commands_visible && !self.expanded && !self.files.is_empty();
-        let pinned =
-            (shown && self.server_view.pinned) || (library && self.server_view.commands_pinned);
+        let library = self.server_view.commands_visible && !self.expanded;
+        let pinned = !self.expanded && self.sidebar_pinned();
         let side = self.server_view.right;
         let title = label("ssh.sidebar.servers");
         let panel = |window: &mut Window, cx: &mut Context<Self>| {
@@ -460,31 +457,31 @@ impl Workspace {
                         .bg(cx.theme().sidebar.opacity(0.72))
                         .border_r_1()
                         .border_color(cx.theme().border)
-                        .child(
-                            rail_button(
-                                "server-button",
-                                title.clone(),
-                                assets::IconName::MonitorDot,
-                                shown,
-                                window,
-                                cx,
-                            )
-                            .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
-                            .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
-                        )
-                        .when(!self.files.is_empty(), |d| {
+                        .when(crate::menus::Item::Servers.available(), |d| {
                             d.child(
                                 rail_button(
-                                    "commands-library",
-                                    label("snippet.library"),
-                                    assets::IconName::BookOpen,
-                                    library,
+                                    "server-button",
+                                    title.clone(),
+                                    assets::IconName::MonitorDot,
+                                    shown,
                                     window,
                                     cx,
                                 )
-                                .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
+                                .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
+                                .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
                             )
-                        }),
+                        })
+                        .child(
+                            rail_button(
+                                "commands-library",
+                                label("snippet.library"),
+                                assets::IconName::BookOpen,
+                                library,
+                                window,
+                                cx,
+                            )
+                            .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
+                        ),
                 )
             })
             .child(
