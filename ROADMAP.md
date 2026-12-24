@@ -90,6 +90,15 @@ On Linux and Windows, offer to add a key to the local SSH agent after a successf
 
 **Verification.** On Linux and Windows, sign in with a key while the agent is running with no keys loaded. Decline the offer and check that the agent stays empty. Accept on the next sign-in and check that the key appears. With the agent stopped, no offer should appear.
 
+### Terminal profiles when importing sessions from XML
+
+The importer currently copies appearance settings into each connection without saving the named terminal profile for reuse. Preserve how each session gets its appearance and respect the fields selected in **Import settings**.
+
+- If a session uses a named terminal profile, copy it once to **Terminal profiles** under its original name. Assign that copy to every imported server that used the profile and make it available to other servers.
+- Keep manual settings under **Individual overrides** for that server. Do not create or assign a profile just because the values match.
+
+**Verification.** Import two sessions that share a named terminal profile and a third with the same appearance set manually. Check that the first two share one copy under the original name and the third has only manual overrides.
+
 ### Server list context menu
 
 Allow users to select several servers by dragging across rows in the sidebar with the right mouse button held down. Open the context menu on release.
@@ -108,7 +117,16 @@ Put the connection commands first. Each command should apply to all selected ser
 Group the remaining actions by purpose and show only those that apply to the selection.
 
 - **Profiles and folders** - cut, copy, export selected profiles and create a desktop shortcut where supported.
+- **Reset appearance** - restore the default terminal appearance for one or more selected servers in a single action.
 - **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
+
+### Resetting terminal appearance for several servers
+
+A server can keep using a large font after the user reduces the default font size. It may be unclear why this happens. The font size set manually or in the assigned terminal profile takes precedence. Today the user has to open each server’s settings separately and choose **Inherit appearance**.
+
+In **Server list**, let users select the affected servers, right-click any of them and choose **Reset appearance**. Clear the terminal profile assignment and manual appearance overrides for the entire selection. Keep the saved terminal profiles, unselected servers and all other connection settings unchanged.
+
+**Verification.** Set a large font manually on five servers and through a shared terminal profile on two more. Reset all five and one of the two that share the profile. Open new sessions and check that the six selected servers use the default font and follow subsequent changes to its size. The seventh should still use the large font from the shared profile.
 
 ## 0.5.3 - Terminal controls
 
