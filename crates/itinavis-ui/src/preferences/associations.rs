@@ -131,11 +131,22 @@ fn encode(original: &str, rules: &[Rule]) -> String {
     result
 }
 
+#[derive(Debug)]
+struct AssociationLock(fs::File);
+
+impl Drop for AssociationLock {
+    fn drop(&mut self) {
+        // Closing the file alone can leave a lock held by a child process
+        // between fork and exec. Release it when the transaction ends.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Keep the lock until the other settings have committed. Rollback must
 /// not overwrite a newer file from an editor that ignores our lock.
 #[derive(Debug)]
 pub(super) struct Pending {
-    _lock: fs::File,
+    _lock: AssociationLock,
     before: Config,
     updated: String,
 }
@@ -186,6 +197,7 @@ impl Config {
             .write(true)
             .open(self.path.with_extension("conf.lock"))?;
         lock.try_lock()?;
+        let lock = AssociationLock(lock);
         if Self::read(self.path.clone())?.previous != self.previous {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
@@ -639,6 +651,23 @@ mod tests {
             io::ErrorKind::ResourceBusy
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), "# External edit");
+    }
+
+    #[test]
+    fn rollback_releases_the_lock_even_with_a_duplicate_handle() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("viewers.conf");
+        let config = Config::read(path).unwrap();
+        let pending = config.save(&[example()]).unwrap().unwrap();
+        // Simulate a child retaining a copy of the file until exec.
+        let duplicate = pending._lock.0.try_clone().unwrap();
+        assert_eq!(
+            config.save(&[example()]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        pending.restore().unwrap();
+        config.save(&[example()]).unwrap().unwrap();
+        drop(duplicate);
     }
 
     #[test]

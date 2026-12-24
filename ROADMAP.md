@@ -68,6 +68,16 @@ Allow selecting a group of files and folders by dragging from empty space in a f
 - [x] Windows - 0.5.1, dragged from empty space in the detailed and brief lists, both icon sizes and the gallery. Shrinking from four items to one updated the marks and byte count. The mark remained after release.
 - [x] Linux - 0.5.1, dragged from empty space in the detailed and brief lists, both icon sizes and the gallery. Shrinking from four items to one updated the marks and byte count. The mark remained after release.
 
+### Retry saving file associations after a rollback
+
+**CHECKING**
+
+Allow another save immediately after a settings rollback, even when another process still holds a duplicate of the lock file handle. Keep concurrent saves blocked until the first change is complete and preserve edits made outside Itinavis.
+
+- [x] Windows - 0.5.1, all eight association tests passed. A second save was blocked during the change and succeeded immediately after rollback with a duplicate handle still open.
+- [x] Linux - 0.5.1, reproduced `WouldBlock` after rollback with a duplicate handle. All eight association tests passed after explicitly releasing the lock.
+- [ ] macOS - run `cargo test --locked -p itinavis-ui preferences::associations::tests`. Check that all eight tests pass, including the immediate retry after rollback with a duplicate handle.
+
 ## 0.5.2 - Server management
 
 ### Default username and SSH key for new servers
