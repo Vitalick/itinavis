@@ -6,10 +6,14 @@ struct Demo;
 
 type AgentSocket = tokio::io::DuplexStream;
 thread_local! {
+    static ISOLATED_OPENSSH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static AGENT: std::cell::RefCell<Option<Sender<io::Result<AgentSocket>>>> = const { std::cell::RefCell::new(None) };
 }
 
-pub(super) fn test_agent() -> Option<LocalAgent> {
+pub(super) async fn test_agent() -> Option<LocalAgent> {
+    if ISOLATED_OPENSSH.get() {
+        return local_agent(Agent::OpenSsh).await.ok();
+    }
     let (client, server) = tokio::io::duplex(8192);
     AGENT.with_borrow(|tx| tx.as_ref()?.try_send(Ok(server)).ok())?;
     Some(AgentClient::connect(client).dynamic())
@@ -17,6 +21,20 @@ pub(super) fn test_agent() -> Option<LocalAgent> {
 
 #[test]
 fn key_login_offers_only_after_success_and_reuses_the_matching_identity() {
+    check_key_login(false);
+}
+
+#[test]
+#[ignore = "requires a disposable empty OpenSSH agent in an isolated OS account"]
+fn isolated_openssh_agent() {
+    assert_eq!(
+        std::env::var("ITINAVIS_DISPOSABLE_AGENT").as_deref(),
+        Ok("1")
+    );
+    check_key_login(true);
+}
+
+fn check_key_login(system: bool) {
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     let fp = key.public_key().fingerprint(HashAlg::Sha256).to_string();
     let dir = tempfile::tempdir().unwrap();
@@ -43,16 +61,28 @@ fn key_login_offers_only_after_success_and_reuses_the_matching_identity() {
         .unwrap();
     };
     login(None);
-    let (tx, rx) = async_channel::unbounded();
-    AGENT.set(Some(tx));
+    ISOLATED_OPENSSH.set(system);
     let runtime = Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
         .build()
         .unwrap();
-    let server = runtime.spawn(keys::agent::server::serve(Box::pin(rx), ()));
-    let identities =
-        || runtime.block_on(async { test_agent().unwrap().request_identities().await.unwrap() });
+    let server = (!system).then(|| {
+        let (tx, rx) = async_channel::unbounded();
+        AGENT.set(Some(tx));
+        runtime.spawn(keys::agent::server::serve(Box::pin(rx), ()))
+    });
+    let identities = || {
+        runtime.block_on(async {
+            test_agent()
+                .await
+                .unwrap()
+                .request_identities()
+                .await
+                .unwrap()
+        })
+    };
+    assert!(identities().is_empty());
     login(Some(Answer::Skip));
     assert!(identities().is_empty());
     login(Some(Answer::AddToAgent));
@@ -66,7 +96,10 @@ fn key_login_offers_only_after_success_and_reuses_the_matching_identity() {
         .unwrap();
     login(None);
     AGENT.set(None);
-    runtime.block_on(server).unwrap().unwrap();
+    ISOLATED_OPENSSH.set(false);
+    if let Some(server) = server {
+        runtime.block_on(server).unwrap().unwrap();
+    }
 }
 
 #[test]

@@ -372,7 +372,7 @@ async fn running_agent() -> Option<(LocalAgent, Vec<AgentIdentity>)> {
     tokio::time::timeout(Duration::from_secs(3), async {
         // A test login must never inspect or modify the developer's agent.
         #[cfg(test)]
-        let mut client = tests::test_agent()?;
+        let mut client = tests::test_agent().await?;
         #[cfg(not(test))]
         let mut client = local_agent(Agent::OpenSsh).await.ok()?;
         let ids = client.request_identities().await.ok()?;

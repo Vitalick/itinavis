@@ -51,6 +51,8 @@ On Linux and Windows, offer to add a key to the local SSH agent after a successf
 
 - [x] Windows - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
 - [x] Linux - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
+- [x] Windows Sandbox - 0.5.2, tested against an empty Windows OpenSSH service. Declining kept it empty, accepting added one matching key and signing in again reused it after the key file was encrypted.
+- [x] Linux - 0.5.2, repeated the same sign-ins with an isolated OpenSSH `ssh-agent`. Only the accepted key appeared and the next sign-in used it.
 - [ ] macOS - sign in twice with a test key and check that adding it to OpenSSH still requires consent and the second sign-in reuses it.
 
 ### Terminal profiles when importing sessions from XML
