@@ -30,7 +30,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ### System attention requests for background windows
 
-**IN PROGRESS**
+**CHECKING**
 
 When an event needs the user's attention while they work in another app, ask the OS to signal the relevant Itinavis window without taking keyboard focus. A file conflict waiting for a decision is one possible trigger. Respect system preferences, avoid repeated signals for the same pending event and clear the request when the window becomes active or the event is resolved.
 
@@ -41,6 +41,10 @@ When an event needs the user's attention while they work in another app, ask the
 | Linux | Request attention through the desktop environment or window manager where supported. |
 
 **Verification.** On each platform, trigger the event with Itinavis in the background. Typing should continue in the foreground app. Return to the affected window and check that the signal stops. Repeat with that window active and check that no signal is requested.
+
+- [x] Windows - 0.5.1, `native_transfer_attention` created a copy conflict in a background window, issued a taskbar request and kept the other window active. Activation or cancellation cleared the request. The active window issued none.
+- [x] Linux - 0.5.1, the same native test under X11/Openbox set the urgency hint without changing focus, cleared the request on activation or cancellation and skipped the active window.
+- [ ] macOS - copy files with **Ask each time** into a folder with a duplicate name. Switch to another app before the conflict. Check the Dock signal and keyboard focus, return and verify the signal stops. Repeat in the foreground and check for no signal.
 
 ### Rectangle selection in every file view
 

@@ -263,8 +263,11 @@ impl Workspace {
             workspace.menus.cancel_alt();
             if !win.is_window_active() {
                 Self::cancel_tab_capture(win, cx);
-            } else if cx.platform_info().is_mac() {
-                cx.notify();
+            } else {
+                workspace.transfers.attention.clear(win);
+                if cx.platform_info().is_mac() {
+                    cx.notify();
+                }
             }
         })
         .detach();

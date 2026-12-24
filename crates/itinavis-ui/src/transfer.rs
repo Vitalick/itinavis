@@ -1,4 +1,5 @@
 use super::*;
+mod attention;
 mod clipboard;
 mod decisions;
 mod destination;
@@ -51,6 +52,7 @@ pub(super) struct Transfers {
     selected: Option<usize>,
     scroll: ScrollHandle,
     ticker: Option<Task<()>>,
+    pub(super) attention: attention::Attention,
     exit: exit::Exit,
     decision: Option<gpui_kit::component::dialog::DialogId>,
 }
@@ -633,6 +635,15 @@ impl Workspace {
     }
 
     pub(super) fn schedule_transfers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfers.exit.stopping()
+            || !self
+                .transfers
+                .jobs
+                .iter()
+                .any(|j| j.running() && j.progress.waiting())
+        {
+            self.transfers.attention.clear(window);
+        }
         while let Some((id, work, progress)) = self.transfers.next(self.settings.serial) {
             let (target, moved_from) = work.refresh_targets();
             // A paused or slow network stream must not occupy a GPUI executor thread.
@@ -709,6 +720,9 @@ impl Workspace {
                                 Some(job.id)
                             });
                             if let Some(id) = pending {
+                                if !w.transfers.exit.stopping() {
+                                    w.transfers.attention.request(win);
+                                }
                                 w.transfers.reveal(id);
                                 w.schedule_transfers(win, cx);
                             }

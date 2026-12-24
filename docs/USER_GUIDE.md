@@ -446,6 +446,12 @@ On Windows and macOS, dragging back onto the original pane or tab and releasing 
 
 Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.
 
+**Resolve a background conflict**
+
+1. When copying to a folder that already contains a file with the same name, choose **Ask each time** and start the copy.
+2. If you switch to another application before the conflict, Itinavis asks the desktop to signal the waiting window. Your typing stays in the other application. The signal depends on system settings and desktop support.
+3. Return to Itinavis and choose **Resolve** in **Operations**. Make a choice and check that the job leaves **Needs a decision**. Returning to the window or cancelling the job clears the request.
+
 You can also drop files on a folder row in the same pane or drag them in from File Explorer. Pasting into a file list targets its open folder. When files come from several folders, confirm each source folder separately. For remote files, keep the source tab connected until you paste.
 
 On compatible SSH servers, Itinavis asks the server to copy the data using the SFTP `copy-data` extension. File contents stay on the server during the copy. This works across separate connections regardless of their display names when the endpoint, verified host key, login, route and filesystem context match. Elevated sessions, incompatible servers and resumed transfers use the client data path. Optional content verification reads both files through the client.

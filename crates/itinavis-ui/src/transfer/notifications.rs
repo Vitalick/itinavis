@@ -1,3 +1,5 @@
+#[cfg(any(windows, target_os = "linux"))]
+mod attention;
 mod drag;
 mod exchange;
 mod exit;
