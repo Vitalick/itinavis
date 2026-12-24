@@ -70,7 +70,7 @@ The importer currently copies appearance settings into each connection without s
 
 ### Visible branches in the server tree
 
-**IN PROGRESS**
+**CHECKING**
 
 In **Server list**, indentation alone makes it hard to tell which folder contains a server. Follow the [tree mockup](docs/images/roadmap/sidebar-trees.webp) for both servers and saved commands.
 
@@ -79,7 +79,13 @@ In **Server list**, indentation alone makes it hard to tell which folder contain
 
 **Verification.** Expand two nested folders, each with a server of the same name. Search for that name, then collapse one folder. In both themes the remaining server should be easy to trace to its parent, with no stray lines.
 
+- [x] Windows - 0.5.2, 22 sidebar and selection tests passed, including branch endpoints, filtering identical names and collapsing a nested folder in both themes, and reopening a command folder.
+- [x] Linux - 0.5.2, 22 sidebar and selection tests passed, including branch endpoints, filtering identical names and collapsing a nested folder in both themes, and reopening a command folder.
+- [ ] macOS - check the line endpoints and checkbox alignment on nested search results in both themes, including two-line rows and saved commands.
+
 ### Server list context menu
+
+**IN PROGRESS**
 
 Allow users to select several servers by dragging across rows in the sidebar with the right mouse button held down. Open the context menu on release.
 
@@ -101,6 +107,8 @@ Group the remaining actions by purpose and show only those that apply to the sel
 - **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
 
 ### Resetting terminal appearance for several servers
+
+**IN PROGRESS**
 
 A server can keep using a large font after the user reduces the default font size. It may be unclear why this happens. The font size set manually or in the assigned terminal profile takes precedence. Today the user has to open each server’s settings separately and choose **Inherit appearance**.
 

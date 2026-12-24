@@ -2,6 +2,8 @@
 use super::*;
 use gpui_kit::component::{Selectable as _, input::Textarea, scroll::ScrollableElement};
 mod store;
+use crate::sidebar_tree;
+use std::collections::BTreeSet;
 use store::Entries;
 
 pub(crate) struct Library {
@@ -14,6 +16,7 @@ pub(crate) struct Library {
     text: Entity<TextareaState>,
     variable: Entity<InputState>,
     page: usize,
+    collapsed: BTreeSet<(bool, String)>,
     editing: bool,
     busy: bool,
     status: Option<&'static str>,
@@ -115,6 +118,7 @@ impl Library {
         cx.subscribe(&filter, |s, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 s.page = 0;
+                s.collapsed.clear();
                 cx.notify();
             }
         })
@@ -144,6 +148,7 @@ impl Library {
             saved: Entries::new(),
             imported: Entries::new(),
             page: 0,
+            collapsed: BTreeSet::new(),
             editing: false,
             busy: true,
             status: None,
@@ -347,7 +352,6 @@ impl Library {
         let mut list = div()
             .flex()
             .flex_col()
-            .gap_1()
             .p_1()
             .bg(cx.theme().table)
             .rounded_md()
@@ -379,25 +383,72 @@ impl Library {
                     })),
             );
         }
+        let mut rows = vec![];
+        let mut folders = BTreeSet::new();
         for (i, (legacy, name, _)) in entries.into_iter().enumerate().skip(4 * self.page).take(4) {
+            let mut depth = 0;
+            let mut hidden = false;
+            for (end, _) in name.match_indices('/') {
+                let key = (legacy, name[..end].to_owned());
+                hidden = self.collapsed.contains(&key);
+                if folders.insert(key.clone()) {
+                    let title = key.1.rsplit('/').next().unwrap().to_owned();
+                    let folder =
+                        Button::new(SharedString::from(format!("command-folder-{i}-{depth}")))
+                            .small()
+                            .ghost()
+                            .w_full()
+                            .justify_start()
+                            .aria_expanded(!hidden)
+                            .accessibility_label(key.1.clone())
+                            .child(sidebar_tree::folder(!hidden, cx))
+                            .child(div().truncate().child(title))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                if !s.collapsed.remove(&key) {
+                                    s.collapsed.insert(key.clone());
+                                }
+                                cx.notify();
+                            }));
+                    rows.push((depth, folder));
+                }
+                depth += 1;
+                if hidden {
+                    break;
+                }
+            }
+            if hidden {
+                continue;
+            }
             let name = name.clone();
+            let title = name.rsplit('/').next().unwrap();
             let caption = if legacy {
-                format!("TOML · {name}")
+                format!("TOML · {title}")
             } else {
-                name.clone()
+                title.to_owned()
             };
+            let command = Button::new(SharedString::from(format!("saved-command-{i}")))
+                .small()
+                .ghost()
+                .w_full()
+                .justify_start()
+                .selected(self.name.read(cx).value().as_str() == name)
+                .accessibility_label(name.clone())
+                .child(sidebar_tree::leaf(true, cx))
+                .child(div().truncate().child(caption))
+                .disabled(self.busy)
+                .on_click(
+                    cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),
+                );
+            rows.push((depth, command));
+        }
+        let branches = sidebar_tree::branches(rows.iter().map(|(depth, _)| *depth));
+        for ((_, button), branch) in rows.into_iter().zip(branches) {
             list = list.child(
-                Button::new(SharedString::from(format!("saved-command-{i}")))
-                    .small()
-                    .ghost()
-                    .w_full()
-                    .justify_start()
-                    .selected(self.name.read(cx).value().as_str() == name)
-                    .label(caption)
-                    .disabled(self.busy)
-                    .on_click(
-                        cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),
-                    ),
+                div()
+                    .relative()
+                    .pl(branch.indent())
+                    .child(branch.guides(cx))
+                    .child(button),
             );
         }
         let btn = |key: &'static str| {

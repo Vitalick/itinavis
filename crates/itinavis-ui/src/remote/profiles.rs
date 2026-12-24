@@ -291,6 +291,7 @@ pub(crate) struct Manager {
     filter: Filter,
     page: Page,
     search: Field,
+    collapsed_search_groups: BTreeSet<String>,
     selected: Option<u64>,
     name: Field,
     host: Field,
@@ -615,6 +616,7 @@ impl Manager {
             } else {
                 Page::Account
             },
+            collapsed_search_groups: BTreeSet::new(),
             search: cx
                 .new(|cx| InputState::new(win, cx).placeholder(label("server.catalog.search"))),
             selected,
@@ -710,8 +712,15 @@ impl Manager {
         if let Some(workspace) = manager.owner.upgrade() {
             cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         }
+        cx.subscribe(&manager.search, |m, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                m.collapsed_search_groups.clear();
+                m.error = None;
+                cx.notify();
+            }
+        })
+        .detach();
         for f in [
-            &manager.search,
             &manager.name,
             &manager.host,
             &manager.user,

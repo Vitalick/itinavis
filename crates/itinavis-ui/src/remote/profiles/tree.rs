@@ -1,4 +1,5 @@
 use super::*;
+use crate::sidebar_tree::{self, Branch};
 use gpui_kit::component::{
     menu::{ContextMenuExt, PopupMenuItem},
     tooltip::Tooltip,
@@ -125,7 +126,7 @@ impl Manager {
         }
     }
 
-    fn profile_row(&self, profile: &Profile, depth: usize, cx: &Context<Self>) -> AnyElement {
+    fn profile_row(&self, profile: &Profile, branch: Branch, cx: &Context<Self>) -> AnyElement {
         let id = profile.id;
         let caption = profile.caption();
         let progress = self.owner.upgrade().and_then(|owner| {
@@ -234,29 +235,40 @@ impl Manager {
                     .flex_1()
                     .min_w_0()
                     .rounded_sm()
-                    .pl(rems(0.25 + depth.min(6) as f32 * 0.55))
-                    .py_0p5()
-                    .child(div().truncate().child(name))
-                    .when(store.show_details, |d| {
-                        d.child(
-                            div()
-                                .id(("server-caption", id as usize))
-                                .test_support()
-                                .truncate()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(caption),
-                        )
-                    })
-                    .when_some(progress, |d, status| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .truncate()
-                                .text_color(cx.theme().link)
-                                .child(status),
-                        )
-                    })
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .child(branch.guides(cx))
+                    .pl(branch.indent())
+                    .child(sidebar_tree::leaf(false, cx))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .pl_1()
+                            .py_0p5()
+                            .child(div().truncate().child(name))
+                            .when(store.show_details, |d| {
+                                d.child(
+                                    div()
+                                        .id(("server-caption", id as usize))
+                                        .test_support()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(caption),
+                                )
+                            })
+                            .when_some(progress, |d, status| {
+                                d.child(
+                                    div()
+                                        .text_xs()
+                                        .truncate()
+                                        .text_color(cx.theme().link)
+                                        .child(status),
+                                )
+                            }),
+                    )
                     .on_click(
                         cx.listener(move |m, event, win, cx| m.select_server(id, event, win, cx)),
                     )
@@ -346,6 +358,9 @@ impl Manager {
 
     fn access_group(&mut self, path: &str, cx: &mut Context<Self>) {
         let expandable = text(&self.search, cx).is_empty();
+        if !expandable && !self.collapsed_search_groups.remove(path) {
+            self.collapsed_search_groups.insert(path.to_owned());
+        }
         self.selected = None;
         self.store.update(cx, |s, cx| {
             s.cursor = None;
@@ -374,10 +389,16 @@ impl Manager {
         self.set_marks(marks, on, cx);
     }
 
-    fn group_row(&self, group: &str, depth: usize, query: &str, cx: &Context<Self>) -> AnyElement {
+    fn group_row(
+        &self,
+        group: &str,
+        branch: Branch,
+        query: &str,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let store = self.store.read(cx);
         let selected = store.mark_count() == 0 && store.group_cursor.as_deref() == Some(group);
-        let closed = query.is_empty() && !store.expanded.contains(group);
+        let closed = self.group_closed(group, query, store);
         let marks = Self::matching_branch(&store.data, query, Some(group));
         let (marked, total) = marks.state(store);
         let checked = marked > 0 && marked == total;
@@ -395,7 +416,6 @@ impl Manager {
             .min_w_0()
             .flex_shrink_0()
             .px_1()
-            .py_0p5()
             .rounded_sm()
             .when(selected || checked, |d| d.bg(cx.theme().list_active))
             .map(|d| {
@@ -432,7 +452,12 @@ impl Manager {
             .child(
                 div()
                     .id(SharedString::from(format!("server-group-{group}")))
-                    .pl(rems(0.25 + depth.min(6) as f32 * 0.55))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .py_0p5()
+                    .child(branch.guides(cx))
+                    .pl(branch.indent())
                     .test_support()
                     .role(Role::TreeItem)
                     .aria_label(group.to_owned())
@@ -445,7 +470,8 @@ impl Manager {
                     .flex_1()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{} {name}", if closed { "▸" } else { "▾" }))
+                    .child(sidebar_tree::folder(!closed, cx))
+                    .child(div().min_w_0().pl_1().truncate().child(name.to_owned()))
                     .on_key_down(cx.listener({
                         let key = path.clone();
                         move |m, event: &KeyDownEvent, _, cx| {
@@ -534,7 +560,16 @@ impl Manager {
             .into_any_element()
     }
 
+    fn group_closed(&self, path: &str, query: &str, store: &Store) -> bool {
+        if query.is_empty() {
+            !store.expanded.contains(path)
+        } else {
+            self.collapsed_search_groups.contains(path)
+        }
+    }
+
     fn branches<'a>(
+        &self,
         group: &str,
         depth: usize,
         query: &str,
@@ -565,8 +600,8 @@ impl Manager {
                 continue;
             }
             rows.push(Row::Group(path, depth));
-            if expand_all || !query.is_empty() || store.expanded.contains(path) {
-                Self::branches(path, depth + 1, query, expand_all, rows, store);
+            if expand_all || !self.group_closed(path, query, store) {
+                self.branches(path, depth + 1, query, expand_all, rows, store);
             }
         }
         let mut profiles = data
@@ -584,7 +619,7 @@ impl Manager {
         let data = &store.data;
         let mut rows = Vec::new();
         match self.filter {
-            Filter::All => Self::branches("", 0, query, false, &mut rows, store),
+            Filter::All => self.branches("", 0, query, false, &mut rows, store),
             Filter::Favorites => {
                 let mut favorites = data
                     .profiles
@@ -623,7 +658,7 @@ impl Manager {
             _ => Vec::new(),
         };
         let mut remaining = store.checked.clone();
-        Self::branches("", 0, "", true, &mut rows, store);
+        self.branches("", 0, "", true, &mut rows, store);
         rows.into_iter()
             .filter_map(|row| match row {
                 Row::Server(profile, _) if remaining.remove(&profile.id) => Some(profile),
@@ -677,7 +712,7 @@ impl Manager {
         for row in &rows[first.min(last)..=first.max(last)] {
             match row {
                 Row::Group(path, _) if groups => {
-                    if query.is_empty() && !store.expanded.contains(*path) {
+                    if self.group_closed(path, &query, store) {
                         let part = Self::matching_branch(&store.data, &query, Some(path));
                         marks.ids.extend(part.ids);
                         marks.groups.extend(part.groups);
@@ -804,12 +839,17 @@ impl Manager {
         let data = &self.store.read(cx).data;
         match self.filter {
             Filter::All | Filter::Favorites | Filter::Recent => {
+                let visible = self.catalog_rows(&query, self.store.read(cx));
+                let branches = sidebar_tree::branches(visible.iter().map(|row| match row {
+                    Row::Group(_, depth) | Row::Server(_, depth) => *depth,
+                }));
                 rows.extend(
-                    self.catalog_rows(&query, self.store.read(cx))
+                    visible
                         .into_iter()
-                        .map(|row| match row {
-                            Row::Group(path, depth) => self.group_row(path, depth, &query, cx),
-                            Row::Server(profile, depth) => self.profile_row(profile, depth, cx),
+                        .zip(branches)
+                        .map(|(row, branch)| match row {
+                            Row::Group(path, _) => self.group_row(path, branch, &query, cx),
+                            Row::Server(profile, _) => self.profile_row(profile, branch, cx),
                         }),
                 );
             }
@@ -1000,7 +1040,7 @@ impl Manager {
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .when(live, |d| d.gap_1())
                     .when(rows.is_empty(), |d| {
                         d.child(
                             div()

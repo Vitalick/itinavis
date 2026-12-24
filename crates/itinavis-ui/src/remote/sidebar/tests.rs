@@ -159,6 +159,13 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     click(cx, "commands-library");
     click(cx, "server-button");
     click(cx, "snippet-next");
+    click(cx, "command-folder-4-0");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("saved-command-4").is_none());
+    })
+    .unwrap();
+    click(cx, "command-folder-4-0");
     click(cx, "saved-command-4");
     let check = |cx: &mut TestAppContext, empty: bool| {
         cx.update_window(window, |_, win, cx| {

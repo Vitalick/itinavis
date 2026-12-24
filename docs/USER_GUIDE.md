@@ -523,6 +523,8 @@ The terminal tab shows the connection name, such as **develop**. File tabs inclu
 
 **Ctrl+N**, the left edge button and **Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 
+Click a folder arrow to expand or collapse its branch. The lines connect each server to its folder. Search opens matching branches. Collapse one to compare results in other folders, then clear the filter to restore the previous tree.
+
 Click a server to select it. Double-click its name or press **Enter** to open an SSH terminal by default. Choose **Manage > Double-click** to switch to SFTP files or both tabs. To override this for one server, right-click its name and choose **Double-click**. **Use defaults** restores the shared action. The two buttons on the right offer the remaining actions. Storage-only profiles always open files.
 
 Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. Click the checkmark above the list for separate checkboxes. **Manage > Show login and address** adds a second line to each profile. Use the cross in the search field to clear the filter. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
@@ -621,7 +623,7 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
 2. Close the last tab. Click **Saved commands** below **Server list** on the left. Click either button again to hide just its list.
-3. Select a command or click **New**. The editor takes the place of the list. Edit the name and command, then click **Save**. Confirm if you are replacing an existing entry.
+3. Select a command or click **New**. The editor takes the place of the list. Edit the name and command, then click **Save**. Use a name like `Tools/Network/Ping` to put the command in nested folders. Click the folder arrows to show or hide their contents. Confirm if you are replacing an existing entry.
 4. If the sidebar closed, open **Saved commands** again. Click **Back to commands** to return to the same search and page. Select the command to verify the saved text.
 
 **Insert into draft** becomes available when a folder or terminal has an editable command field.

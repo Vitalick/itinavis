@@ -17,6 +17,7 @@ mod preferences;
 mod properties;
 mod remote;
 mod settings;
+mod sidebar_tree;
 mod sql;
 mod startup;
 mod tabs;

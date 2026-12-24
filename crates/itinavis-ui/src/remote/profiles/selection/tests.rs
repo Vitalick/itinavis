@@ -336,6 +336,43 @@ async fn shift_selects_group_range_without_expanding_the_endpoint(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAppContext) {
+    use gpui_kit::component::{Theme, ThemeMode};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    for (i, name) in ["Team/A", "Team/B"].iter().enumerate() {
+        before.ensure_group(name).unwrap();
+        before.profiles[i].group = name.to_string();
+        before.profiles[i].name = "Build".into();
+    }
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    for theme in [ThemeMode::Light, ThemeMode::Dark] {
+        cx.update_window(window, |_, win, cx| {
+            Theme::change(theme, Some(win), cx);
+            win.render_frame(cx);
+            win.click("server-search", cx);
+            win.input("Build", cx);
+            win.render_frame(cx);
+            assert_eq!(panel.read(cx).visible_servers(cx), [1, 2]);
+            win.click("server-group-Team/A", cx);
+            win.render_frame(cx);
+            assert_eq!(panel.read(cx).visible_servers(cx), [2]);
+            assert!(win.try_find(("server", 1usize)).is_none());
+            assert!(win.find(("server", 2usize)).visible());
+            panel
+                .read(cx)
+                .search
+                .clone()
+                .update(cx, |field, cx| field.set_value("", win, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn shift_stops_at_the_clicked_child_in_an_open_or_filtered_group(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
@@ -357,6 +394,9 @@ async fn shift_stops_at_the_clicked_child_in_an_open_or_filtered_group(cx: &mut 
                 win.click("server-search", cx);
                 win.input("Team", cx);
                 win.render_frame(cx);
+                win.click("server-group-Team", cx);
+                win.render_frame(cx);
+                assert!(panel.read(cx).visible_servers(cx).is_empty());
             }
             if step == 1 {
                 win.click(("server", 1usize), cx);
