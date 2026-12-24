@@ -17,7 +17,7 @@ Before starting any task, read `private/AGENTS.md` if it exists and apply its ad
 
 ## Interface changes
 
-Follow the [Itinavis UI style reference](docs/STYLE_REFERENCE.md) when designing or changing the interface. Preserve existing actions, settings, shortcuts and platform behavior unless a change is explicitly requested. A control missing from a mockup still needs a place in the working interface.
+Follow the [Itinavis UI style reference](docs/STYLE_REFERENCE.md) when designing or changing the interface. Use mockups for visual direction. Pixel-perfect reproduction is unnecessary. Functionality takes priority over visual similarity. Preserve existing actions, settings, shortcuts and platform behavior unless a change is explicitly requested. Adapt the layout to fit controls missing from the mockup.
 
 ## Markdown
 

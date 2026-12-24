@@ -4,7 +4,9 @@ English | [Русский](STYLE_REFERENCE.ru.md)
 
 [Roadmap](../ROADMAP.md) · [User guide](USER_GUIDE.md)
 
-**Keep every existing function accessible when changing a layout.** The mockups illustrate grouping, hierarchy and interaction. They show selected parts of the interface. Both language editions use the same Russian mockups. For the current application, use the screenshots and instructions in the user guide.
+**Functionality takes priority over visual similarity.** Use the mockups as a guide to grouping, hierarchy and interaction. Pixel-perfect reproduction is unnecessary. Adapt sizes, spacing and placement to fit the full set of actions and settings, the platform and the language.
+
+Both language editions use the same Russian mockups. They show selected parts of the interface. For the current application, use the screenshots and instructions in the user guide.
 
 ## Before changing a screen
 

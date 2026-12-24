@@ -2,11 +2,11 @@ English | [Русский](ROADMAP.ru.md)
 
 # Itinavis roadmap
 
-For features available today, see the [user guide](docs/USER_GUIDE.md).
+For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI style reference](docs/STYLE_REFERENCE.md) explains how to use the mockups while preserving existing features.
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) **IN PROGRESS** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Workspace, connections, settings, editor and disk usage | [0.5.1](#051---workspace-layout) **IN PROGRESS** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -88,6 +88,27 @@ On Windows, the main window can once again reopen at a smaller size after it was
 - Maximize the main window using the title bar button, close it and start Itinavis again. The window should reopen maximized on the same display.
 - In windowed mode, drag the edges to fill the work area, close the window and restart Itinavis. It should reopen in windowed mode at the same position and size.
 
+### Reopen closed folders in reverse order
+
+On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also accepts `⇧⌘T`, but once a tab is open the same shortcut can split the pane. Repeated attempts can open the same folder in new panes instead of stepping through the closed tabs.
+
+- Use `⇧⌘T` (Command+Shift+T) for **Reopen closed folder** on macOS, both with and without open tabs. Keep the shortcut independent of the setting that swaps tab and pane shortcuts. Keep **Split side by side** available separately. Match shortcuts in menus, help and the start screen. Preserve existing Windows and Linux shortcuts.
+- Share one history per window between the start screen, menus and keyboard shortcuts. Reopen the most recently closed local folder as a tab in the active pane. Create the first pane only when the window is empty. Consume one history entry per successful restore and stop when the history is empty.
+
+**Verification.** In a fresh macOS window, close folder tabs `A`, `B` and `C` in that order. From the empty window, press `⇧⌘T` four times. The first three presses should open `C`, `B` and `A` in one pane. The fourth should leave the layout unchanged. Repeat with another pane open and alternate between the menu and the shortcut.
+
+### Keep dialogs below the macOS title bar
+
+When the main window gets smaller, a modal dialog can slide under the red, yellow and green window controls. Keep the dialog within the area below the title bar as the window resizes. Leave the system controls visible. If space runs out, scroll the dialog content and keep the title and action buttons in reach.
+
+**Verification.** On macOS, open **Settings**, reduce the window height to the minimum and enlarge it again. Repeat with the window already small when opening the dialog. The title and buttons should stay clear of the system controls, and the last setting should remain reachable.
+
+### Servers and commands sidebar in an empty window
+
+When **Servers and commands sidebar** is enabled, keep the left strip with **Server list** and **Saved commands** visible before the first tab opens and after the last tab closes. Currently the strip disappears when the server list closes, and saved commands are missing from the empty window.
+
+Clicking a button again should close only its list. Keep both buttons in place. Allow users to browse and edit commands without opening a tab. Keep **Insert into draft** unavailable until there is a suitable input field.
+
 ## 0.5.2 - Server management
 
 ### Default username and SSH key for new servers
@@ -108,6 +129,15 @@ The importer currently copies appearance settings into each connection without s
 - Keep manual settings under **Individual overrides** for that server. Do not create or assign a profile just because the values match.
 
 **Verification.** Import two sessions that share a named terminal profile and a third with the same appearance set manually. Check that the first two share one copy under the original name and the third has only manual overrides.
+
+### Visible branches in the server tree
+
+In **Server list**, indentation alone makes it hard to tell which folder contains a server. Follow the [tree mockup](docs/images/roadmap/sidebar-trees.webp) for both servers and saved commands.
+
+- Use consistent indentation, folder icons and disclosure arrows. Draw fine vertical lines with short branches to the children of each folder. End each line at its last visible child. Give servers and commands distinct icons.
+- Update the lines when filtering or collapsing a branch. Keep checkboxes aligned and preserve group selection, keyboard navigation, context menus and the optional username and address line.
+
+**Verification.** Expand two nested folders, each with a server of the same name. Search for that name, then collapse one folder. In both themes the remaining server should be easy to trace to its parent, with no stray lines.
 
 ### Server list context menu
 
@@ -153,6 +183,12 @@ On macOS, the Itinavis shell prompt shows a boxed question mark instead of the G
 
 **Verification.** With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
 
+### One active pane indicator for files and terminals
+
+The line on the current tab marks the active pane. Local and SSH terminals also highlight their left edge when they have keyboard focus. File panes have no such stripe. Try removing the terminal stripe and using the same tab indicator for both. Keep it on the top edge for tabs above the pane and on the bottom edge for tabs below it.
+
+**Verification.** Open a file pane beside two terminals. Move focus between the panes and the command bar. Check that the line marks only the active pane’s current tab and that it is clear which field or terminal will receive keystrokes. Hide the tab strip and check keyboard focus again before removing the stripe permanently.
+
 ### Shell names in local terminal tab titles
 
 Use the name of the shell launched for each local terminal as its default tab title. Keep custom tab titles and the numbering of tabs that run the same shell.
@@ -188,16 +224,56 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 **Verification.** With three terminals open and sequential delivery selected, enable direct input for the first two. Use the tab indicators to replace the second recipient with the third. Type `hostname` without pressing `Enter`. Only the first and third terminals should receive the keystrokes, with no delay between them. Press `Esc` and check that the draft contains no typed characters.
 
+### Saved commands sidebar design
+
+**Saved commands** currently shows four entries per page. Folder names are part of each label, and the editor shares the narrow sidebar with the list. Start with the [folder tree and separate preview](docs/images/roadmap/sidebar-trees.webp). Keep one row per command so a long script leaves room to browse other names.
+
+Before implementation, try the layout with **Server list** pinned above it, a multiline command and a parameter prompt. Compare editing in place with a separate editor. Keep the selected command and its folder visible while reading the command.
+
+### Finding and using saved commands
+
+- Implement the chosen layout. Show the folder structure of existing names such as `Git/Status`. Keep commands without a folder easy to find. Search names and command text across folders and show the folder for each match.
+- Keep creating and editing templates separate from using them. Show the full command below the tree with line breaks, indentation and scrolling. Keep the parameter field near **Insert into draft** when needed. Preserve the text and line breaks in the draft and leave it unsent.
+- Keep temporary entries from **Open TOML** distinct from saved commands. Continue to save them individually.
+
+**Verification.** In a narrow sidebar, find two commands named `Status` in different folders. Choose the multiline one, insert it into a draft and compare every line with the preview. Clear the search and check that the same command is still selected in its folder.
+
 ### Prompts for saved command parameters
 
 Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
 
-## 0.5.4 - Editor and disk usage improvements
+## 0.5.4 - Settings and tools
+
+### Finding a settings page
+
+In the dark theme, headings such as **Application** are easy to miss. In the light theme, adjacent groups of controls blend together. Use the [light](docs/images/roadmap/terminal-font-light.webp) and [dark](docs/images/roadmap/terminal-font-dark.webp) mockups to try the layout with all settings present. Compare how easily users can find a page and tell which controls belong together before implementing the layout.
+
+- Review every page in **Application**, **Extensions**, **File panes** and **Tools**. Group pages by the task they support. Move **Terminal** from **Tools** to **Application**. Keep search results and direct links to settings working after the move.
+- Give group headings more contrast and space above them. Indent pages, use recognizable icons beside their names and distinguish the selected page from keyboard focus. Keep group headings visible in search results.
+- On the page itself, align labels and controls. Separate groups with spacing and distinct backgrounds. For example, **Terminal font**, **Style** and **Spacing** should be easy to tell apart in either theme.
+
+**Verification.** In a narrow window in both themes, find **Application > Terminal** by browsing, then search for `Font` in English or `Шрифт` in Russian. Clear the search. Check that the selected page and its parent group remain easy to identify in both languages.
+
+### Compact controls in settings
+
+Use the same icon and selection conventions in settings and the editor toolbar. Start with **Terminal profiles > Font > Style**. Try a row of independent buttons for **Italic**, **Underline** and **Strikethrough**. Give each a styled letter, a short label and a checkmark when enabled. Show the combined effect in the preview. Keep font weight separate.
+
+Keep **Smooth text** as a separate checkbox below the style buttons. Preserve size, weight, spacing and all other controls even when a mockup omits them. Apply the same conventions to other groups where icons help users recognize the choices. Give each button an accessible name and a visible keyboard focus indicator.
+
+### Search and samples in the terminal font picker
+
+On Windows, the list currently shows only font names. In **Terminal profiles > Font**, let users search installed monospaced fonts by part of the name. Show a sample beside each name in that font, using the same text throughout, for example `0O 1Il Aa {} ->`. Mark the current font and update the terminal preview on selection.
+
+Keep **System monospace** available and retain **System fonts…** on macOS. Clearing a search or dismissing the list without choosing a font should leave the selection intact.
+
+**Verification.** On Windows with several monospaced fonts installed, compare two samples, search for a name with no matches and clear the search. Choose a different font, check the preview and cancel the settings changes. Reopen the profile and check that the original font is selected.
 
 ### Text editor toolbar
 
+Long rows of text buttons take space away from the document when they wrap. Before implementation, compare how rich text editors group actions, show active modes and handle limited space. Mock up **Preview** and **Edit** at wide and narrow widths. Keep the mode switch in the same place in both views.
+
 - Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
-- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
+- Group file actions, editing, search and version comparison. Use consistent icon sizes and spacing. Make toggles such as **Wrap lines** show their state even without color. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
 
 ### Disk usage analyzer
 
@@ -207,6 +283,10 @@ Let users add a prompt to a saved command explaining what to enter before insert
 **Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
 
 ## 0.5.5 - Documentation and screenshots
+
+### GitHub repository in About Itinavis
+
+Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itinavis) link to **About Itinavis**, separate from the update controls. Open the project home page in the browser. Add a short invitation beside the link, for example “If you like Itinavis, give it a star on GitHub.”
 
 ### README - a first look at Itinavis
 
