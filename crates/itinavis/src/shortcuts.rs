@@ -9,6 +9,8 @@ pub fn mac_binding(key: &str) -> Cow<'_, str> {
         "ctrl-m" => "cmd-shift-r".into(),
         "ctrl-alt-n" => "cmd-n".into(),
         "ctrl-n" => "cmd-alt-s".into(),
+        "ctrl-alt-t" => "cmd-shift-t".into(),
+        "ctrl-shift-t" => "cmd-alt-t".into(),
         "ctrl-tab" | "ctrl-shift-tab" => key.into(),
         _ => match key.strip_prefix("ctrl-") {
             Some(suffix) => format!("cmd-{suffix}").into(),
@@ -90,6 +92,8 @@ mod tests {
             ("Ctrl+Shift+.", "cmd-shift-.", "⇧⌘."),
             ("Ctrl+N", "cmd-alt-s", "⌥⌘S"),
             ("Ctrl+Alt+N", "cmd-n", "⌘N"),
+            ("Ctrl+Alt+T", "cmd-shift-t", "⇧⌘T"),
+            ("Ctrl+Shift+T", "cmd-alt-t", "⌥⌘T"),
             ("Ctrl+Shift+Tab", "ctrl-shift-tab", "⌃⇧⇥"),
         ] {
             assert_eq!(

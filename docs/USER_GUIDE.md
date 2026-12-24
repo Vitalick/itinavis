@@ -12,7 +12,7 @@ English | [Русский](USER_GUIDE.ru.md)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
 
-To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
+To copy between folders, press **Ctrl+Shift+T** (**⌥⌘T** on macOS) to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
 
 ## Profiles, portable use and installation
 
@@ -262,6 +262,14 @@ On the first save after an upgrade, Itinavis backs up the old `appearance` file 
 
 ## File panes
 
+**Reopen closed folders**
+
+1. Close one or more local folder tabs in the same window.
+2. Select the pane where you want them back. If the window is empty, stay on the start screen.
+3. Choose **Window > Reopen closed folder** or press **⇧⌘T** on macOS and **Ctrl+Alt+T** on Windows or Linux. Repeat to reopen earlier folders.
+
+The last folder you closed opens first. Each folder gets a tab in the same pane. Once the history is empty, the shortcut leaves the layout unchanged.
+
 **Ctrl+Enter** on Windows and Linux or **⌘Enter** on macOS uses the same action as **Open** in the context menu. On macOS, **Enter** browses a local `.app` folder. On Linux, **Enter** opens a type 2 `.AppImage` as a read-only SquashFS archive without running it. Double-click or use **Open** to launch the application. An AppImage needs execute permission.
 
 Press **Enter** or double-click to run a program or open a file with its default application. **F3** opens the built-in viewer.
@@ -323,11 +331,11 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 | Control | Action |
 | --- | --- |
-| Ctrl+T / Ctrl+W | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab, Shift+Tab and Ctrl+letter go to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
+| Ctrl+T / Ctrl+W (macOS **⌘T / ⌘W**) | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab, Shift+Tab and Ctrl+letter go to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next or previous tab in this pane. |
 | Ctrl+C / Ctrl+V | In a file list, copy the marked items or the current item and paste into the open folder. On macOS use Cmd+C and Cmd+V. |
-| Ctrl+Alt+T | Reopen the last closed local folder. |
-| Ctrl+Shift+T / Ctrl+Shift+W | Split or close a pane. **Settings > Tabs and shortcuts** can swap these bindings with Ctrl+T and Ctrl+W. |
+| Ctrl+Alt+T (macOS **⇧⌘T**) | Reopen the last closed local folder. |
+| Ctrl+Shift+T / Ctrl+Shift+W (macOS **⌥⌘T / ⇧⌘W**) | Split or close a pane. **Settings > Tabs and shortcuts** can swap these shortcuts with the tab shortcuts. **Reopen closed folder** keeps its shortcut. |
 | Tab / Ctrl+U | Focus the next pane or swap the active pane with its neighbor. |
 | Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |

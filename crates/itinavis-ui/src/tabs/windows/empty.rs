@@ -69,13 +69,7 @@ impl Workspace {
                     self.update_pane(cx, FilePane::show_computer);
                 }
             }
-            Start::Reopen => {
-                let Some(tab) = self.closed.pop_front() else {
-                    return;
-                };
-                self.first_tab(self.local.at(tab.path), win, cx);
-                self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
-            }
+            Start::Reopen => self.reopen_tab(win, cx),
             Start::Terminal => {
                 // The normal local launcher replaces a waiting terminal slot
                 // in place, keeping the window at exactly one tab.
@@ -246,7 +240,8 @@ impl Workspace {
                             w.show_plugins(win, cx);
                         }
                     }
-                    ("t", true, true, false, false) | ("t", true, false, true, false) => {
+                    ("t", true, true, false, false) => w.start_tab(Start::Reopen, win, cx),
+                    ("t", true, false, true, false) if !command => {
                         w.start_tab(Start::Reopen, win, cx)
                     }
                     _ => return,
@@ -506,6 +501,90 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(itinavis_plugins::settings().unwrap(), before);
         }
+    }
+
+    #[gpui_kit::test]
+    async fn mac_reopens_folders_in_the_active_pane_across_layouts(cx: &mut TestAppContext) {
+        cx.set_platform_info(gpui_kit::PlatformInfo {
+            os: gpui_kit::OperatingSystem::Mac,
+            target: gpui_kit::PlatformTarget::Native,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["A", "B", "C"].map(|name| dir.path().join(name));
+        for path in &paths {
+            std::fs::create_dir(path).unwrap();
+        }
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: dir.path().into(),
+        };
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                bind_keys(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(window, |_, win, cx| {
+            win.activate_window();
+            workspace.update(cx, |w, cx| {
+                w.settings.legacy_pane_keys = false;
+                w.first_tab(w.local.at(paths[0].clone()), win, cx);
+                for path in &paths[1..] {
+                    w.create_tab(w.active, Some(w.local.at(path.clone())), win, cx);
+                }
+                for id in w.groups[&w.group(w.active)].tabs.clone() {
+                    w.close_tab(id, win, cx);
+                }
+                assert!(w.files.is_empty());
+            });
+        })
+        .unwrap();
+        let press = |key, cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.press(key, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        for (index, expected) in [2, 1, 0, 0].into_iter().enumerate() {
+            press("cmd-shift-t", cx);
+            cx.update(|cx| {
+                let w = workspace.read(cx);
+                assert_eq!(w.active_pane(cx).folder().path, paths[expected]);
+                assert_eq!(w.groups.len(), 1);
+                assert_eq!(w.files.len(), (index + 1).min(3));
+                assert_eq!(w.closed.len(), expected);
+            });
+        }
+        press("cmd-alt-t", cx);
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                assert_eq!(w.groups.len(), 2);
+                w.settings.legacy_pane_keys = true;
+                for path in &paths[1..] {
+                    w.create_tab(w.active, Some(w.local.at(path.clone())), win, cx);
+                    w.close_tab(w.active, win, cx);
+                }
+                w.perform(Item::Reopen, win, cx);
+                assert_eq!(w.active_pane(cx).folder().path, paths[2]);
+            });
+        })
+        .unwrap();
+        press("cmd-shift-t", cx);
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            assert_eq!(w.active_pane(cx).folder().path, paths[1]);
+            assert_eq!(w.groups.len(), 2);
+            assert_eq!(w.groups[&w.group(w.active)].tabs.len(), 3);
+            assert!(w.closed.is_empty());
+        });
     }
 
     #[gpui_kit::test]

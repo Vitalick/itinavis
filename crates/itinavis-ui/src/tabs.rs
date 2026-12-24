@@ -368,10 +368,16 @@ impl Workspace {
     }
 
     pub(super) fn reopen_tab(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.closed.pop_front() {
-            self.create_tab(self.active, Some(self.local.at(tab.path)), win, cx);
-            self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
+        let Some(tab) = self.closed.pop_front() else {
+            return;
+        };
+        let folder = self.local.at(tab.path);
+        if self.files.is_empty() {
+            self.first_tab(folder, win, cx);
+        } else {
+            self.create_tab(self.active, Some(folder), win, cx);
         }
+        self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
     }
 
     fn forget_tab(&mut self, id: TabId, cx: &App) {

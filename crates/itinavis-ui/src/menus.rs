@@ -428,6 +428,9 @@ impl Workspace {
 
     fn reason(&self, cmd: Item, cx: &App) -> Option<&'static str> {
         use Item::*;
+        if cmd == Reopen {
+            return self.closed.is_empty().then_some("menu.no_closed");
+        }
         let Some(slot) = self.files.get(&self.active) else {
             return (!matches!(
                 cmd,
@@ -502,7 +505,6 @@ impl Workspace {
             }
             Computer if p.folder().source.is_remote() => Some("menu.requires.local"),
             Quick if self.preview.is_none() && p.on_parent() => Some("menu.requires.selection"),
-            Reopen if self.closed.is_empty() => Some("menu.no_closed"),
             Manage if self.settings.bars.commands.is_empty() => Some("menu.no_commands"),
             SendCommand | LockAll if !self.files.values().any(|slot| slot.shell.is_some()) => {
                 Some("terminal.missing")

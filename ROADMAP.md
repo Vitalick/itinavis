@@ -93,6 +93,8 @@ On Windows, the main window can once again reopen at a smaller size after it was
 
 ### Reopen closed folders in reverse order
 
+**CHECKING**
+
 On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also accepts `⇧⌘T`, but once a tab is open the same shortcut can split the pane. Repeated attempts can open the same folder in new panes instead of stepping through the closed tabs.
 
 - Use `⇧⌘T` (Command+Shift+T) for **Reopen closed folder** on macOS, both with and without open tabs. Keep the shortcut independent of the setting that swaps tab and pane shortcuts. Keep **Split side by side** available separately. Match shortcuts in menus, help and the start screen. Preserve existing Windows and Linux shortcuts.
@@ -100,7 +102,9 @@ On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also
 
 **Verification.** In a fresh macOS window, close folder tabs `A`, `B` and `C` in that order. From the empty window, press `⇧⌘T` four times. The first three presses should open `C`, `B` and `A` in one pane. The fourth should leave the layout unchanged. Repeat with another pane open and alternate between the menu and the shortcut.
 
-- [ ] macOS - 0.5.1, four presses of `⇧⌘T` opened four panes showing `C`. **Window → Reopen closed folder** then restored `B`, but the next press opened another pane showing `B`. Retest the order and pane count after the fix.
+- [x] macOS - 0.5.1, four presses of `⇧⌘T` restored `C`, `B` and `A` in one pane and stopped. `⌥⌘T` split the pane. Alternating the menu and shortcut restored both folders in the active pane. The shortcut test also passed with tab and pane keys swapped.
+- [ ] Windows - Close two local tabs, then press `Ctrl+Alt+T` twice. Both should reopen in reverse order in one pane. `Ctrl+Shift+T` should still split the pane with default settings.
+- [ ] Linux - Repeat the Windows shortcut check with the default settings.
 
 ### Keep dialogs below the macOS title bar
 
