@@ -68,6 +68,9 @@ internal sealed class Installation
         session["ALLUSERS"] = Machine ? "1" : "";
         session["MSIINSTALLPERUSER"] = Machine ? "" : "1";
         session["INSTALLFOLDER"] = Folder;
+        // The Rust binaries are unversioned. Replace them even when the
+        // installed copy has a newer timestamp. Leave shortcuts alone.
+        if (Upgrade) session["REINSTALLMODE"] = "amu";
         var enabled = new List<string> { "Main" };
         var disabled = new List<string>();
         (Desktop ? enabled : disabled).Add("Desktop");

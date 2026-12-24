@@ -124,15 +124,11 @@ internal sealed partial class Wizard
             case "InstallInitialize": case "InstallFinalize":
                 SetStage(T("Applying the installation plan", "Выполнение плана установки"), options.Folder);
                 break;
-            case "RemoveExistingProducts": case "RemoveFiles": case "RemoveShortcuts":
-                if (options.Upgrade)
-                    SetStage(T("Removing the previous version", "Удаление предыдущей версии"), options.Folder);
-                break;
             case "CreateFolders": case "InstallFiles":
                 SetStage(T("Copying application files and plugins", "Копирование файлов приложения и плагинов"), options.Folder);
                 break;
             case "CreateShortcuts":
-                if (options.StartMenu || options.Desktop)
+                if (!options.Upgrade && (options.StartMenu || options.Desktop))
                     SetStage(T("Creating shortcuts", "Создание ярлыков"),
                         (options.StartMenu ? StartName : "") + (options.Desktop ? "\n" + DesktopName : ""));
                 break;

@@ -25,7 +25,7 @@ The [plugin guide](../PLUGINS.md) covers installation, dependencies and the two 
 3. Choose **Just for me** (no administrator rights, `%LOCALAPPDATA%\Programs\Itinavis`) or **For all users** (administrator rights, `%ProgramFiles%\Itinavis`). Click **Next**. If Windows requests elevation, approve to return to the same selection and click **Next** again. Cancelling leaves the original wizard open.
 4. For a custom installation, enter the folder or click **Browse…**. Select plugins. A dependency marked **(required)** stays selected while another plugin needs it. Set **Create a Start menu shortcut** and **Create a desktop shortcut** independently. Click **Next**.
 5. Check the folder and components. If **Install Microsoft Visual C++ x64** appears, the required runtime is missing. Select it and click **Install**. Follow the Microsoft installer. This step requires internet access and may require administrator rights even for **Just for me**. If you skip it, install the [x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) before opening Itinavis.
-6. Wait for Windows Installer to verify the MSI signature and security policy. The elapsed time keeps counting while Windows checks the package. Setup then checks free space, copies files and registers the installation. During an upgrade it also removes the previous version.
+6. Wait for Windows Installer to verify the MSI signature and security policy. The elapsed time keeps counting while Windows checks the package. Setup then checks free space, copies files and registers the installation. Starting with the 0.5.2 MSI, updates replace files in the existing folder and leave your shortcuts in place.
 7. With the runtime installed, select **Launch Itinavis** to open the app when you click **Finish**. Leave it unchecked to close setup without starting the app.
 8. In Itinavis, check **Settings > Plugins** and the selected shortcuts. To uninstall, use Windows **Installed apps**.
 
@@ -69,6 +69,7 @@ The app checks the primary update server and GitHub in parallel. It picks the ne
 - If automatic installation is unavailable, **Update to 0.5.1** opens an explanation. Choose **Open release** to read the instructions for your platform on GitHub, or close the dialog to keep your current version.
 - If the check fails, choose **Check for updates** again or **GitHub releases**. If the download fails, **Open release** takes you to the selected version on GitHub. If the app could not confirm that page, **GitHub releases** opens the full list.
 - If verification fails, the current installation stays in place. Do not run the downloaded file. Check for updates again later.
+- If Windows Installer reports “Invalid command line argument” when updating from 0.5.0 or 0.5.1, save your work and close Itinavis. Download the new x64 MSI from [Itinavis releases](https://github.com/Vitalick/itinavis/releases) and [open it directly](#install-on-windows). Leave the current version installed. Launch Itinavis from your usual shortcut and check **Help > About Itinavis**.
 
 ## Connect a storage service
 

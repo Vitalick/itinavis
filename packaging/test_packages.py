@@ -212,6 +212,21 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incorrect portable"):
             release.verify_payload(path)
 
+    def test_windows_upgrade_keeps_shortcut_components_in_place(self):
+        for modules in ({}, build.catalog("dll")):
+            tree, _ = native.wix_source(self.package, "0.5.2", modules)
+            self.assertEqual(tree.find("Package/MajorUpgrade").get("Schedule"), "afterInstallExecute")
+            create = tree.find("Package/InstallExecuteSequence/CreateShortcuts")
+            self.assertEqual(create.get("Condition"), "NOT WIX_UPGRADE_DETECTED")
+            for name in ("StartMenu", "Desktop"):
+                component = tree.find(f".//Component[@Id='{name}Shortcut']")
+                key = component.find("RegistryValue[@KeyPath='yes']")
+                self.assertEqual((key.get("Root"), key.get("Key"), key.get("Name")),
+                                 ("HKMU", r"Software\Itinavis", name + "Shortcut"))
+                link = component.find("Shortcut")
+                self.assertEqual(link.get("Target"), "[#F_itinavis_ui.exe]")
+                self.assertIsNone(link.get("Icon"))
+
     def test_windows_wizard_and_plugin_dependencies(self):
         for modules in ({}, build.catalog("dll")):
             tree, _ = native.wix_source(self.package, "1.2.3", modules)

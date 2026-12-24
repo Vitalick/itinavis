@@ -126,8 +126,13 @@ def installer_ui(package):
     # Silent installs skip the embedded UI. Restore the original context before
     # FindRelatedProducts so a machine installation cannot become a second copy.
     for sequence in ("InstallUISequence", "InstallExecuteSequence"):
-        add(add(package, sequence), "Custom", Action="RestoreInstallation",
+        actions = add(package, sequence)
+        add(actions, "Custom", Action="RestoreInstallation",
             Before="FindRelatedProducts", Condition="NOT Installed AND NOT REMOVE")
+        if sequence == "InstallExecuteSequence":
+            # Keep ownership of selected shortcut components but never
+            # recreate the links (including ones the user deleted).
+            add(actions, "CreateShortcuts", Condition="NOT WIX_UPGRADE_DETECTED")
     add(package, "SetProperty", Id="ARPINSTALLLOCATION", Value="[INSTALLFOLDER]",
         After="CostFinalize", Sequence="execute")
     add(package, "Property", Id="INSTALLFOLDER", Secure="yes")
@@ -141,7 +146,9 @@ def wix_source(stage, version, modules):
     package = add(root, "Package", Name="Itinavis", Manufacturer="Itinavis",
                   Version=version.split("-")[0], Scope="perUserOrMachine", InstallerVersion="500",
                   UpgradeCode="F19E820C-52A5-49A8-BB76-0D0B7D52A7AE")
-    add(package, "MajorUpgrade", AllowSameVersionUpgrades="yes", Schedule="afterInstallInitialize",
+    # Register shared components before retiring the previous MSI. Keep their
+    # key paths stable so Windows never removes them during the handover.
+    add(package, "MajorUpgrade", AllowSameVersionUpgrades="yes", Schedule="afterInstallExecute",
         DowngradeErrorMessage="A newer version of Itinavis is already installed.")
     add(package, "MediaTemplate", EmbedCab="yes", CompressionLevel="high")
     add(package, "Icon", Id="Itinavis.ico", SourceFile=str(HERE / "itinavis.ico"))
@@ -157,9 +164,11 @@ def wix_source(stage, version, modules):
         ("Desktop", "DesktopFolder", "Desktop shortcut", "2"),
         ("StartMenu", "ProgramMenuFolder", "Start menu shortcut", "1"),
     ]:
+        # Use the executable's embedded icon. MSI's icon cache belongs to
+        # a single ProductCode and disappears when that package is retired.
         shortcut = add(app, "Component", Id=key + "Shortcut", Guid="*")
         add(shortcut, "Shortcut", Id="Itinavis" + key, Name="Itinavis", Directory=directory,
-            WorkingDirectory="INSTALLFOLDER", Target="[#F_itinavis_ui.exe]", Icon="Itinavis.ico")
+            WorkingDirectory="INSTALLFOLDER", Target="[#F_itinavis_ui.exe]")
         add(shortcut, "RegistryValue", Root="HKMU", Key=r"Software\Itinavis", Name=key + "Shortcut",
             Type="integer", Value="1", KeyPath="yes")
         option = add(package, "Feature", Id=key, Title=title, Level=level, AllowAdvertise="no")

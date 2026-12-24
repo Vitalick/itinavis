@@ -18,13 +18,16 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### In-place updates on Windows
 
-**IN PROGRESS**
+**CHECKING**
 
-Two attempts to update from 0.5.0 to 0.5.1 through Itinavis failed with Windows Installer error `1639` (“Invalid command line argument”). On the same PC, another attempt succeeded after Windows prompted for administrator approval. Identify and fix the intermittent failure. Request elevation when needed.
+When updating an all-users installation from a working directory containing spaces, Windows Installer returned `1639` (“Invalid command line argument”) before prompting for elevation. The updater passed an empty `MSIINSTALLPERUSER=` argument that consumed part of the working directory. Use `ALLUSERS=1` on its own and let Windows request elevation when needed.
 
-Replace the application files in the existing installation folder without uninstalling Itinavis first. Update the version in the existing Windows registration. Leave shortcuts and pins untouched.
+Replace the application files in the existing folder without uninstalling Itinavis first. Preserve the `Software\Itinavis` registry key and show the new version in a single entry in **Installed apps**. Leave shortcuts and pins untouched.
 
-**Verification.** Install Itinavis with **For all users** selected. Launch it without elevation and choose **Install and restart**. Decline the administrator prompt and check that the old version still runs. Retry and approve the prompt. The same entry in **Installed apps** should show the new version. The Start menu shortcut should launch it with its last modified time unchanged.
+- [x] Windows Sandbox - reproduced error `1639` with the 0.5.1 updater arguments and the 0.5.2 MSI from `C:\Program Files\Itinavis`. The installer log showed the path truncated at the first space.
+- [x] Windows Sandbox - the corrected command updated 0.5.1 to 0.5.2 from the same directory. The installed executable matched the new build. The SSH plugin remained selected. Both desktop and Start menu shortcuts kept their contents, timestamps and icons. MSI changed the ProductCode after copying the files and left one entry in **Installed apps**.
+- [x] Windows Sandbox - explicitly uninstalling 0.5.2 removed both shortcuts and the application registration. A clean installation created both selected shortcuts using the icon embedded in the executable.
+- [ ] Windows - install 0.5.2 **For all users**, launch it from the Start menu without elevation and select **Install and restart**. Decline the administrator prompt and check that the old version still runs. Retry and approve the prompt. Launch the new version from the same shortcut and check the taskbar pin. Requires a newer signed release and an interactive administrator prompt.
 
 ### Default username and SSH key for new servers
 

@@ -23,6 +23,24 @@ fn msi_machine(folder: &Path) -> Option<bool> {
         })
 }
 
+fn msi_update_command(package: &Path, machine: bool) -> io::Result<Command> {
+    let system = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
+    let mut installer = Command::new(PathBuf::from(system).join(r"System32\msiexec.exe"));
+    installer
+        .arg("/i")
+        .arg(package)
+        .args(["/qb!", "/norestart"])
+        .creation_flags(0x08000000);
+    if machine {
+        // ALLUSERS=1 is sufficient. A trailing MSIINSTALLPERUSER= consumes
+        // MSI's CURRENTDIRECTORY and fails with 1639 when it contains spaces.
+        installer.arg("ALLUSERS=1");
+    } else {
+        installer.args(["ALLUSERS=2", "MSIINSTALLPERUSER=1"]);
+    }
+    Ok(installer)
+}
+
 impl Platform for Native {
     fn detect(exe: &Path) -> Option<Installation> {
         if std::env::consts::ARCH != "x86_64" || !exe.is_file() {
@@ -86,20 +104,7 @@ impl Platform for Native {
             return portable(root, package);
         }
         let machine = msi_machine(root).ok_or(io::ErrorKind::NotFound)?;
-        let mut installer = Command::new(
-            PathBuf::from(std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?)
-                .join("System32/msiexec.exe"),
-        );
-        installer
-            .arg("/i")
-            .arg(package)
-            .args(["/qb!", "/norestart"]);
-        if machine {
-            installer.args(["ALLUSERS=1", "MSIINSTALLPERUSER="]);
-        } else {
-            installer.args(["ALLUSERS=2", "MSIINSTALLPERUSER=1"]);
-        }
-        let result = installer.creation_flags(0x08000000).status()?;
+        let result = msi_update_command(package, machine)?.status()?;
         if matches!(result.code(), Some(0 | 3010)) {
             Ok(())
         } else {
@@ -200,6 +205,23 @@ fn portable(root: &Path, package: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn msi_update_keeps_the_scope_and_passes_the_package_as_one_argument() {
+        let package = r"C:\Test User\Обновление Itinavis.msi";
+        for (machine, properties) in [
+            (true, &["ALLUSERS=1"][..]),
+            (false, &["ALLUSERS=2", "MSIINSTALLPERUSER=1"][..]),
+        ] {
+            let command = msi_update_command(Path::new(package), machine).unwrap();
+            let mut args = command.get_args();
+            assert_eq!(
+                args.by_ref().take(4).collect::<Vec<_>>(),
+                ["/i", package, "/qb!", "/norestart"]
+            );
+            assert_eq!(args.collect::<Vec<_>>(), properties);
+        }
+    }
 
     #[test]
     fn portable_update_rejects_profile_entries_and_rolls_back_locked_files() {
