@@ -273,6 +273,7 @@ impl ColumnSet {
 
 #[derive(Default)]
 pub(super) struct Table {
+    pub(super) selection_bounds: crate::selection::SelectionBounds,
     content: content::Cache,
     tiles: tiles::Tiles,
     cursor: cursor::Cursor,

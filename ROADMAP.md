@@ -48,10 +48,15 @@ When an event needs the user's attention while they work in another app, ask the
 
 ### Rectangle selection in every file view
 
+**DONE**
+
 Allow selecting a group of files and folders by dragging from empty space in a file pane. Support all views, including lists and tiles, on Windows, macOS and Linux.
 
 - Start the rectangle only with the left mouse button on empty space. Update the selection as the rectangle grows or shrinks. On release, hide the rectangle and keep the selected items marked.
 - Keep dragging files from an item and preserve the configured right-button behavior for context menus and marking.
+
+- [x] Windows - 0.5.1, dragged from empty space in the detailed and brief lists, both icon sizes and the gallery. Shrinking from four items to one updated the marks and byte count. The mark remained after release.
+- [x] Linux - 0.5.1, dragged from empty space in the detailed and brief lists, both icon sizes and the gallery. Shrinking from four items to one updated the marks and byte count. The mark remained after release.
 
 ## 0.5.2 - Server management
 

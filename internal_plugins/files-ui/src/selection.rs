@@ -1,8 +1,11 @@
 use super::*;
+mod rectangle;
 use gpui_kit::component::menu::ShowContextMenu;
+pub(super) use rectangle::SelectionBounds;
 
 #[derive(Default)]
 pub(super) struct Gestures {
+    rectangle: Option<rectangle::Rectangle>,
     range: Option<MarkRange>,
     last_mark: Option<usize>,
     drag: Option<RightDrag>,
@@ -25,6 +28,7 @@ impl Gestures {
     }
 
     pub(super) fn reset_range(&mut self) {
+        self.rectangle = None;
         self.range = None;
         self.drag = None;
     }

@@ -383,6 +383,12 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
+**Select files with a rectangle**
+
+1. Open a folder with several items. Press the left mouse button in empty space below the list or between tiles. In the gallery, use the thumbnail strip.
+2. Drag across the items you want. Shrink the rectangle to remove items. Hold **Ctrl** (**⌘** on macOS) when starting to keep earlier marks.
+3. Release the button. The rectangle disappears and the marks remain. Starting on an item drags files instead.
+
 **File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Actions**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options. On Windows, names beginning with a dot and badges for hidden and system items have independent controls. Use **Selection** to mark or unmark by mask or invert marks.
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.

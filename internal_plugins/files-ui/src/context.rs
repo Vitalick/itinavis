@@ -114,7 +114,9 @@ impl FilePane {
             .flex_col()
             .min_h_0()
             .min_w_0()
+            .relative()
             .child(body)
+            .child(self.selection_overlay(cx))
             .context_menu(move |menu, win, cx| {
                 let Some(owner) = owner.upgrade() else {
                     return menu;

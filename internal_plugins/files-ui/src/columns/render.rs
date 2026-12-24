@@ -429,6 +429,8 @@ impl FilePane {
         let count = self.entries.len() + usize::from(self.has_parent_row());
         let list = div()
             .id("entries")
+            .map(|list| self.rectangle_selection(list, cx))
+            .test_support()
             .role(Role::ListBox)
             .aria_label(self.path_label(&self.folder.path))
             .flex_1()

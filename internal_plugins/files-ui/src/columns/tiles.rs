@@ -183,6 +183,8 @@ impl FilePane {
         let tiles = &self.table.tiles;
         let entries = div()
             .id("entries")
+            .map(|list| self.rectangle_selection(list, cx))
+            .test_support()
             .role(Role::ListBox)
             .aria_label(self.path_label(&self.folder.path))
             .relative()

@@ -1200,6 +1200,7 @@ impl FilePane {
         let folder = folder.to_owned();
         self.file_style(0, selected, false, cx)
             .id("parent-row")
+            .when(listing, |row| self.measure_selection_item(row, None))
             .test_support()
             .role(Role::ListBoxOption)
             .aria_selected(false)
@@ -1297,6 +1298,7 @@ impl FilePane {
         let drag_owner = owner.clone();
         self.file_style(ix, selected, marked, cx)
             .id(path.clone())
+            .map(|row| self.measure_selection_item(row, Some(i)))
             .test_support()
             .w_full()
             .min_w_0()

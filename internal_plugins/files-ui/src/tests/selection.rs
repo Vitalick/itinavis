@@ -1,4 +1,5 @@
 use super::*;
+mod rectangle;
 use crate::{PaneCommand, PaneEvent};
 use gpui_kit::{
     Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
