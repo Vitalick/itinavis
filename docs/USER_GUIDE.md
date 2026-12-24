@@ -295,9 +295,9 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 If the vertical toolbar is enabled, it sits between two side-by-side panes. When you add a third pane, the toolbar moves to the left of the grid.
 
 1. Start with one pane. Choose **Window > Split side by side**, then **Local files**. Click inside each pane in turn and choose **Window > Split top and bottom**, then **Local files** or **Local terminal**.
-2. Drag the left edge of the bottom-right pane to the left, or its top edge up. The whole divider moves, resizing all four panes.
+2. Point at either half of a horizontal or vertical divider. The entire connected line lights up. Drag the left edge of the bottom-right pane to the left, or its top edge up, to resize all four panes.
 3. To resize just two neighbors, hold the left mouse button on their shared edge until that segment lights up. Drag it and release. The other two panes keep their sizes.
-4. Hold and drag the segment back close to the adjacent divider. It snaps into line to restore the four-way junction. Double-click a divider to give adjacent panes equal space.
+4. Drag either segment close to the other. They snap into line, even if you released the mouse and started a new drag. Once aligned, the whole line lights up again on hover. Double-click a divider to give adjacent panes equal space.
 
 ![The highlighted divider will resize only the two panes on the right](images/workspace-en.png)
 

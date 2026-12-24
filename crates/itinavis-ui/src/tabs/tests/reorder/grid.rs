@@ -1,8 +1,7 @@
 use super::*;
 use itinavis::Axis::{Columns, Rows};
 
-#[gpui_kit::test]
-async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut TestAppContext) {
+async fn four_panes(cx: &mut TestAppContext) -> Strip {
     let strip = Strip::new(cx, 1).await;
     strip.frame(cx, 0, |win, cx| {
         strip.workspace.update(cx, |w, cx| {
@@ -14,6 +13,102 @@ async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut 
         })
     });
     cx.run_until_parked();
+    strip
+}
+
+fn divider_points(win: &Window, axis: itinavis::Axis) -> [Point<Pixels>; 2] {
+    let [tl, tr, bl, br] = [0usize, 1, 3, 2].map(|id| win.find(("pane", id)).bounds());
+    match axis {
+        Columns => [(tl, tr), (bl, br)]
+            .map(|(left, right)| point((left.right() + right.left()) / 2., left.center().y)),
+        Rows => [(tl, bl), (tr, br)]
+            .map(|(top, bottom)| point(top.center().x, (top.bottom() + bottom.top()) / 2.)),
+    }
+}
+
+fn check_hover(strip: &Strip, cx: &mut TestAppContext, axis: itinavis::Axis, joined: bool) {
+    strip.frame(cx, 0, |win, cx| {
+        let points = divider_points(win, axis);
+        for (index, position) in points.into_iter().enumerate() {
+            win.simulate_mouse_move(position, cx);
+            win.render_frame(cx);
+            let highlighted = points.map(|p| {
+                let p = p.scale(win.scale_factor());
+                win.painted_quads().iter().any(|q| {
+                    q.background.as_solid() == Some(cx.theme().link.opacity(0.25))
+                        && q.content_mask.bounds.contains(&p)
+                        && q.bounds.contains(&p)
+                })
+            });
+            assert_eq!(
+                highlighted,
+                [index == 0 || joined, index == 1 || joined],
+                "{axis:?} from {position:?}, joined={joined}"
+            );
+        }
+        let away = win.find(("pane", 0usize)).bounds().center();
+        win.simulate_mouse_move(away, cx);
+        win.render_frame(cx);
+        assert!(win.try_find("divider-line").is_none());
+    });
+}
+
+#[gpui_kit::test]
+async fn grid_hover_spans_each_connected_line(cx: &mut TestAppContext) {
+    let strip = four_panes(cx).await;
+    for axis in [Columns, Rows] {
+        check_hover(&strip, cx, axis, true);
+    }
+}
+
+#[gpui_kit::test]
+async fn grid_snaps_on_a_fresh_drag_from_the_opposite_side_after_restore(cx: &mut TestAppContext) {
+    let strip = four_panes(cx).await;
+    for axis in [Columns, Rows] {
+        let offset = |n| match axis {
+            Columns => point(px(n), px(0.)),
+            Rows => point(px(0.), px(n)),
+        };
+        let [first, second] = strip.frame(cx, 0, |win, _| divider_points(win, axis));
+        strip.begin(cx, second);
+        cx.background_executor
+            .advance_clock(itinavis_files_ui::CONTEXT_HOLD);
+        cx.run_until_parked();
+        strip.drag(cx, second + offset(-38.));
+        strip.release(cx, second + offset(-38.));
+
+        strip.frame(cx, 0, |win, cx| {
+            strip.workspace.update(cx, |w, cx| {
+                w.secondary_window = false;
+                w.settings.restore_layout = true;
+                w.settings.ask_at_start = false;
+                let layout = w.layout.clone();
+                let ratios = w.ratios.clone();
+                w.save_layout(cx);
+                assert!(w.restore_layout(false, win, cx));
+                assert_eq!(w.layout, layout);
+                assert_eq!(w.ratios, ratios);
+            });
+        });
+        cx.run_until_parked();
+        check_hover(&strip, cx, axis, false);
+        // Release three pixels short of the other half without holding again.
+        strip.begin(cx, first);
+        strip.drag(cx, first + offset(-35.));
+        strip.release(cx, first + offset(-35.));
+        let [a, b] = strip.frame(cx, 0, |win, _| divider_points(win, axis));
+        let at = |p: Point<Pixels>| if axis == Columns { p.x } else { p.y };
+        assert_eq!(at(a), at(b), "{axis:?}");
+        assert!((at(b) - at(second) + px(38.)).abs() <= px(1.));
+        for direction in [Columns, Rows] {
+            check_hover(&strip, cx, direction, true);
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut TestAppContext) {
+    let strip = four_panes(cx).await;
     let panes = |cx: &mut TestAppContext| {
         strip.frame(cx, 0, |win, _| {
             [0usize, 1, 3, 2].map(|id| win.find(("pane", id)).bounds())
@@ -61,6 +156,13 @@ async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut 
         assert_eq!(original, peer);
         strip.begin(cx, start);
         strip.drag(cx, start + offset(-42.));
+        strip.frame(cx, 0, |win, _| {
+            let line = win.find("divider-line").bounds();
+            let axis = if horizontal { Rows } else { Columns };
+            for position in divider_points(win, axis) {
+                assert!(line.contains(&position), "{line:?} {position:?}");
+            }
+        });
         let (a, b, _) = edges(cx);
         assert_eq!(a, b);
         assert!(

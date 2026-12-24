@@ -87,10 +87,10 @@ impl Grid {
 
     // At a T junction the longer edge cannot bend. Expand to the smallest
     // independently movable segment. A normal drag also crosses four-way joins.
-    pub fn divider(&self, key: PaneId, across: f32, held: bool) -> Option<Divider> {
+    pub fn divider(&self, key: PaneId, segment_at: Option<f32>) -> Option<Divider> {
         let mut line = self.cuts.iter().find(|(k, _)| *k == key)?.1;
         let cross = 1 - dimension(line.axis);
-        if held {
+        if let Some(across) = segment_at {
             line.span = self
                 .tiles
                 .iter()
@@ -102,7 +102,7 @@ impl Grid {
             let previous = line.span;
             for tile in &self.tiles {
                 let span = tile.span[cross];
-                if line.borders(tile) && line.span.overlaps(span, !held) {
+                if line.borders(tile) && line.span.overlaps(span, segment_at.is_none()) {
                     line.span.start = line.span.start.min(span.start);
                     line.span.end = line.span.end.max(span.end);
                 }
@@ -231,7 +231,7 @@ mod tests {
         layout.split(1, 2, Rows);
         layout.split(2, 3, Columns);
         let grid = Grid::new(&layout, &Ratios::new());
-        let line = grid.divider(1, 0.8, true).unwrap();
+        let line = grid.divider(1, Some(0.8)).unwrap();
         assert_eq!(line.span, FULL);
         let (moved, ratios, at) = grid.resize(line, 0.7, 0.1, 0.01).unwrap();
         assert_eq!(at, 0.65);

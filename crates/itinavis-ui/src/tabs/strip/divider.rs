@@ -39,31 +39,44 @@ impl DividerDrag {
                 self.line,
                 distance / extent,
                 (rem * 5. / extent).min(0.2),
-                if self.held { rem * 0.5 / extent } else { 0. },
+                rem * 0.5 / extent,
             );
         }
     }
 
-    fn highlight(&self, cx: &App) -> impl IntoElement + use<> {
-        let span = self.line.span;
-        let at = self.preview.as_ref().map_or(self.line.at, |p| p.2);
+    fn current_line(&self) -> Divider {
+        Divider {
+            at: self.preview.as_ref().map_or(self.line.at, |p| p.2),
+            ..self.line
+        }
+    }
+}
+
+impl Divider {
+    fn highlight(self, held: bool, color: Hsla) -> impl IntoElement {
+        let span = self.span;
         let band = div()
-            .id("divider-segment")
+            .id(if held {
+                "divider-segment"
+            } else {
+                "divider-line"
+            })
             .test_support()
             .absolute()
-            .bg(cx.theme().link);
-        if self.line.axis == SplitAxis::Columns {
-            band.left(relative(at))
+            .bg(color);
+        let radius = rems(if held { 0.125 } else { 0.25 });
+        if self.axis == SplitAxis::Columns {
+            band.left(relative(self.at))
                 .top(relative(span.start))
                 .h(relative(span.end - span.start))
-                .w_1()
-                .ml(-rems(0.125))
+                .w(radius * 2.)
+                .ml(-radius)
         } else {
-            band.top(relative(at))
+            band.top(relative(self.at))
                 .left(relative(span.start))
                 .w(relative(span.end - span.start))
-                .h_1()
-                .mt(-rems(0.125))
+                .h(radius * 2.)
+                .mt(-radius)
         }
     }
 }
@@ -104,9 +117,12 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .when(self.divider.as_ref().is_none_or(|d| !d.held), |d| {
-                d.hover(|style| style.bg(cx.theme().link.opacity(0.25)))
-            })
+            .on_hover(cx.listener(move |w, hovered: &bool, _, cx| {
+                if *hovered || w.hovered_divider == Some(key) {
+                    w.hovered_divider = hovered.then_some(key);
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .bg(cx.theme().border)
@@ -136,7 +152,7 @@ impl Workspace {
                     } else {
                         offset.x / bounds.size.width
                     };
-                    let Some(line) = grid.divider(key, across, false) else {
+                    let Some(line) = grid.divider(key, None) else {
                         return;
                     };
                     let timer = cx
@@ -146,7 +162,7 @@ impl Workspace {
                         timer.await;
                         let _ = owner.update(cx, |w, cx| {
                             if let Some(drag) = &mut w.divider
-                                && let Some(segment) = drag.grid.divider(key, across, true)
+                                && let Some(segment) = drag.grid.divider(key, Some(across))
                             {
                                 drag.held = true;
                                 drag.line = segment;
@@ -165,6 +181,7 @@ impl Workspace {
                         held: false,
                         preview: None,
                     });
+                    cx.notify();
                 }),
             )
             .on_drag(Resize, move |_, _, win, cx| {
@@ -186,6 +203,17 @@ impl Workspace {
     ) -> AnyElement {
         let viewport = frame.viewport.clone();
         let owner = cx.weak_entity();
+        // A single visible line can span several nested splits. Draw it above
+        // the grid so neither half is clipped by its parent pane.
+        let color = cx.theme().link;
+        let highlight = if let Some(drag) = &self.divider {
+            let tint = if drag.held { color } else { color.opacity(0.5) };
+            Some(drag.current_line().highlight(drag.held, tint))
+        } else {
+            self.hovered_divider
+                .and_then(|key| frame.grid.divider(key, None))
+                .map(|line| line.highlight(false, color.opacity(0.25)))
+        };
         div()
             .size_full()
             .relative()
@@ -197,9 +225,7 @@ impl Workspace {
                 }
             }))
             .child(body)
-            .when_some(self.divider.as_ref().filter(|drag| drag.held), |d, drag| {
-                d.child(drag.highlight(cx))
-            })
+            .children(highlight)
             .child(
                 canvas(
                     |_, _, _| (),

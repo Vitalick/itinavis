@@ -121,6 +121,9 @@ fn snapshot(language: &'static str) {
                 let position = win.find(("divider", 3usize)).bounds().center();
                 win.simulate_mouse_move(position, cx);
                 win.render_frame(cx);
+                let other = win.find(("divider", 2usize)).bounds().center();
+                let line = win.find("divider-line").bounds();
+                assert!(line.contains(&position) && line.contains(&other));
                 win.dispatch_event(
                     PlatformInput::MouseDown(MouseDownEvent {
                         button: MouseButton::Left,
@@ -137,7 +140,10 @@ fn snapshot(language: &'static str) {
                 .await;
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
-                assert!(win.find("divider-segment").visible());
+                let segment = win.find("divider-segment").bounds();
+                let other = win.find(("divider", 2usize)).bounds().center();
+                assert!(win.find("divider-segment").visible() && !segment.contains(&other));
+                assert!(win.try_find("divider-line").is_none());
                 let image = win.render_to_image().unwrap();
                 let path = Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join(format!("../../target/debug/workspace-{language}.png"));

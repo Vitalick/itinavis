@@ -23,9 +23,10 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - Arrange file panes and terminals in a single grid with uniform spacing and aligned dividers. Use [GPUI Kit Grid Layout](https://gpui-kit.com/component/grid-layout/) as a reference. Panes must fill the workspace. Reject drops that would leave a gap and restore the original layout on release.
 - Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
 - Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
+- Highlight the full connected line on hover along either axis, regardless of split order. Snap separated segments on a fresh drag without a hold, including after reopening the layout.
 
-- [x] Windows - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane.
-- [x] Linux - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane.
+- [x] Windows - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane. After restoring the layout, dragged the opposite half without holding. The segments snapped together and each line lit up in full on hover.
+- [x] Linux - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane. After restoring the layout, dragged the opposite half without holding. The segments snapped together and each line lit up in full on hover.
 
 ### Smooth scrolling for tabs and drive tiles
 
