@@ -1,6 +1,9 @@
 use super::*;
 use itinavis_ui_components::DropdownMenu;
 
+mod icons;
+use icons::toolbar_icon;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bar {
     Top,
@@ -293,8 +296,6 @@ impl Bars {
     }
 }
 
-// Measure once per toolbar, with the same font, gaps and padding as its buttons.
-// Reserve the direction indicator even when no destination is currently selected.
 fn caption_width(win: &Window, text: &str, size: Pixels, weight: FontWeight) -> Pixels {
     let mut run = win.text_style().to_run(text.len());
     run.font.weight = weight;
@@ -304,61 +305,79 @@ fn caption_width(win: &Window, text: &str, size: Pixels, weight: FontWeight) -> 
         .ceil()
 }
 
-fn footer_width(win: &Window, item: Item, title: &str, font: Pixels) -> Pixels {
-    let arrow = if matches!(item, Item::Copy | Item::Move) {
-        font * 1.1 + win.rem_size() * 0.25
-    } else {
-        px(0.)
-    };
-    caption_width(win, title, font, FontWeight::NORMAL) + arrow
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FooterContent {
+    Full,
+    WithShortcuts,
+    Icons,
 }
 
-#[derive(Clone, Copy)]
-struct ToolSize {
-    narrow: bool,
-    font: Pixels,
-    gap: Pixels,
-}
-
-impl ToolSize {
-    fn for_bar(bar: Bar, tools: &[(Item, String)], legacy: bool, win: &Window) -> Self {
+impl FooterContent {
+    fn fit(win: &Window, items: &[(Item, String)], legacy: bool, available: Pixels) -> Self {
         let rem = win.rem_size();
-        let width = win.viewport_size().width;
+        let gap = rem * 0.25;
         let font = rem * 0.875;
-        if bar != Bar::Bottom {
-            return Self {
-                narrow: width < rem * 55.,
-                font,
-                gap: rem * 0.25,
-            };
-        }
-        let count = tools.len().max(1) as f32;
-        let gap = rem * if width / count < rem * 6. { 0.25 } else { 0.5 };
-        let slot = (width - gap * (count + 1.)) / count;
-        let available = (slot - gap - px(4.)).max(px(0.));
-        let mut widest = px(1.);
-        let mut narrow = false;
-        for (item, title) in tools {
-            let action = footer_width(win, *item, bar.caption(title), font);
-            widest = widest.max(action);
+        let mut content = Self::Full;
+        // Switch the whole row together, including buttons with shorter labels.
+        for (item, title) in items {
+            let mut used = rem;
             let key = item.shortcut(legacy);
-            if !narrow && !key.is_empty() {
-                let key_width = caption_width(
+            if !key.is_empty() {
+                let text = caption_width(
                     win,
                     &itinavis::shortcut(key),
                     rem * 0.75,
                     FontWeight::MEDIUM,
                 );
-                let badge = (key_width + rem * 0.5 + px(2.)).max(rem * 1.65);
-                narrow = action + badge + rem * 0.25 > available;
+                used += gap + (text + rem * 0.5 + px(2.)).max(rem * 1.65);
+                if used > available {
+                    return Self::Icons;
+                }
+            }
+            if content == Self::Full {
+                // Reserve the destination arrow even when no transfer is available.
+                if matches!(item, Item::Copy | Item::Move) {
+                    used += gap + font * 1.1;
+                }
+                let width =
+                    caption_width(win, Bar::Bottom.caption(title), font, FontWeight::NORMAL);
+                if used + gap + width > available {
+                    content = Self::WithShortcuts;
+                }
             }
         }
-        // Drop the badges before reducing the type. All names share one size.
-        let font = (font * (available / widest).min(1.)).max(rem * 0.6875);
+        content
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ToolSize {
+    narrow: bool,
+    gap: Pixels,
+    footer: FooterContent,
+}
+
+impl ToolSize {
+    fn for_bar(bar: Bar, items: &[(Item, String)], legacy: bool, win: &Window) -> Self {
+        let rem = win.rem_size();
+        let width = win.viewport_size().width;
+        let count = items.len().max(1) as f32;
+        let gap = if bar == Bar::Bottom && width / count >= rem * 6. {
+            rem * 0.5
+        } else {
+            rem * 0.25
+        };
+        let footer = if bar == Bar::Bottom {
+            // Account for outer spacing, the button padding, borders and pixel rounding.
+            let slot = (width - gap * (count + 1.)) / count;
+            FooterContent::fit(win, items, legacy, slot - gap - px(4.))
+        } else {
+            FooterContent::Full
+        };
         Self {
-            narrow: narrow || widest > available,
-            font,
+            narrow: width < rem * 55.,
             gap,
+            footer,
         }
     }
 }
@@ -408,6 +427,7 @@ impl Workspace {
                     item.shortcut(self.settings.legacy_pane_keys),
                     self.reason(item, cx).map(label),
                 )
+                .icon(toolbar_icon(item))
                 .checked(self.checked(item, cx))
                 .on_click(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
@@ -443,15 +463,13 @@ impl Workspace {
         let direction = matches!(item, Copy | Move)
             .then(|| self.transfer_direction(cx))
             .flatten();
-        // A hidden shortcut stays discoverable on hover and by screen reader.
-        let mut tip = (bar != Bar::Bottom || (narrow && !key.is_empty())).then(|| title.to_owned());
-        if let Some(text) = &mut tip {
-            if !key.is_empty() {
-                text.push_str(&format!("  {}", itinavis::shortcut(key)));
-            }
-            if item == Search {
-                text.push_str(&format!(" · {}", itinavis::shortcut("Alt+F7")));
-            }
+        let shortcut = itinavis::shortcut(key);
+        let mut tip = title.to_owned();
+        if !shortcut.is_empty() {
+            tip.push_str(&format!("  {shortcut}"));
+        }
+        if item == Search {
+            tip.push_str(&format!(" · {}", itinavis::shortcut("Alt+F7")));
         }
         let detail = reason.map(label).or_else(|| {
             let arrow = direction?;
@@ -462,12 +480,8 @@ impl Workspace {
             Some(format!("{arrow}  {}", self.describe(target, cx)))
         });
         if let Some(detail) = detail {
-            if let Some(text) = &mut tip {
-                text.push_str(" · ");
-                text.push_str(&detail);
-            } else {
-                tip = Some(detail);
-            }
+            tip.push_str(" · ");
+            tip.push_str(&detail);
         }
         if item == Theme && bar != Bar::Bottom {
             use settings::Appearance as Mode;
@@ -514,7 +528,7 @@ impl Workspace {
                 .compact()
                 .icon(IconName::Globe)
                 .accessibility_label(title.to_owned())
-                .when_some(tip, |b, tip| b.tooltip(tip))
+                .tooltip(tip)
                 .when(bar == Bar::Top, |b| b.label(current.to_uppercase()))
                 .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
                     for (code, name) in [("ru", "Русский"), ("en", "English")] {
@@ -540,7 +554,7 @@ impl Workspace {
             .small()
             .compact()
             .accessibility_label(title.to_owned())
-            .when_some(tip, |b, tip| b.tooltip(tip))
+            .tooltip(tip)
             .disabled(reason.is_some())
             .selected(self.checked(item, cx));
         if bar == Bar::Bottom {
@@ -571,43 +585,61 @@ impl Workspace {
                         .border_color(theme.border.opacity(0.38))
                         .text_color(ink)
                 })
-                .when(!narrow && !key.is_empty(), |b| {
-                    b.child(
-                        div()
-                            .id(SharedString::from(format!("footer-shortcut-{key}")))
-                            .test_support()
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .min_w(rems(1.65))
-                            .h(rems(1.32))
-                            .px_1()
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(theme.border.opacity(if disabled { 0.38 } else { 0.58 }))
-                            .bg(key_bg)
-                            .text_color(ink)
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(itinavis::shortcut(key)),
-                    )
-                })
+                .when(
+                    size.footer != FooterContent::Icons && !shortcut.is_empty(),
+                    |b| {
+                        b.child(
+                            div()
+                                .id(SharedString::from(format!("footer-shortcut-{key}")))
+                                .test_support()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .min_w(rems(1.65))
+                                .h(rems(1.32))
+                                .px_1()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(theme.border.opacity(if disabled {
+                                    0.38
+                                } else {
+                                    0.58
+                                }))
+                                .bg(key_bg)
+                                .text_color(ink)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(shortcut),
+                        )
+                    },
+                )
                 .child(
                     div()
-                        .id(SharedString::from(format!("footer-title-{id}")))
+                        .id(SharedString::from(format!("footer-icon-{id}")))
                         .test_support()
-                        .text_size(size.font)
-                        .whitespace_nowrap()
                         .flex_shrink_0()
-                        .font_weight(FontWeight::NORMAL)
-                        .child(title.to_owned()),
+                        .size_4()
+                        .child(gpui_kit::component::Icon::new(toolbar_icon(item)).size_4()),
                 )
-                .when_some(direction.filter(|_| !disabled), |b, arrow| {
-                    b.child(div().text_size(size.font).flex_shrink_0().child(arrow))
+                .when(size.footer == FooterContent::Full, |b| {
+                    b.child(
+                        div()
+                            .id(SharedString::from(format!("footer-title-{id}")))
+                            .test_support()
+                            .text_sm()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::NORMAL)
+                            .child(title.to_owned()),
+                    )
+                    .when_some(direction.filter(|_| !disabled), |b, arrow| {
+                        b.child(div().text_sm().flex_shrink_0().child(arrow))
+                    })
                 });
         } else {
             button = match item {
+                _ if bar == Bar::Side => button.icon(toolbar_icon(item)),
                 Columns => button
                     .icon(IconName::PanelLeft)
                     .when(!narrow && bar == Bar::Top, |b| b.label(label("pane.split"))),
@@ -632,17 +664,9 @@ impl Workspace {
                 Search => button
                     .icon(IconName::Search)
                     .when(!narrow && bar == Bar::Top, |b| b.label(title.to_owned())),
-                Refresh => button.icon(IconName::RefreshCw),
-                Focus => button.icon(assets::IconName::SquareTerminal),
-                New => button.icon(assets::IconName::Plus),
-                Copy => button.icon(assets::IconName::Copy),
-                Swap => button.icon(assets::IconName::ArrowLeftRight),
-                Move => button.icon(assets::IconName::Move),
-                Create => button.icon(assets::IconName::FolderPlus),
-                Delete => button.icon(assets::IconName::Trash),
-                Drive => button.icon(assets::IconName::HardDrive),
-                Design => button.icon(assets::IconName::PanelsTopLeft),
-                _ if bar == Bar::Side => button.label(title.chars().take(2).collect::<String>()),
+                Refresh | Focus | New | Copy | Swap | Move | Create | Delete | Drive | Design => {
+                    button.icon(toolbar_icon(item))
+                }
                 _ => button.label(title.to_owned()),
             };
         }
@@ -710,18 +734,7 @@ impl Workspace {
             })
             .children(items.into_iter().map(|(item, title)| {
                 div()
-                    .when(bar == Bar::Bottom, |d| {
-                        let mut min = window.rem_size() * 2.5;
-                        if size.font <= window.rem_size() * 0.6875 {
-                            // Very long custom commands may borrow room from shorter neighbors.
-                            min = min.max(
-                                footer_width(window, item, bar.caption(&title), size.font)
-                                    + size.gap
-                                    + px(2.),
-                            );
-                        }
-                        d.flex_1().min_w(min)
-                    })
+                    .when(bar == Bar::Bottom, |d| d.flex_1().min_w(rems(2.5)))
                     .when(bar != Bar::Bottom, |d| d.flex_shrink_0())
                     .when(item == Item::Language && bar == Bar::Top, |d| d.ml_auto())
                     .child(self.tool(bar, item, &title, size, cx))

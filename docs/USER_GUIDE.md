@@ -249,7 +249,12 @@ The magnifying glass at the top right of the window opens **Find files**. Click 
 
 The optional top toolbar takes up space only when you add buttons to it. The server list is on the left. Use **F3** for the viewer and **Ctrl+Q** for quick preview.
 
-In a narrow window the bottom bar keeps each action on one line. Shortcut badges move into tooltips before the text shrinks. All shortcuts still work.
+**Bottom toolbar**
+
+1. Open a folder. If the bottom bar is hidden, enable **Show function keys** in **Settings > Toolbars**.
+2. Narrow the window and watch **F7 New folder**. When the longest label no longer fits, all buttons show icons and shortcuts. Narrow the window further to see just the icons. Widen it again to bring back the shortcuts and names.
+3. Hover over the folder with a plus sign. The tooltip shows **New folder** and **F7** at every width. For an unavailable action, it also explains why.
+4. To change the buttons, go to **Settings > Toolbars > Buttons and order** and choose **Bottom**. Use **Add command**, the arrows to reorder buttons or **×** to remove a button. Click **OK**. The order changes without reassigning shortcuts.
 
 Under **Settings > Navigation**, choose status fields for all panes or the current pane. Counts and totals for marked items are separate from details of the item under the cursor.
 
@@ -303,7 +308,7 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 
 1. In **Settings > Toolbars**, enable **Show vertical toolbar** and click **OK**.
 2. With two panes side by side, use the buttons between them. In other layouts, click the arrow **Tabs and pane actions** in the pane you want to use.
-3. Check that the actions appear in the order configured under **Side**. The server and command buttons stay at the left edge.
+3. Check that the actions appear in the order configured under **Side**. The pane menu and both toolbars use the same action icons. The server and command buttons stay at the left edge.
 
 **Resize four panes**
 

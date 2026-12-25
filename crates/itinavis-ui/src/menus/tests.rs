@@ -457,13 +457,13 @@ async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
+async fn footer_always_describes_the_action_and_key_at_every_width(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
         path: temp.path().into(),
     };
-    let (window, _) = cx
+    let (window, workspace) = cx
         .update(|cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
@@ -473,11 +473,23 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
         })
         .await
         .unwrap();
-    for width in [1400., 760.] {
+    for width in [1600., 560., 336.] {
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            for &item in Bars::default().entries(Bar::Bottom) {
+                let button = win.find(item.label());
+                let description = button.description().unwrap();
+                assert!(
+                    description.contains(button.label().unwrap()),
+                    "{item:?} {description}"
+                );
+                assert!(
+                    description.contains(item.shortcut(false)),
+                    "{item:?} {description}"
+                );
+            }
             for (item, reason) in [
                 (Item::Rename, "menu.requires.single"),
                 (Item::View, "menu.requires.file"),
@@ -485,21 +497,44 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
                 (Item::Delete, "menu.requires.selection"),
             ] {
                 let button = win.find(item.label());
-                let description = button.description().unwrap();
-                assert!(description.ends_with(&itinavis::label(reason)), "{item:?}");
-                if width == 1400. {
-                    assert_eq!(description, itinavis::label(reason));
-                } else {
-                    assert!(description.contains(item.shortcut(false)), "{description}");
-                }
+                assert!(
+                    button
+                        .description()
+                        .unwrap()
+                        .ends_with(&itinavis::label(reason)),
+                    "{item:?}"
+                );
             }
-            let create = win.find(Item::Create.label());
-            assert!(create.label().is_some());
-            if width == 1400. {
-                assert!(create.description().is_none());
-            } else {
-                assert!(create.description().unwrap().contains("F7"));
-            }
+        })
+        .unwrap();
+    }
+
+    workspace.update(cx, |w, cx| {
+        let bars = &mut w.settings.bars;
+        bars.edit(Bar::Bottom, Item::Edit, Some(-2));
+        bars.edit(Bar::Bottom, Item::About, None);
+        cx.notify();
+    });
+    for width in [368., 1900.] {
+        cx.simulate_window_resize(window, size(px(width), px(720.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let edit = win.find(Item::Edit.label());
+            assert!(edit.bounds().left() < win.find(Item::Rename.label()).bounds().left());
+            assert!(edit.description().unwrap().contains("F4"));
+            let id = Item::About.label();
+            let button = win.find(id);
+            assert_eq!(button.description(), button.label());
+            assert!(
+                win.find(SharedString::from(format!("footer-icon-{id}")))
+                    .visible()
+            );
+            assert_eq!(
+                win.try_find(SharedString::from(format!("footer-title-{id}")))
+                    .is_some(),
+                width == 1900.
+            );
         })
         .unwrap();
     }
@@ -1148,43 +1183,55 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     })
     .unwrap();
     press(cx, "escape");
-    for width in [1400., 1060., 560., 760.] {
+    for width in [1600., 1060., 560., 336., 760., 1600.] {
         cx.simulate_window_resize(window, size(px(width), px(480.)));
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             let bar = win.find("function-keys").bounds();
-            let gap = win.rem_size() * if width == 560. { 0.25 } else { 0.5 };
+            let gap = win.rem_size() * if width <= 560. { 0.25 } else { 0.5 };
             let expected = (bar.size.width - gap * 8.) / 7.;
             let mut last = bar.left();
+            let mut first_layout = None;
             for item in Bars::default().entries(Bar::Bottom) {
                 let button = win.find(item.label());
                 let bounds = button.bounds();
                 let name = button.label().unwrap();
-                let text = win
-                    .find(SharedString::from(format!("footer-title-{}", item.label())))
+                let icon = win
+                    .find(SharedString::from(format!("footer-icon-{}", item.label())))
                     .bounds();
-                assert!(
-                    text.size.width > px(0.)
-                        && text.left() >= bounds.left()
-                        && text.right() <= bounds.right(),
-                    "{width} {name} {text:?} {bounds:?}"
-                );
-                assert!(text.size.height < bounds.size.height);
+                assert!(icon.left() >= bounds.left() && icon.right() <= bounds.right());
+                let text =
+                    win.try_find(SharedString::from(format!("footer-title-{}", item.label())));
                 let badge = win.try_find(SharedString::from(format!(
                     "footer-shortcut-{}",
                     item.shortcut(false)
                 )));
-                if width >= 1400. {
-                    assert!(badge.is_some(), "{name}");
-                } else if width <= 760. {
-                    assert!(badge.is_none(), "{name}");
+                assert_eq!(badge.is_some(), width > 336., "{width} {name}");
+                let layout = (text.is_some(), badge.is_some());
+                assert_eq!(
+                    *first_layout.get_or_insert(layout),
+                    layout,
+                    "{width} {name}"
+                );
+                if width >= 1600. || width <= 560. {
+                    assert_eq!(text.is_some(), width >= 1600., "{width} {name}");
+                }
+                if let Some(text) = text {
+                    let text = text.bounds();
+                    assert!(
+                        text.size.width > px(0.)
+                            && text.left() >= icon.right()
+                            && text.right() <= bounds.right(),
+                        "{width} {name} {text:?} {bounds:?}"
+                    );
+                    assert!(text.size.height < bounds.size.height);
                 }
                 if let Some(badge) = badge {
                     let badge = badge.bounds();
                     assert!(
-                        badge.left() >= bounds.left() && badge.right() <= text.left(),
-                        "{badge:?} {text:?}"
+                        badge.left() >= bounds.left() && badge.right() <= icon.left(),
+                        "{badge:?} {icon:?}"
                     );
                     assert!(badge.size.width >= win.rem_size() * 1.5);
                 }
