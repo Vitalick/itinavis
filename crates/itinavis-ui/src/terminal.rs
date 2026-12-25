@@ -1126,12 +1126,6 @@ impl Render for Shell {
             .key_context(INPUT_CONTEXT)
             .bg(rgb(palette.plain().background()))
             .text_color(rgb(palette.plain().foreground()))
-            .border_l_2()
-            .border_color(if focused {
-                cx.theme().link
-            } else {
-                cx.theme().border
-            })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::press))

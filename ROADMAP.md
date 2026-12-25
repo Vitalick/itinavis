@@ -26,7 +26,7 @@ On an installation set up **For all users**, the update from 0.5.1 to 0.5.2 fail
 Fix how Itinavis launches the installer so Windows displays a UAC prompt when elevation is needed. Users should be able to update without first running Itinavis as administrator or uninstalling it.
 
 - [x] Windows Sandbox - the `0.5.1-test` build with the corrected updater from `a5ee884` updated to 0.5.2 from `C:\Program Files\Itinavis` without error `1639`. The SSH plugin, shortcuts and taskbar pin were preserved. Itinavis was already running as administrator, so the UAC prompt could not be tested.
-- [ ] Windows - after error `1639` on an all-users installation of 0.5.1, run the 0.5.3 MSI manually. Check that the update preserves the installation folder, all-users scope and shortcuts.
+- [x] Windows Sandbox - reproduced `1639` on 0.5.1. Running the test 0.5.3 MSI directly in quiet mode preserved `C:\Program Files\Itinavis`, machine scope, both shortcuts and the SSH plugin.
 - [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
 - [x] Windows - 19 updater tests passed on 0.5.3, including spaces and Cyrillic in paths, installation scope and package signatures.
 - [ ] Windows - from an unelevated all-users installation of 0.5.3, decline and then accept UAC for a newer signed release. Expect 0.5.3 to reopen after cancellation and the new version to start with normal privileges after approval.
@@ -45,7 +45,7 @@ On macOS, the Itinavis shell prompt shows a boxed question mark instead of the G
 
 ### Fewer buttons in all tabs, panes and dialogs
 
-**IN PROGRESS**
+**CHECKING**
 
 In every layout, remove **New tab** and the expand/restore toggle wherever they appear on toolbars inside tabs, panes and dialogs.
 
@@ -56,17 +56,23 @@ In every layout, remove **New tab** and the expand/restore toggle wherever they 
 
 **Verification.** In a split layout, expand **Size map** and restore the previous layout without interrupting the folder scan. With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
 
+- [x] Windows and Linux - 0.5.3 UI tests covered the size map during layout changes, the menu with hidden tabs and moving a simulated SSH session with its scrollback.
+- [ ] macOS - repeat the size map, hidden menu and SSH tab transfer checks with scrollback.
+
 ### One active pane indicator for files and terminals
 
-**IN PROGRESS**
+**CHECKING**
 
 The line on the current tab marks the active pane. Local and SSH terminals also highlight their left edge when they have keyboard focus. File panes have no such stripe. Try removing the terminal stripe and using the same tab indicator for both. Keep it on the top edge for tabs above the pane and on the bottom edge for tabs below it.
 
 **Verification.** Open a file pane beside two terminals. Move focus between the panes and the command bar. Check that the line marks only the active pane’s current tab and that it is clear which field or terminal will receive keystrokes. Hide the tab strip and check keyboard focus again before removing the stripe permanently.
 
+- [x] Windows and Linux - 0.5.3 tests switched between files, two terminals and the command field with top, bottom and hidden tab bars.
+- [ ] macOS - check focus and line position with the tab bar above, below and hidden.
+
 ### Shell names in local terminal tab titles
 
-**IN PROGRESS**
+**CHECKING**
 
 Use the name of the shell launched for each local terminal as its default tab title. Keep custom tab titles and the numbering of tabs that run the same shell.
 
@@ -75,13 +81,19 @@ Use the name of the shell launched for each local terminal as its default tab ti
 
 **Verification.** On macOS or Linux, launch Itinavis with `SHELL=/bin/zsh` or `SHELL=/bin/bash` pointing to an installed shell. With no saved shell preference, open a local terminal and restore the tab after restarting Itinavis. The tab should show `zsh` or `bash` both times.
 
+- [x] Windows - 0.5.3 tests covered shell names, duplicate numbering and custom tab names.
+- [x] Linux - with `SHELL=/bin/bash` on 0.5.3 the shell selection and restoration test returned `bash` both times.
+- [ ] macOS - launch and restore with `SHELL=/bin/zsh` and no saved choice. Expect `zsh` as the title.
+
 ### Show the Windows shell name before launch
 
-**IN PROGRESS**
+**CHECKING**
 
 The **+** and **File > New tab** menus only say **Local terminal**. Show which shell will launch, using the same name as the default tab title. If the saved shell is unavailable, show the name of the shell that will open instead. Keep the shell picker available through **Ctrl+Alt+P**.
 
 **Verification.** On Windows, use **Ctrl+Alt+P** to select **CMD**, enable **Remember the shell and emulation** and start the terminal. Check that both menus show **CMD** and that choosing it opens a **CMD** tab. Repeat with PowerShell.
+
+- [x] Windows - on 0.5.3 both menus showed the saved CMD or Windows PowerShell and fell back to the available PowerShell for an unavailable shell.
 
 ### Command bar and recipient picker
 
@@ -130,6 +142,18 @@ Before implementation, try the layout with **Server list** pinned above it, a mu
 **IN PROGRESS**
 
 Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
+
+### Icons on low-density displays
+
+**IN PROGRESS**
+
+Provide a small-size variant for each icon. At 100% scale the terminal, two panes and folder in the server list should be easy to distinguish. Preserve detail on high-density displays.
+
+### Grouped button borders
+
+**IN PROGRESS**
+
+Highlight the entire outline on hover, press and selection, including the left side of the middle and right buttons. Keep button dimensions and thin dividers.
 
 ## 0.5.4 - Settings and tools
 

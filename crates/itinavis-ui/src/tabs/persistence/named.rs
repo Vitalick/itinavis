@@ -129,10 +129,11 @@ impl Resume {
             Self::Local {
                 program, missing, ..
             } => {
+                let program = Shell::saved_program_title(program);
                 if *missing {
                     format!("{} · {program}", label("snapshot.missing"))
                 } else {
-                    program.clone()
+                    program
                 }
             }
             Self::Stream {

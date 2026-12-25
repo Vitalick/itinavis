@@ -187,7 +187,8 @@ async fn ctrl_m_keeps_the_split_and_aligns_preview_cells_in_both_themes(cx: &mut
                     assert_eq!(cell.right(), column.right(), "row {row}, column {i}");
                 }
             }
-            win.click("batch-expand", cx);
+            assert!(win.try_find("batch-expand").is_none());
+            win.press("ctrl-shift-enter", cx);
         })
         .unwrap();
         cx.run_until_parked();

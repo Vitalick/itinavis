@@ -105,9 +105,30 @@ impl Job {
             Self::Rename(s) => s.read(cx).expanded,
         }
     }
-    fn resize(&self, win: &mut Window, cx: &mut App) {
+    fn host(&self, cx: &App) -> Option<WeakEntity<FilePane>> {
         match self {
-            Self::Rename(s) => s.update(cx, |s, cx| s.expand(cx)),
+            Self::Search(s) => s.read(cx).host.clone(),
+            Self::Space(s) => s.read(cx).host.clone(),
+            Self::Rename(s) => s.read(cx).host.clone(),
+        }
+    }
+
+    fn resize_shortcut(&self, event: &KeyDownEvent, win: &mut Window, cx: &mut App) {
+        let key = &event.keystroke;
+        let mods = key.modifiers;
+        if key.key != "enter"
+            || !mods.shift
+            || mods.alt
+            || !(mods.control && !mods.platform
+                || mods.platform && !mods.control && cx.platform_info().is_mac())
+        {
+            return;
+        }
+        match self {
+            Self::Rename(s) => s.update(cx, |s, cx| {
+                s.expanded = !s.expanded;
+                cx.notify();
+            }),
             Self::Search(s) => s.update(cx, |s, cx| {
                 s.expanded = !s.expanded;
                 cx.notify();
@@ -117,16 +138,16 @@ impl Job {
                 cx.notify();
             }),
         }
+        if let Some(host) = self.host(cx) {
+            let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandActivity));
+        }
+        win.prevent_default();
+        cx.stop_propagation();
         win.refresh();
     }
     fn show(&self, jobs: &Activities, win: &mut Window, cx: &mut App) {
         if jobs.in_tabs() {
-            let host = match self {
-                Self::Search(s) => s.read(cx).host.clone(),
-                Self::Space(s) => s.read(cx).host.clone(),
-                Self::Rename(s) => s.read(cx).host.clone(),
-            };
-            if let Some(host) = host {
+            if let Some(host) = self.host(cx) {
                 let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
             }
             return;
@@ -142,11 +163,6 @@ impl Job {
         win.open_dialog(cx, move |dialog, win, cx| {
             let full = job.expanded(cx);
             let title = label(job.kind().title());
-            let toggle = label(if full {
-                "activity.restore"
-            } else {
-                "activity.expand"
-            });
             let id = job.id();
             let resize = job.clone();
             let close = jobs.clone();
@@ -175,19 +191,6 @@ impl Job {
                         .accessibility_label(label("activity.hide"))
                         .tooltip(label("activity.hide"))
                         .on_click(|_, win, cx| win.close_dialog(cx)),
-                )
-                .child(
-                    Button::new("job-expand")
-                        .ghost()
-                        .small()
-                        .icon(if full {
-                            IconName::WindowRestore
-                        } else {
-                            IconName::WindowMaximize
-                        })
-                        .accessibility_label(toggle.clone())
-                        .tooltip(toggle)
-                        .on_click(move |_, win, cx| resize.resize(win, cx)),
                 )
                 .child(
                     Button::new("job-close")
@@ -222,7 +225,11 @@ impl Job {
                         true
                     }
                 });
-            dialog.child(view.clone())
+            dialog.child(
+                div()
+                    .capture_key_down(move |event, win, cx| resize.resize_shortcut(event, win, cx))
+                    .child(view.clone()),
+            )
         });
         win.defer(cx, move |win, cx| space.focus_handle(cx).focus(win, cx));
     }

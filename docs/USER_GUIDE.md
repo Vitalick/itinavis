@@ -308,6 +308,20 @@ Click **+** or choose **File > New tab** for local files, all drives, a local sh
 
 Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. Over a tab bar, the tab itself previews its new position. Over the pane, shading shows where the content will open. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
 
+**Choose a default local shell**
+
+1. In a local folder, press **Ctrl+Alt+P**. Under **Shell or program**, choose an installed shell, for example **CMD** or **Windows PowerShell** on Windows.
+2. Select **In a tab**, check **Remember the shell and emulation**, then click **Start**.
+3. On Windows, click **+** on the tab strip or open **File > New tab**. Both menus show the shell that will open, including the fallback if the saved shell is unavailable. Choose it and check the new tab title. Itinavis numbers additional tabs running that shell and keeps custom titles.
+
+On Linux and macOS, with no saved preference, Itinavis uses the executable name from `$SHELL` when available. For example, `/bin/zsh` gives the tab the title `zsh` when it opens and after session restoration.
+
+**Move a running terminal to its own window**
+
+1. Click inside a terminal. The line along the outer edge of the current tab marks the active pane in both terminal and file views. With tabs hidden, look for the line on the pane header. When the command bar has focus, its caret shows where typing goes.
+2. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the terminal. With the strip hidden, **Ctrl+Shift+T** still opens the content menu. On Windows and Linux, press and release **Alt** and choose **File > New tab** with the arrow keys to open a tab in the current pane. Press **Esc** to dismiss the menu and repeat the expand shortcut to restore the panes.
+3. Drag the tab outside the window or right-click it and choose **Move to new window**. Scroll back in the new window to check earlier output. The same shell or SSH session stays connected.
+
 **Find the tools for a pane**
 
 1. In **Settings > Toolbars**, enable **Show vertical toolbar** and click **OK**.
@@ -316,7 +330,7 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 
 **Resize four panes**
 
-1. Start with one pane. Choose **Window > Split side by side**, then **Local files**. Click inside each pane in turn and choose **Window > Split top and bottom**, then **Local files** or **Local terminal**.
+1. Start with one pane. Choose **Window > Split side by side**, then **Local files**. Click inside each pane in turn and choose **Window > Split top and bottom**, then **Local files** or the local shell (**Local terminal** on Linux and macOS).
 2. Point at either half of a horizontal or vertical divider. The entire connected line lights up. Drag the left edge of the bottom-right pane to the left, or its top edge up, to resize all four panes.
 3. To resize just two neighbors, hold the left mouse button on their shared edge until that segment lights up. Drag it and release. The other two panes keep their sizes.
 4. Drag either segment close to the other. They snap into line, even if you released the mouse and started a new drag. Once aligned, the whole line lights up again on hover. Double-click a divider to give adjacent panes equal space.
@@ -397,7 +411,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
-**Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Use **Fill window** to see more columns, then **Restore size** to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
+**Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to see more columns. Press it again to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
 
 - The name and extension masks start at `[N]` and `[E]`. Try `[YMD]_[C]_[N-4-]` for the modification date, a counter and the last four characters of the stem. Sort the preview to change the counter order.
 - Use `a|b` and `x|y` to replace two strings together. In regular expressions, use `$1` for the first capture. **Replace whole name** uses just the substituted match. **F2** opens saved presets. **Name list** loads one name per line or sends the list to a text editor that waits until you close the file.
@@ -420,7 +434,7 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
-Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Size map**. Expand a task to use the whole window. **Ctrl+W** closes the current task and removes it from the list.
+Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Size map**. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -722,7 +736,7 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
-- **Expand terminal** (Ctrl+Shift+Enter in the terminal) and **Show both** switch views without restarting the shell.
+- Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘Enter** on macOS) to expand it or restore the previous layout without restarting the shell.
 - **Show files here** (Ctrl+Shift+F) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
 - In the file pane, use **cd here** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
 - Paste into the terminal with **Ctrl+Shift+V** or **Shift+Insert** on Windows and Linux, **⌘V** on macOS, or **Paste** in the context menu. **Ctrl+V** goes to the shell. A single line is pasted directly. A line break, including one at the end, opens an editable preview. **Paste** starts focused, so Enter confirms immediately. Click the text to edit it or press Esc to cancel.

@@ -593,32 +593,8 @@ impl Render for SpaceAnalysis {
                                 }
                             })),
                     )
-                    .when_some(self.host.clone(), |row, host| {
-                        let close = host.clone();
-                        let title = label(if self.expanded {
-                            "activity.restore"
-                        } else {
-                            "activity.expand"
-                        });
+                    .when_some(self.host.clone(), |row, close| {
                         row.child(
-                            Button::new("job-expand")
-                                .small()
-                                .ghost()
-                                .icon(if self.expanded {
-                                    IconName::WindowRestore
-                                } else {
-                                    IconName::WindowMaximize
-                                })
-                                .accessibility_label(title.clone())
-                                .tooltip(title)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.expanded = !view.expanded;
-                                    let _ =
-                                        host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandActivity));
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
                             Button::new("job-close")
                                 .small()
                                 .ghost()

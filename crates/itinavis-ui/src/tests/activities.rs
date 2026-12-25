@@ -17,6 +17,87 @@ fn assert_report_layout(win: &gpui_kit::Window) {
 }
 
 #[gpui_kit::test]
+async fn size_map_restores_the_split_while_the_scan_is_pending(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("sample.txt"), b"sample").unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1600.), px(820.)));
+    let group = cx
+        .update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                w.split(crate::SplitAxis::Columns, win, cx);
+                w.group(w.active)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let pane = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let before = win.find(("pane", group)).bounds();
+            win.press("ctrl-shift-s", cx);
+            before
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("activity.current", cx);
+    })
+    .unwrap();
+    // Let GPUI dispatch the key events before the background scan can finish.
+    for (expanded, resize) in [(false, true), (true, true), (false, false)] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("space-run").label(),
+                Some(itinavis::label("usage.folder.stop").as_str())
+            );
+            let current = win.find(("pane", group)).bounds();
+            if expanded {
+                assert!(current.size.width > pane.size.width);
+            } else {
+                assert_eq!(current, pane);
+            }
+            assert_eq!(
+                workspace.read(cx).active_pane(cx).activity_expanded(cx),
+                expanded
+            );
+            if resize {
+                win.press("ctrl-shift-enter", cx);
+            }
+        })
+        .unwrap();
+    }
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("space-map").visible());
+        assert!(
+            win.find(("space-row", 0usize))
+                .label()
+                .unwrap()
+                .contains("sample.txt")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn tools_share_the_overflowing_strip_with_their_source(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("one.txt"), "one").unwrap();
@@ -480,8 +561,13 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
                     assert_eq!(w.active, source);
                     assert!(!w.activities.has(itinavis_files_ui::ActivityKind::Search));
                 }
-                "job-close" | "job-hide" | "job-expand" | "activity.current" => {
-                    win.click(action, cx)
+                "job-close" | "job-hide" | "activity.current" => win.click(action, cx),
+                "expanded" | "restored" => {
+                    assert!(win.try_find("job-expand").is_none());
+                    assert_eq!(
+                        workspace.read(cx).active_pane(cx).activity_expanded(cx),
+                        action == "expanded"
+                    );
                 }
                 _ => win.press(action, cx),
             }
@@ -501,12 +587,21 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
         "form",
         "query",
         "results",
+        "cmd-shift-enter",
+        "expanded",
+        "cmd-shift-enter",
+        "restored",
+        "results",
         "escape",
         "files",
         "cmd-shift-s",
         "activity.current",
         "analysis",
-        "job-expand",
+        "cmd-shift-enter",
+        "expanded",
+        "analysis",
+        "cmd-shift-enter",
+        "restored",
         "analysis",
         "job-hide",
         "files",

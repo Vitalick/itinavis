@@ -2,10 +2,8 @@ terminal:
   disconnected: "Terminal session ended"
   emulation: "Emulation"
   exit_code: "Exit code"
-  maximize: "Expand terminal"
   missing: "Select an active terminal"
   queued: "Queued"
-  restore: "Show both"
   unavailable: "Nothing sent. Terminal busy or disconnected"
   unsupported_key: "Unsupported key"
 

@@ -3,20 +3,23 @@ use crate::controls::Checkbox;
 use gpui_kit::component::{
     IndexPath,
     input::{Textarea, TextareaState},
+    menu::PopupMenu,
     select::{SelectEvent, SelectItem, SelectState},
 };
 use itinavis_local::{Command, Terminal};
-use std::io;
+use std::{cell::OnceCell, io, rc::Rc};
 
 mod integration;
 pub(super) use integration::{is_powershell, powershell_path, wsl_path};
+mod shells;
+use shells::programs;
 
 #[derive(Clone)]
 pub(super) struct Launch {
     pub(super) cwd: PathBuf,
     pub(super) command: Command,
     emulation: Emulation,
-    title: String,
+    program: String,
     /// Stable manifest ID. An add-on title must never be treated as a system shell.
     addon: Option<String>,
     integration: bool,
@@ -26,6 +29,13 @@ pub(super) struct Launch {
 }
 
 impl Launch {
+    fn title(&self) -> String {
+        if self.addon.is_some() {
+            return self.program.clone();
+        }
+        shells::title(&self.program, Some(self.command.program()))
+    }
+
     pub(super) fn change_dir(&self, path: &Path) -> Option<Vec<u8>> {
         let path = path.to_str()?;
         if !Path::new(path).is_absolute() || path.contains(char::is_control) {
@@ -130,9 +140,24 @@ impl Defaults {
             .unwrap_or_default()
     }
 
-    fn launch(&self, title: String, path: PathBuf, cwd: PathBuf) -> Launch {
+    fn preferred<'a>(&self, items: &'a [(String, PathBuf)]) -> Option<&'a (String, PathBuf)> {
+        items
+            .iter()
+            .find(|(name, _)| *name == self.program)
+            .or_else(|| {
+                items.iter().find(|(name, _)| {
+                    matches!(
+                        name.as_str(),
+                        "PowerShell 7" | "Windows PowerShell" | "SHELL"
+                    )
+                })
+            })
+            .or_else(|| items.first())
+    }
+
+    fn launch(&self, program: String, path: PathBuf, cwd: PathBuf) -> Launch {
         Launch {
-            title,
+            program,
             addon: None,
             command: Command::new(path),
             emulation: self.emulation,
@@ -143,60 +168,6 @@ impl Defaults {
             restore: false,
         }
     }
-}
-
-fn programs() -> Vec<(String, PathBuf)> {
-    let mut list = Vec::new();
-    let mut add = |name: &str, path: PathBuf| {
-        if path.is_absolute() && path.is_file() && !list.iter().any(|(_, p)| p == &path) {
-            list.push((name.to_owned(), path));
-        }
-    };
-    #[cfg(windows)]
-    {
-        let windows = std::env::var_os("SystemRoot")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        let system = windows.join("System32");
-        if let Some(program_files) = std::env::var_os("ProgramFiles").map(PathBuf::from) {
-            add("PowerShell 7", program_files.join(r"PowerShell\7\pwsh.exe"));
-            add("Git Bash", program_files.join(r"Git\bin\bash.exe"));
-        }
-        add(
-            "Windows PowerShell",
-            system.join(r"WindowsPowerShell\v1.0\powershell.exe"),
-        );
-        add(
-            "CMD",
-            std::env::var_os("COMSPEC")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| system.join("cmd.exe")),
-        );
-        add("WSL", system.join("wsl.exe"));
-        add("MSYS2", PathBuf::from(r"C:\msys64\usr\bin\bash.exe"));
-    }
-    #[cfg(unix)]
-    if let Some(shell) = std::env::var_os("SHELL") {
-        add("SHELL", shell.into());
-    }
-    if let Some(paths) = std::env::var_os("PATH") {
-        #[cfg(windows)]
-        let names = ["pwsh.exe"];
-        #[cfg(unix)]
-        let names = ["bash", "zsh", "fish", "sh", "pwsh"];
-        for name in names {
-            if let Some(path) = std::env::split_paths(&paths)
-                .filter(|dir| dir.is_absolute())
-                .map(|dir| dir.join(name))
-                .find(|path| path.is_file())
-            {
-                add(name, path);
-            }
-        }
-    }
-    #[cfg(unix)]
-    add("sh", PathBuf::from("/bin/sh"));
-    list
 }
 
 #[derive(Clone)]
@@ -234,13 +205,17 @@ impl Form {
     ) -> Self {
         let mut names: Vec<_> = programs
             .iter()
-            .map(|(name, _)| OptionName(name.clone()))
+            .map(|(key, path)| OptionName(shells::title(key, Some(path))))
             .collect();
         names.push(OptionName(label("terminal.local.program_custom")));
-        let selected = names
-            .iter()
-            .position(|item| item.0 == defaults.program)
-            .unwrap_or_default();
+        let selected = if defaults.program == label("terminal.local.program_custom") {
+            programs.len()
+        } else {
+            programs
+                .iter()
+                .position(|(key, _)| *key == defaults.program)
+                .unwrap_or_default()
+        };
         let shell = cx.new(|cx| SelectState::new(names, Some(IndexPath::new(selected)), win, cx));
         let emulations = Emulation::ALL.map(|e| OptionName(e.term().into())).to_vec();
         let selected = Emulation::ALL
@@ -270,8 +245,8 @@ impl Form {
     }
 
     fn selected(&self, cx: &App) -> Option<&(String, PathBuf)> {
-        let name = self.shell.read(cx).selected_value()?;
-        self.programs.iter().find(|(n, _)| n == name)
+        let index = self.shell.read(cx).selected_index(cx)?;
+        self.programs.get(index.row)
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) -> Option<(Launch, Defaults)> {
@@ -444,6 +419,34 @@ impl FileSlot {
 }
 
 impl Shell {
+    pub(crate) fn saved_program_title(key: &str) -> String {
+        shells::title(key, None)
+    }
+
+    /// Resolve the same system preference as a quick launch. Never scan PATH on the UI thread.
+    pub(crate) fn preview_local_shell(cx: &mut Context<PopupMenu>) -> Option<Rc<OnceCell<String>>> {
+        if !shells::PREVIEW_IN_MENU {
+            return None;
+        }
+        let title = Rc::new(OnceCell::new());
+        let preview = title.clone();
+        let lookup = cx.background_spawn(async {
+            let items = programs();
+            let (key, path) = Defaults::load().preferred(&items)?;
+            Some(shells::title(key, Some(path)))
+        });
+        cx.spawn(async move |menu, cx| {
+            if let Some(name) = lookup.await {
+                let _ = menu.update(cx, |_, cx| {
+                    let _ = preview.set(name);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        Some(title)
+    }
+
     pub(crate) fn program_names() -> Vec<String> {
         programs().into_iter().map(|(name, _)| name).collect()
     }
@@ -458,7 +461,7 @@ impl Shell {
                 });
             }
             return Some(tabs::Resume::Local {
-                program: local.title.clone(),
+                program: local.program.clone(),
                 folder: self.local_folder().filter(|path| !network_path(path)),
                 emulation: local.emulation,
                 missing: false,
@@ -734,18 +737,7 @@ impl Workspace {
                     return;
                 }
                 if !matches!(mode, OpenMode::Choose)
-                    && let Some((title, path)) = items
-                        .iter()
-                        .find(|(name, _)| *name == defaults.program)
-                        .or_else(|| {
-                            items.iter().find(|(name, _)| {
-                                matches!(
-                                    name.as_str(),
-                                    "PowerShell 7" | "Windows PowerShell" | "SHELL"
-                                )
-                            })
-                        })
-                        .or_else(|| items.first())
+                    && let Some((title, path)) = defaults.preferred(&items)
                 {
                     let launch = defaults.launch(title.clone(), path.clone(), cwd);
                     let split = match mode {
@@ -893,13 +885,13 @@ impl Workspace {
                 }
                 let parent = cx.weak_entity();
                 let shell = cx.new(|cx| {
-                    let mut view = Shell::new(terminal, launch.title.clone(), parent, cx);
+                    let mut view = Shell::new(terminal, launch.title(), parent, cx);
                     view.linked_files = launch.linked_files;
                     view.file_axis = split.unwrap_or(launch.axis);
                     view.configure_new_terminal(&w.settings, cx);
                     let directory = view.parser.callbacks_mut();
                     directory.powershell = token;
-                    directory.wsl = launch.title == "WSL";
+                    directory.wsl = launch.program == "WSL";
                     directory.local = true;
                     directory.host = Some(
                         std::env::var("COMPUTERNAME")
@@ -963,7 +955,56 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{PathBuf, reported_path};
+    use super::{Defaults, PathBuf, reported_path};
+
+    #[test]
+    fn quick_launch_prefers_the_saved_shell_then_an_available_default() {
+        let items = [
+            ("Git Bash".to_owned(), PathBuf::from("bash.exe")),
+            (
+                "Windows PowerShell".to_owned(),
+                PathBuf::from("powershell.exe"),
+            ),
+            ("CMD".to_owned(), PathBuf::from("cmd.exe")),
+        ];
+        let mut defaults = Defaults {
+            program: "CMD".into(),
+            ..Default::default()
+        };
+        assert_eq!(defaults.preferred(&items), Some(&items[2]));
+        defaults.program = "uninstalled".into();
+        assert_eq!(defaults.preferred(&items), Some(&items[1]));
+        assert_eq!(defaults.preferred(&items[..1]), Some(&items[0]));
+        assert!(defaults.preferred(&[]).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn login_shell_name_is_resolved_again_on_restore() {
+        let Some(path) = std::env::var_os("SHELL")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.is_file())
+        else {
+            return;
+        };
+        let programs = super::programs();
+        let defaults = Defaults::default();
+        let (key, shell) = defaults.preferred(&programs).unwrap();
+        assert_eq!(shell, &path);
+        let launch = defaults.launch(key.clone(), shell.clone(), PathBuf::from("/"));
+        let title = path.file_name().unwrap().to_string_lossy();
+        assert_eq!(launch.title(), title);
+        let restored = super::programs()
+            .into_iter()
+            .find(|(name, _)| *name == launch.program)
+            .unwrap();
+        assert_eq!(
+            defaults
+                .launch(restored.0, restored.1, PathBuf::from("/"))
+                .title(),
+            title
+        );
+    }
     #[test]
     fn rejects_network_or_relative_reports() {
         for path in [

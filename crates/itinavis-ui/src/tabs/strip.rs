@@ -670,6 +670,18 @@ impl Workspace {
         view.truncate().child(name).into_any_element()
     }
 
+    fn active_tab_indicator(&self, cx: &App) -> Div {
+        div()
+            .absolute()
+            .when(self.settings.tab_bar.bottom, |d| d.bottom_0())
+            .when(!self.settings.tab_bar.bottom, |d| d.top_0())
+            .left_2()
+            .right_2()
+            .rounded_full()
+            .h(px(2.))
+            .bg(cx.theme().primary)
+    }
+
     fn tab_button(
         &self,
         group: PaneId,
@@ -794,19 +806,7 @@ impl Workspace {
             .when(selected, |d| {
                 d.text_color(cx.theme().tab_active_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(focused, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .when(self.settings.tab_bar.bottom, |d| d.bottom_0())
-                                .when(!self.settings.tab_bar.bottom, |d| d.top_0())
-                                .left_2()
-                                .right_2()
-                                .rounded_full()
-                                .h(px(2.))
-                                .bg(cx.theme().primary),
-                        )
-                    })
+                    .when(focused, |d| d.child(self.active_tab_indicator(cx)))
             })
             .when(marked, |d| {
                 d.bg(cx.theme().link.opacity(0.18))
@@ -1361,6 +1361,9 @@ impl Workspace {
                     div()
                         .id(("tab-hidden", id))
                         .test_support()
+                        .relative()
+                        .h_full()
+                        .when(focused, |d| d.child(self.active_tab_indicator(cx)))
                         .map(|tab| self.file_drop_target(tab, id, true, cx))
                         .flex_1()
                         .flex()
@@ -1399,7 +1402,7 @@ impl Workspace {
                     .accessibility_label(label("tabs.clear_selection"))
                     .on_click(cx.listener(move |w, _, _, cx| w.clear_tab_marks(group, cx)))
             ))
-            .child(self.new_tab_button(id, TabTrigger::Strip, cx))
+            .child(self.new_tab_button(id, cx))
             .child(
                 div()
                     .id(("pane-handle", group))

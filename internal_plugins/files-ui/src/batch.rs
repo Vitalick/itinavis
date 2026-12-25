@@ -195,13 +195,6 @@ impl Batch {
     pub(super) fn summary(&self) -> String {
         format!("{} · {}", self.items.len(), self.display_path)
     }
-    pub(super) fn expand(&mut self, cx: &mut Context<Self>) {
-        self.expanded = !self.expanded;
-        if let Some(host) = &self.host {
-            let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandActivity));
-        }
-        cx.notify();
-    }
     fn close(&self, cx: &mut Context<Self>) {
         if !self.busy
             && let Some(host) = &self.host

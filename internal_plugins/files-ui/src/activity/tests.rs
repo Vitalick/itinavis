@@ -33,6 +33,10 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
             assert!(!win.has_active_dialog(cx), "{action} opened a dialog");
             match action {
                 "new" => pane.update(cx, |p, cx| p.search_files(win, cx)),
+                "expand" => {
+                    assert!(win.try_find("job-expand").is_none());
+                    win.press("ctrl-shift-enter", cx);
+                }
                 "*.txt" | "*.log" => {
                     win.input(action, cx);
                     win.press("enter", cx);
@@ -67,13 +71,7 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
         cx.run_until_parked();
     };
     for command in [
-        "new",
-        "*.txt",
-        "job-expand",
-        "job-hide",
-        "new",
-        "*.log",
-        "job-hide",
+        "new", "*.txt", "expand", "job-hide", "new", "*.log", "job-hide",
     ] {
         action(cx, command);
     }

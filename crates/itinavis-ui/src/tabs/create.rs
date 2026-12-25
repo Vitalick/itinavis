@@ -15,49 +15,26 @@ pub(crate) enum Content {
     Servers,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TabTrigger {
-    Strip,
-    Terminal,
-}
-
 pub(crate) struct TabPopup {
     id: TabId,
-    trigger: TabTrigger,
     menu: Entity<PopupMenu>,
     _dismiss: Subscription,
 }
 
 impl Workspace {
-    pub(crate) fn new_tab_button(
-        &self,
-        id: TabId,
-        trigger: TabTrigger,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let (button, host, anchor) = match trigger {
-            TabTrigger::Strip => (
-                ("tab-add", self.group(id)),
-                "strip-options",
-                if self.settings.tab_bar.bottom {
-                    Anchor::BottomLeft
-                } else {
-                    Anchor::TopLeft
-                },
-            ),
-            TabTrigger::Terminal => (("term-new", id), "terminal-options", Anchor::TopRight),
+    pub(crate) fn new_tab_button(&self, id: TabId, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let anchor = if self.settings.tab_bar.bottom {
+            Anchor::BottomLeft
+        } else {
+            Anchor::TopLeft
         };
-        let open = self
-            .tab_popup
-            .as_ref()
-            .filter(|p| p.id == id && p.trigger == trigger);
-        let showing = open.is_some();
+        let showing = self.tab_popup.as_ref().is_some_and(|p| p.id == id);
         let key = if self.settings.legacy_pane_keys {
             "Ctrl+Shift+T"
         } else {
             "Ctrl+T"
         };
-        let button = Button::new(button)
+        let button = Button::new(("tab-add", self.group(id)))
             .small()
             .ghost()
             .open(showing)
@@ -76,20 +53,29 @@ impl Workspace {
                     win.prevent_default();
                     cx.stop_propagation();
                     if !showing {
-                        w.open_tab_menu(id, trigger, None, win, cx);
+                        w.choose_tab(id, None, win, cx);
                     }
                 }),
             )
             .on_click(cx.listener(move |w, event, win, cx| {
                 if matches!(event, ClickEvent::Keyboard(_)) && !showing {
-                    w.open_tab_menu(id, trigger, None, win, cx);
+                    w.choose_tab(id, None, win, cx);
                 }
             }));
-        let popup = Popup::new((host, id), button)
+        self.tab_menu_popup(id, button, anchor)
+    }
+
+    pub(crate) fn tab_menu_popup(
+        &self,
+        id: TabId,
+        trigger: impl IntoElement,
+        anchor: Anchor,
+    ) -> Popup {
+        let popup = Popup::new(("strip-options", id), trigger)
             .anchor(anchor)
             .offset(px(4.))
             .flex_shrink_0();
-        if let Some(open) = open {
+        if let Some(open) = self.tab_popup.as_ref().filter(|p| p.id == id) {
             let shift = if anchor == Anchor::BottomLeft {
                 4.
             } else {
@@ -115,23 +101,6 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A maximized shell hides the tab strip. Its toolbar has its own plus.
-        let trigger = if self.expanded && self.files.get(&id).is_some_and(|s| s.terminal_tab) {
-            TabTrigger::Terminal
-        } else {
-            TabTrigger::Strip
-        };
-        self.open_tab_menu(id, trigger, split, win, cx);
-    }
-
-    fn open_tab_menu(
-        &mut self,
-        id: TabId,
-        trigger: TabTrigger,
-        split: Option<SplitAxis>,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         let Some(menu) = self.tab_choices(id, split, win.focused(cx), win, cx) else {
             return;
         };
@@ -144,7 +113,6 @@ impl Workspace {
         menu.focus_handle(cx).focus(win, cx);
         self.tab_popup = Some(TabPopup {
             id,
-            trigger,
             menu,
             _dismiss: dismiss,
         });
@@ -168,17 +136,28 @@ impl Workspace {
         let source = slot.pane.entity_id();
         let choices = self.tab_contents(id, cx);
         let owner = cx.weak_entity();
-        Some(PopupMenu::build(win, cx, |menu, win, _| {
-            let item = |what, key: &'static str, icon: assets::IconName| {
+        Some(PopupMenu::build(win, cx, |menu, win, cx| {
+            let mut item = |what, key: &'static str, icon: assets::IconName| {
                 let owner = owner.clone();
+                let shell = if what == Content::LocalShell {
+                    Shell::preview_local_shell(cx)
+                } else {
+                    None
+                };
                 PopupMenuItem::element(move |_, _| {
+                    let title = shell
+                        .as_ref()
+                        .and_then(|preview| preview.get())
+                        .cloned()
+                        .unwrap_or_else(|| label(key));
                     div()
                         .id((key, id))
                         .test_support()
+                        .aria_label(title.clone())
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .child(label(key))
+                        .child(title)
                 })
                 .accessibility_label(label(key))
                 .icon(icon)

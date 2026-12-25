@@ -10,6 +10,72 @@ use std::{
 };
 
 #[gpui_kit::test]
+async fn both_new_tab_menus_show_the_available_windows_shell(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().to_owned(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(750.)));
+    cx.run_until_parked();
+    let act = |cx: &mut TestAppContext,
+               action: &dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            action(win, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let names = Shell::program_names();
+    let fallback = if names.iter().any(|name| name == "PowerShell 7") {
+        "PowerShell 7"
+    } else {
+        "Windows PowerShell"
+    };
+    let prefs = crate::settings::config_file("local-shell.json").unwrap();
+    for (saved, expected) in [
+        ("CMD", "CMD"),
+        ("Windows PowerShell", "Windows PowerShell"),
+        ("uninstalled", fallback),
+    ] {
+        if !names.iter().any(|name| name == expected) {
+            continue;
+        }
+        crate::settings::write_json(&prefs, &serde_json::json!({"program":saved})).unwrap();
+        for file in [false, true] {
+            if file {
+                act(cx, &|win, cx| win.click("files-menu", cx));
+                act(cx, &|win, cx| win.within("popup-menu").hover(0usize, cx));
+            } else {
+                act(cx, &|win, cx| win.click(("tab-add", 0usize), cx));
+            }
+            act(cx, &|win, cx| {
+                let id = workspace.read(cx).active;
+                let item = win.find(("tabs.new_tab.shell", id));
+                assert_eq!(item.label(), Some(expected));
+                assert!(item.visible());
+                win.press("escape", cx);
+            });
+            if file {
+                act(cx, &|win, cx| win.press("escape", cx));
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
 #[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithUI on Windows"]
 async fn live_windows_scrollback(cx: &mut TestAppContext) {
     cx.set_platform_info(gpui_kit::PlatformInfo {

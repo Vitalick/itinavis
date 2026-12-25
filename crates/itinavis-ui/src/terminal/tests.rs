@@ -533,6 +533,14 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         }
     };
     shell_input(cx);
+    act(cx, &|win, cx| {
+        assert!(win.try_find(("term-new", shell)).is_none());
+        assert!(win.try_find(("term-max", shell)).is_none());
+        assert!(
+            win.find(("tab-add", workspace.read(cx).group(shell)))
+                .visible()
+        );
+    });
     act(cx, &|win, cx| win.press("ctrl-shift-t", cx));
     act(cx, &|win, cx| {
         assert!(!win.has_active_dialog(cx));
@@ -547,25 +555,20 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         assert_eq!(win.find(("terminal-caption", shell)).label(), Some("One"))
     });
     shell_input(cx);
-    for keyboard in [false, true] {
-        act(cx, &|win, cx| {
-            if keyboard {
-                win.press("ctrl-shift-t", cx)
-            } else {
-                win.click(("term-new", shell), cx)
-            }
-        });
-        act(cx, &|win, cx| {
-            let trigger = win.find(("term-new", shell)).bounds();
-            let menu = win.find("popup-menu").bounds();
-            assert!(
-                (menu.right() - trigger.right()).abs() <= gpui_kit::px(1.),
-                "{menu:?} {trigger:?}"
-            );
-            assert!(win.find(("tabs.new_tab.ssh", shell)).visible());
-            win.press("escape", cx);
-        });
-    }
+    act(cx, &|win, cx| win.press("ctrl-shift-t", cx));
+    act(cx, &|win, cx| {
+        assert!(win.try_find(("term-new", shell)).is_none());
+        assert!(win.try_find(("term-max", shell)).is_none());
+        assert!(
+            win.try_find(("tab-add", workspace.read(cx).group(shell)))
+                .is_none()
+        );
+        let menu = win.find("popup-menu").bounds();
+        assert!(menu.left() >= px(0.) && menu.right() <= win.viewport_size().width);
+        assert!(win.find(("tabs.new_tab.ssh", shell)).visible());
+        win.press("escape", cx);
+    });
+    shell_input(cx);
     act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
     cx.update(|cx| assert!(!workspace.read(cx).expanded));
     let host = cx.update(|cx| cx.platform_info());
@@ -695,6 +698,144 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         assert!(w.files[&shell].shell.as_ref().unwrap().read(cx).running());
         assert_eq!(w.terminal_target(shell, cx), None);
     });
+
+    // The drop must transfer the session and its history, including output no longer on screen.
+    let (terminal, connection) = cx.update(|cx| {
+        let slot = &workspace.read(cx).files[&shell];
+        (slot.shell.clone().unwrap(), slot.session.clone().unwrap())
+    });
+    tx.try_send(format!("earlier output\r\n{}", "line\r\n".repeat(90)).into_bytes())
+        .unwrap();
+    cx.run_until_parked();
+    act(cx, &|win, cx| {
+        let tab = win.find(("tab", shell)).bounds();
+        win.drag(tab.center(), gpui_kit::point(px(-115.), px(140.)), cx);
+    });
+    tx.try_send(b"after transfer\r\n".to_vec()).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(!workspace.read(cx).files.contains_key(&shell));
+        let next = Workspace::workspaces(cx).find(|w| w != &workspace).unwrap();
+        let next = next.read(cx);
+        let moved = &next.files[&next.active];
+        assert_eq!(moved.shell.as_ref(), Some(&terminal));
+        assert!(Arc::ptr_eq(moved.session.as_ref().unwrap(), &connection));
+        terminal.update(cx, |s, _| {
+            assert!(s.running());
+            assert!(!s.parser.screen().contents().contains("earlier output"));
+            let history =
+                itinavis_terminal::history::History::capture(s.parser.screen_mut()).text();
+            assert!(history.contains("earlier output") && history.contains("after transfer"));
+        });
+    });
+}
+
+#[gpui_kit::test]
+async fn files_and_terminals_share_one_active_tab_line_even_with_compact_headers(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::ActiveTheme;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1780.), px(790.)));
+    let (input, _received) = async_channel::bounded(2);
+    let (_keep_open, output) = async_channel::bounded(2);
+    let ids = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            workspace.update(cx, |w, cx| {
+                let mut ids = vec![w.active];
+                for _ in 0..2 {
+                    let session = Loopback {
+                        input: input.clone(),
+                        output: output.clone(),
+                    };
+                    let owner = cx.weak_entity();
+                    let shell = cx.new(|cx| Shell::new(session, "bash".into(), owner, cx));
+                    w.add_terminal_tab(w.active, shell, Some(crate::SplitAxis::Columns), win, cx);
+                    ids.push(w.active);
+                }
+                assert_eq!(w.display_name(ids[1], cx), "bash");
+                assert_eq!(w.display_name(ids[2], cx), "bash (1)");
+                w.files.get_mut(&ids[2]).unwrap().title = Some("custom".into());
+                assert_eq!(w.display_name(ids[2], cx), "custom");
+                ids
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for (show, bottom) in [(true, false), (true, true), (false, true), (false, false)] {
+        for &id in &ids {
+            cx.update_window(window, |_, win, cx| {
+                workspace.update(cx, |w, cx| {
+                    w.settings.show_tabs = show;
+                    w.settings.tab_bar.hide_single = false;
+                    w.settings.tab_bar.bottom = bottom;
+                    w.select_tab(id, win, cx);
+                });
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let w = workspace.read(cx);
+                let scale = win.scale_factor();
+                let header = if show { "tab" } else { "tab-hidden" };
+                let headers = ids
+                    .iter()
+                    .map(|&id| win.find((header, id)).bounds().scale(scale))
+                    .collect::<Vec<_>>();
+                let active = win.find((header, id)).bounds().scale(scale);
+                let quads = win.painted_quads();
+                let lines = quads
+                    .iter()
+                    .filter(|q| {
+                        q.background.as_solid() == Some(cx.theme().primary)
+                            && q.content_mask.bounds.contains(&q.bounds.center())
+                            && q.bounds.size.height.as_f32() == 2. * scale
+                            && q.bounds.size.width.as_f32() > 10. * scale
+                            && headers.iter().any(|h| h.contains(&q.bounds.center()))
+                    })
+                    .map(|q| q.bounds)
+                    .collect::<Vec<_>>();
+                assert_eq!(lines.len(), 1, "{show} {bottom} {active:?} {lines:?}");
+                let line = lines[0].center();
+                assert!(active.contains(&line));
+                assert_eq!(line.y > active.center().y, bottom);
+                if let Some(shell) = w.shell() {
+                    assert!(shell.read(cx).focus.is_focused(win));
+                    win.click("terminal-command", cx);
+                    win.render_frame(cx);
+                    assert!(
+                        !workspace
+                            .read(cx)
+                            .shell()
+                            .unwrap()
+                            .read(cx)
+                            .focus
+                            .is_focused(win)
+                    );
+                    assert_eq!(workspace.read(cx).active, id);
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    }
 }
 
 #[gpui_kit::test]

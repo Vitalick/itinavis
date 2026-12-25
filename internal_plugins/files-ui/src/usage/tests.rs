@@ -224,6 +224,10 @@ async fn space_dialog_preserves_zoom_and_selection_across_background_and_recheck
             win.render_frame(cx);
             match action {
                 "row" => win.double_click(("space-row", 0usize), cx),
+                "resize" => {
+                    assert!(win.try_find("job-expand").is_none());
+                    win.press("ctrl-shift-enter", cx);
+                }
                 "restore" => win.click(("job-item", 0usize), cx),
                 "query" => win.input("little", cx),
                 "result" => {
@@ -261,11 +265,17 @@ async fn space_dialog_preserves_zoom_and_selection_across_background_and_recheck
             win.find("space-map").bounds().size
         })
         .unwrap();
-    action(cx, "job-expand");
+    action(cx, "resize");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let large = win.find("space-map").bounds().size;
         assert!(large.width > small.width && large.height > small.height);
+    })
+    .unwrap();
+    action(cx, "resize");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("space-map").bounds().size, small);
     })
     .unwrap();
     action(cx, "job-hide");

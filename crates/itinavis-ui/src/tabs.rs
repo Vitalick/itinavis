@@ -9,7 +9,7 @@ mod create;
 mod file_drop;
 mod labels;
 mod lift;
-pub(crate) use create::{Content, TabPopup, TabTrigger};
+pub(crate) use create::{Content, TabPopup};
 mod persistence;
 mod selection;
 pub(crate) use persistence::{

@@ -144,19 +144,23 @@ impl FilePane {
                 .find(|job| job.id() == current)
                 .cloned()
         })?;
-        let body = div().size_full().p_2().min_h_0().min_w_0();
+        let resize = job.clone();
+        let body = div()
+            .size_full()
+            .p_2()
+            .min_h_0()
+            .min_w_0()
+            .capture_key_down(move |event, win, cx| {
+                if !win.has_active_dialog(cx) {
+                    resize.resize_shortcut(event, win, cx);
+                }
+            });
         let search = match &job {
             Job::Space(view) => return Some(body.child(view.clone())),
             Job::Rename(view) => return Some(body.child(view.clone())),
             Job::Search(search) => search.clone(),
         };
         let id = job.id();
-        let full = job.expanded(cx);
-        let toggle = label(if full {
-            "activity.restore"
-        } else {
-            "activity.expand"
-        });
         let origin = search.read(cx).pane.upgrade().is_some();
         let list = self.activities.clone();
         let hide = list.clone();
@@ -192,26 +196,6 @@ impl FilePane {
                     }),
             )
             .child(div().flex_1())
-            .child(
-                Button::new("job-expand")
-                    .small()
-                    .ghost()
-                    .icon(if full {
-                        IconName::WindowRestore
-                    } else {
-                        IconName::WindowMaximize
-                    })
-                    .accessibility_label(toggle.clone())
-                    .tooltip(toggle)
-                    .on_click(move |_, win, cx| {
-                        job.resize(win, cx);
-                        if let Job::Search(view) = &job
-                            && let Some(host) = view.read(cx).host.clone()
-                        {
-                            let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandActivity));
-                        }
-                    }),
-            )
             .child(
                 Button::new("job-close")
                     .small()

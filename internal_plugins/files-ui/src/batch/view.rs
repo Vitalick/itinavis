@@ -362,11 +362,6 @@ impl Batch {
 
     fn header(&self, cx: &Context<Self>) -> Div {
         let origin = self.pane.clone();
-        let (icon, tip) = if self.expanded {
-            (IconName::WindowRestore, "activity.restore")
-        } else {
-            (IconName::WindowMaximize, "activity.expand")
-        };
         row()
             .flex_shrink_0()
             .flex_wrap()
@@ -427,14 +422,6 @@ impl Batch {
                                 s.show_help ^= true;
                                 cx.notify();
                             })),
-                    )
-                    .child(
-                        Button::new("batch-expand")
-                            .small()
-                            .ghost()
-                            .icon(icon)
-                            .tooltip(label(tip))
-                            .on_click(cx.listener(|s, _, _, cx| s.expand(cx))),
                     ),
             )
     }

@@ -902,35 +902,10 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .child(self.new_tab_button(id, tabs::TabTrigger::Terminal, cx))
-                    .child(
-                        Button::new(("term-max", id))
-                            .small()
-                            .ghost()
-                            .icon(if self.expanded {
-                                IconName::WindowRestore
-                            } else {
-                                IconName::WindowMaximize
-                            })
-                            .accessibility_label(label(if self.expanded {
-                                "terminal.restore"
-                            } else {
-                                "terminal.maximize"
-                            }))
-                            .tooltip(format!(
-                                "{}  {}",
-                                label(if self.expanded {
-                                    "terminal.restore"
-                                } else {
-                                    "terminal.maximize"
-                                }),
-                                itinavis::shortcut("Ctrl+Shift+Enter")
-                            ))
-                            .on_click(cx.listener(move |w, _, win, cx| {
-                                w.activate(id, cx);
-                                w.toggle_full(win, cx);
-                            })),
-                    ),
+                    // The expanded terminal has no strip to anchor the keyboard menu.
+                    .when(self.expanded && self.tab_popup.is_some(), |bar| {
+                        bar.child(self.tab_menu_popup(id, div().h_full().w_0(), Anchor::TopRight))
+                    }),
             )
             .child(div().min_h_0().flex_1().child(shell.clone()))
             .into_any_element()
