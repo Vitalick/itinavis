@@ -37,29 +37,83 @@ impl Dispatch {
         }
     }
 
-    fn delivery_button(&self, cx: &Context<Self>) -> Button {
-        let stagger = self.stagger_commands(cx);
-        Button::new("picker-delivery")
-            .small()
-            .ghost()
-            .selected(stagger)
-            .label(label(if stagger {
-                "command.dispatch.series"
-            } else {
-                "command.dispatch.simultaneous"
-            }))
-            .disabled(self.sending())
-            .tooltip(label("command.dispatch.series_hint"))
-            .on_click(cx.listener(|s, _, win, cx| {
-                if !s.sending() {
-                    let _ = s.owner.update(cx, |w, cx| {
-                        w.settings.stagger_commands = !w.settings.stagger_commands;
-                        w.save_settings(cx);
-                    });
-                    s.focus(win, cx);
+    fn send_options(&self, cx: &Context<Self>) -> Div {
+        let shortcut = |id: &'static str, title: &'static str, modified| {
+            Button::new(id)
+                .label(title)
+                .selected(self.switch_enter == modified)
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    s.switch_enter = modified;
                     cx.notify();
-                }
-            }))
+                }))
+        };
+        let stagger = self.stagger_commands(cx);
+        let delivery = |id: &'static str, key: &str, sequential| {
+            Button::new(id)
+                .label(label(key))
+                .selected(stagger == sequential)
+                .tooltip(label("command.dispatch.series_hint"))
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    if !s.sending() && s.stagger_commands(cx) != sequential {
+                        let _ = s.owner.update(cx, |w, cx| {
+                            w.settings.stagger_commands = sequential;
+                            w.save_settings(cx);
+                        });
+                        cx.notify();
+                    }
+                }))
+        };
+        let setting = |key: &'static str, buttons: ButtonGroup| {
+            let title = label(key);
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_1()
+                .id(key)
+                .role(Role::Group)
+                .aria_label(title.clone())
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(title),
+                )
+                .child(buttons.small().compact().outline())
+        };
+        div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .pt_2()
+            .child(setting(
+                "command.dispatch.send_key",
+                ButtonGroup::new("send-key")
+                    .child(shortcut("send-enter", "Enter", false))
+                    .child(shortcut(
+                        "send-modified-enter",
+                        if cx.platform_info().is_mac() {
+                            "⌘Enter"
+                        } else {
+                            "Ctrl+Enter"
+                        },
+                        true,
+                    )),
+            ))
+            .child(setting(
+                "command.dispatch.delivery",
+                ButtonGroup::new("delivery")
+                    .disabled(self.sending())
+                    .child(delivery(
+                        "send-simultaneous",
+                        "command.dispatch.simultaneous",
+                        false,
+                    ))
+                    .child(delivery("send-series", "command.dispatch.series", true)),
+            ))
     }
 
     fn recipient_actions(&self, win: &Window, cx: &Context<Self>) -> ButtonGroup {
@@ -264,35 +318,15 @@ impl Dispatch {
             )
             .child(self.recipient_actions(win, cx).flex_none())
             .child(self.recipient_tree(cx))
+            .child(self.send_options(cx))
             .child(
                 div()
-                    .flex_none()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .pt_1()
-                    .gap_1()
-                    .child(
-                        Checkbox::new("switch-enter")
-                            .label(label("command.dispatch.switch_enter"))
-                            .checked(self.switch_enter)
-                            .on_change(cx.listener(|s, value, _, cx| {
-                                s.switch_enter = *value;
-                                cx.notify();
-                            })),
-                    )
-                    .child(self.delivery_button(cx)),
-            )
-            .child(
-                div()
-                    .id("recipient-warning")
+                    .id("recipient-note")
                     .test_support()
                     .flex_none()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("command.dispatch.no_secrets")),
+                    .child(label("command.dispatch.recipient_note")),
             )
             .capture_key_down(cx.listener(|s, e: &KeyDownEvent, win, cx| {
                 let key = &e.keystroke;

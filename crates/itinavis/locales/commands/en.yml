@@ -30,7 +30,7 @@ command:
     direct_active: "Direct input · Esc to exit"
     direct_paused: "Click to resume direct input"
     dispatch: "Send to terminals"
-    no_secrets: "Avoid entering passwords. Every checked recipient will receive your commands."
+    recipient_note: "Commands go to all selected recipients."
     none: "Clear selection"
     recipients: "Recipients"
     run_command: "Send command"
@@ -42,7 +42,8 @@ command:
     series_hint: "The 150 ms pause applies only between deliveries of a complete command. Direct input has no delay."
     simultaneous: "All at once"
     submit: "Send"
-    switch_enter: "Send with Ctrl+Enter instead of Enter"
+    send_key: "Send with"
+    delivery: "Delivery order"
     visible: "Visible"
 
 snippet:

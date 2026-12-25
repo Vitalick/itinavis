@@ -280,7 +280,7 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     tabs.act(cx, |win, cx| {
         assert!(tabs.workspace.read(cx).settings.confirm_saved_broadcast);
         win.click("command-targets", cx);
-        win.click("picker-delivery", cx);
+        win.click("send-series", cx);
         win.press("escape", cx);
         win.click("pinned-command-Host", cx);
     });
@@ -299,7 +299,7 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     tabs.act(cx, |win, cx| {
         assert!(!Settings::read().confirm_saved_broadcast);
         win.click("command-targets", cx);
-        win.click("picker-delivery", cx);
+        win.click("send-simultaneous", cx);
         win.press("escape", cx);
         win.click("pinned-command-Who", cx);
     });
@@ -648,9 +648,9 @@ async fn recipient_panes_keep_their_sessions_and_draft_through_drag_and_close(
                 "{id} {b:?} in {popup:?}"
             );
         }
-        let warning = win.find("recipient-warning").bounds();
-        assert!(warning.bottom() <= popup.bottom());
-        assert!(warning.top() >= win.find("picker-delivery").bounds().bottom());
+        let note = win.find("recipient-note").bounds();
+        assert!(note.bottom() <= popup.bottom());
+        assert!(note.top() >= win.find("send-series").bounds().bottom());
         let row = win.find(("group", 0usize)).bounds();
         win.scroll(
             ("group", 0usize),
@@ -658,7 +658,7 @@ async fn recipient_panes_keep_their_sessions_and_draft_through_drag_and_close(
             cx,
         );
         assert!(win.find(("group", 0usize)).bounds().top() < row.top());
-        assert_eq!(win.find("recipient-warning").bounds(), warning);
+        assert_eq!(win.find("recipient-note").bounds(), note);
         assert_eq!(win.find("active").bounds().top(), top);
         win.press("escape", cx);
     });
@@ -770,7 +770,7 @@ async fn recipient_tree_keeps_collapsed_targets_and_remembers_only_delivery_orde
         for id in 0usize..3 {
             assert_eq!(win.find(("destination", id)).checked(), Some(true));
         }
-        win.click("picker-delivery", cx);
+        win.click("send-series", cx);
         assert!(Settings::read().stagger_commands);
         assert!(!Settings::read().serial);
         win.press("escape", cx);
@@ -780,14 +780,47 @@ async fn recipient_tree_keeps_collapsed_targets_and_remembers_only_delivery_orde
     let reopened = Terminals::open(cx).await;
     reopened.act(cx, |win, cx| {
         win.click("command-targets", cx);
-        assert_eq!(
-            win.find("picker-delivery").label(),
-            Some(itinavis::label("command.dispatch.series").as_str())
-        );
+        assert_eq!(win.find("send-series").checked(), Some(true));
         assert_eq!(win.find(("destination", 1usize)).checked(), Some(false));
-        win.click("picker-delivery", cx);
+        win.click("send-simultaneous", cx);
         assert!(!Settings::read().stagger_commands);
     });
+}
+
+#[gpui_kit::test]
+async fn send_options_are_independent_and_reselecting_keeps_the_mode(cx: &mut TestAppContext) {
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |win, cx| {
+        win.click("command-targets", cx);
+        let mac = cx.platform_info().is_mac();
+        assert_eq!(
+            win.find("send-modified-enter").label(),
+            Some(if mac { "⌘Enter" } else { "Ctrl+Enter" })
+        );
+        for (button, modified, sequential) in [
+            ("send-enter", false, false),
+            ("send-modified-enter", true, false),
+            ("send-series", true, true),
+            ("send-series", true, true),
+            ("send-simultaneous", true, false),
+        ] {
+            win.click(button, cx);
+            for (id, selected) in [
+                ("send-enter", !modified),
+                ("send-modified-enter", modified),
+                ("send-simultaneous", !sequential),
+                ("send-series", sequential),
+            ] {
+                assert_eq!(win.find(id).checked(), Some(selected), "{id}");
+            }
+        }
+        win.press("escape", cx);
+        win.click("terminal-command", cx);
+        win.input("pwd", cx);
+        win.press(if mac { "cmd-enter" } else { "ctrl-enter" }, cx);
+    });
+    assert_eq!(tabs.receivers[0].try_recv().unwrap(), b"pwd\r");
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
 }
 
 #[gpui_kit::test]
@@ -901,8 +934,10 @@ async fn compact_recipient_dots_and_full_icons_toggle_the_same_underlined_sessio
         });
     }
     tabs.act(cx, |win, cx| {
-        let line = win.find(("recipient-underline", 1usize)).bounds();
-        assert!(line.bottom() < win.find(("tab", 1usize)).bounds().center().y);
+        let title = win.find(("recipient-underline", 1usize)).bounds();
+        let tab = win.find(("tab", 1usize)).bounds();
+        assert!(title.top() < tab.center().y && title.bottom() > tab.center().y);
+        assert!(title.left() > win.find(("tab-status", 1usize)).bounds().left());
         win.click(("tab-recipient", 1usize), cx);
         assert!(win.try_find(("recipient-underline", 1usize)).is_none());
     });
@@ -924,7 +959,7 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
     });
     tabs.act(cx, |win, cx| {
         assert!(win.find("selected-recipients").visible());
-        win.click("picker-delivery", cx);
+        win.click("send-series", cx);
         win.click("command-targets", cx);
     });
     tabs.act(cx, |win, cx| {
@@ -966,7 +1001,13 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
         win.right_click("command-live", cx);
     });
     tabs.act(cx, |win, cx| {
-        for id in ["selected-recipients", "switch-enter", "picker-delivery"] {
+        for id in [
+            "selected-recipients",
+            "send-enter",
+            "send-modified-enter",
+            "send-simultaneous",
+            "send-series",
+        ] {
             assert!(win.find(id).visible());
         }
         win.click(("destination", 1usize), cx);
@@ -992,7 +1033,7 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
             .unwrap();
         assert!(draft.read(cx).value().is_empty());
         win.click("command-targets", cx);
-        win.click("picker-delivery", cx);
+        win.click("send-simultaneous", cx);
         win.press("escape", cx);
         win.click("terminal-command", cx);
         win.input("pwd", cx);

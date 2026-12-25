@@ -48,7 +48,7 @@ pub(super) async fn check(
             win.render_frame(cx);
             if suffix.is_empty() {
                 win.click("command-targets", cx);
-                win.click("picker-delivery", cx);
+                win.click("send-series", cx);
                 win.click(("destination", 1usize), cx);
                 win.simulate_mouse_move(point(px(0.), px(0.)), cx);
                 win.render_frame(cx);
@@ -64,7 +64,7 @@ pub(super) async fn check(
                 );
             }
             let popup = win.find("command-recipients").bounds();
-            let warning = win.find("recipient-warning").bounds();
+            let note = win.find("recipient-note").bounds();
             let clear = win.find("command-clear").bounds();
             win.render_to_image()
                 .map_err(|e| e.to_string())?
@@ -73,11 +73,11 @@ pub(super) async fn check(
             // Compare rendered edges. Fractional DPI can produce different
             // logical sums for a parent and its last child at the same pixel.
             let edge = |value: gpui_kit::Pixels| (f32::from(value) * win.scale_factor()).round();
-            if edge(warning.bottom()) > edge(popup.bottom())
+            if edge(note.bottom()) > edge(popup.bottom())
                 || edge(clear.right()) > edge(popup.right())
             {
                 return Err(format!(
-                    "Clipped recipients{suffix}: {warning:?} or {clear:?} outside {popup:?}"
+                    "Clipped recipients{suffix}: {note:?} or {clear:?} outside {popup:?}"
                 ));
             }
             Ok(())

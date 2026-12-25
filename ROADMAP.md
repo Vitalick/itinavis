@@ -108,7 +108,7 @@ Keep tabs under the pointer along the strip. Above a pane, round all corners and
 
 ### Choose command recipients from the tab strip
 
-**CHECKING**
+**DONE**
 
 Underline only the titles of recipient tabs at every width. Hide file and terminal icons together across a strip. Let the status dot on a compact terminal tab toggle the recipient.
 
@@ -118,11 +118,12 @@ The current **Direct input to selected tabs** action also switches the input mod
 - Right-click the numbered drag handle to choose **Send commands here** for the whole pane. Use the same selection behavior as the pane checkbox in **Recipients**. Skip file tabs and disconnected or locked terminals.
 - Remove the keyboard button and the **×** with the selection count to the right of the tabs. Keep **Clear tab selection** in the context menu, the recipient indicators on individual tabs, their close buttons and the **+** button.
 
-- [x] Windows - 0.5.4 debug, tab and handle menus skipped ineligible tabs, preserved the draft and kept direct input paused. Checked synchronized icons, dot selection and underlines on both top and bottom strips.
+- [x] Windows - 0.5.4 debug, tab and handle menus skipped ineligible tabs, preserved the draft and kept direct input paused. Checked synchronized icons and dot selection.
+- [x] macOS - 0.5.4 debug, verified that only the recipient title is underlined with full icons and compact dots, with the strip at the top and bottom.
 
 ### Command recipient picker
 
-**CHECKING**
+**DONE**
 
 Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
 
@@ -133,7 +134,8 @@ Long names in the header and large buttons take up several lines. In the open **
 
 **Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
 
-- [x] Windows - 0.5.4 debug, verified pane selection while collapsed, keyboard focus, long names, unchanged drafts and restored delivery order. Checked the tree and warning in D3D11 in both languages and both themes.
+- [x] Windows - 0.5.4 debug, verified pane selection while collapsed, keyboard focus, long names, unchanged drafts and restored delivery order. Checked the tree in D3D11 in both languages and both themes.
+- [x] macOS - 0.5.4 debug, checked both button groups in English and Russian in light and dark windows. Verified ⌘Enter, the default Enter, repeated selections and restoration of the delivery order.
 
 ### Choose what to import from SecureCRT XML
 

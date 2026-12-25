@@ -1380,7 +1380,7 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
         assert!(popup.bottom() <= win.find("command-footer").bounds().top());
         win.click(("group", 1usize), cx);
         win.render_frame(cx);
-        win.click("picker-delivery", cx);
+        win.click("send-series", cx);
         win.press("escape", cx);
         win.click("terminal-command", cx);
         win.input("echo hi", cx);

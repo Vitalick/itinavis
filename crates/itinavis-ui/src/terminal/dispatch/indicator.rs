@@ -124,6 +124,14 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(crate) fn is_command_recipient(&self, id: PaneId, cx: &App) -> bool {
+        self.command_dispatch.as_ref().is_some_and(|form| {
+            form.read(cx)
+                .selected()
+                .any(|r| r.id == id && r.live(self, cx).is_some())
+        })
+    }
+
     pub(crate) fn recipient_indicator<T: ParentElement + Styled>(
         &self,
         tab: T,
@@ -134,10 +142,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> T {
         let bar = self.command_dispatch.as_ref().map(|form| form.read(cx));
-        let checked = bar.is_some_and(|s| {
-            s.selected()
-                .any(|r| r.id == id && r.live(self, cx).is_some())
-        });
+        let checked = self.is_command_recipient(id, cx);
         let live = !preview && checked && bar.is_some_and(|s| s.live(win));
         let enabled = !preview
             && self.settings.command
@@ -187,25 +192,7 @@ impl Workspace {
                 cx.stop_propagation();
                 w.toggle_recipient(id, win, cx);
             }));
-        // The active tab stripe lives on the outer edge. Recipients are
-        // marked on the edge facing the pane, even when badges become dots.
-        let tab = if checked && !preview {
-            tab.child(
-                div()
-                    .id(("recipient-underline", id))
-                    .test_support()
-                    .absolute()
-                    .left_2()
-                    .right_2()
-                    .when(self.settings.tab_bar.bottom, |d| d.top(px(1.)))
-                    .when(!self.settings.tab_bar.bottom, |d| d.bottom(px(1.)))
-                    .h(px(2.))
-                    .rounded_full()
-                    .bg(cx.theme().link),
-            )
-        } else {
-            tab
-        };
+
         if live {
             tab.bg(cx.theme().primary.opacity(0.24))
                 .border_color(cx.theme().primary)
