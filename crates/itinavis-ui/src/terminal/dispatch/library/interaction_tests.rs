@@ -104,6 +104,10 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         assert!(win.find("library-content").bounds().size.height < height);
         let panel = win.find("library-panel").bounds();
         assert!(win.find("server-list").bounds().bottom() <= panel.top());
+        let selected = win.find("saved-command-Git/Status");
+        assert!(selected.visible());
+        assert_eq!(selected.checked(), Some(true));
+        assert!(selected.bounds().bottom() <= win.find("library-content").bounds().bottom());
         assert!(
             win.find("library-content").bounds().bottom()
                 <= win.find("snippet.preview").bounds().top()
@@ -131,6 +135,8 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         assert!(preview.scroll_offset().y < px(0.));
         win.click("snippet.toggle-preview", cx);
         win.render_frame(cx);
+        assert!(win.find("saved-command-Git/Status").visible());
+        assert_eq!(win.find("saved-command-Git/Status").checked(), Some(true));
         win.click("snippet.run", cx);
     })
     .unwrap();

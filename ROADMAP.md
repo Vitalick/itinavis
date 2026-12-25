@@ -137,17 +137,17 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 ### Saved commands sidebar design
 
-**CHECKING**
+**DONE**
 
 Place **Saved commands** below **Server list**. Keep one row per name in the [folder tree](docs/images/roadmap/sidebar-trees.webp). Leave room for the list when selecting a command. Show the text on demand with the eye button. Open the editor and parameter entry in separate dialogs. Keep the sidebar width and the selected row visible.
 
 - [x] Windows and Linux - 0.5.3 UI tests covered a long command, parameter and editor in the narrow sidebar below pinned servers. Checked both localized screenshots on Windows.
 - [x] macOS - 0.5.3, with both panels pinned, servers appeared above commands. Checked selection, optional preview and the separate editor in a narrow sidebar.
-- [ ] Windows and Linux - pin both panels at 224 px, select a long command and toggle its preview. Check that the selected row stays visible.
+- [x] Windows and Linux - 0.5.3, with both panels pinned at 224 px, the long command stayed visible and selected when the preview opened and closed.
 
 ### Finding and using saved commands
 
-**CHECKING**
+**DONE**
 
 - Implement the chosen layout. Show the folder structure of existing names such as `Git/Status`. Keep commands without a folder easy to find. Search names and command text across folders and show the folder for each match.
 - Use **Show command text** to reveal a scrollable preview with line breaks and indentation below the tree. When choosing **Insert into draft**, prompt in a dialog if the command has a variable. Preserve formatting and leave the draft unsent.
@@ -158,17 +158,17 @@ Place **Saved commands** below **Server list**. Keep one row per name in the [fo
 - [x] Windows and Linux - 0.5.3 tests found both `Status` commands, checked draft lines and indentation, restored selection and saved individual temporary TOML commands.
 - [x] Linux - in 0.5.3 under X11, selected `Git/Status` from two matches, cleared the search and inserted two lines with `./project` in the draft without executing them.
 - [x] macOS - 0.5.3, UI tests found two `Status` commands, kept the selection after clearing search, inserted a multiline draft without running it and saved a TOML entry.
-- [ ] Windows and Linux - choose **Insert into draft** for a multiline command with a parameter. Check indentation and line breaks after entering the value.
+- [x] Windows and Linux - 0.5.3, after parameter entry, **Insert into draft** preserved blank lines, spaces, tabs and the trailing newline.
 
 ### Prompts for saved command parameters
 
-**CHECKING**
+**DONE**
 
 Add **Insert `{{value}}`** to the editor and explain where the label appears. When running or inserting a command, show `Folder path {{value}}` above the field and only `{{value}}` inside it. Use `Value {{value}}` for commands without a custom label. Replace all occurrences with the same value.
 
 - [x] Windows and Linux - 0.5.3 tests covered saving and changing prompts, literal substitution and reading existing templates.
 - [x] macOS - 0.5.3, verified the custom label above the field and the `{{value}}` placeholder. Tests covered editing the label, old templates, repeated markers and cancellation.
-- [ ] Windows and Linux - insert `{{value}}` in the editor, save a label and reopen the command. Check the label, empty field and substitution on each run.
+- [x] Windows and Linux - 0.5.3, inserted `{{value}}` twice using the editor button. Reopening kept the `Project` label. Each run started with an empty field and used one value in both places.
 
 ### Icons on low-density displays
 
@@ -192,7 +192,7 @@ Highlight the entire outline on hover, press and selection, including the left s
 
 ### Running commands from the saved list
 
-**CHECKING**
+**DONE**
 
 A single click selects the command. A double-click runs the command with the command bar's recipients and delivery order. Provide a Run button below the list and move editing, deleting and inserting into the draft to the context menu. Close the editor after saving. Reopening the sidebar returns to the list even when the editor was open at closing time.
 
@@ -203,7 +203,7 @@ For multiple recipients, show their names and let the user cancel. Allow disabli
 - [x] Windows - 0.5.3, checked selection, execution, parameters, draft preservation, cancellation, confirmation settings, saving and closing the editor.
 - [x] Linux - 0.5.3, list and dialog tests passed. Under X11, cancellation sent nothing and confirmation ran the command in two tabs without replacing the draft.
 - [x] macOS - 0.5.3, verified selection, preview and cancellation in the app. UI tests covered double-click, editing, parameter entry, recipient confirmation and the unchanged draft.
-- [ ] Windows and Linux - double-click a template with two recipients. Cancel at each dialog, then confirm both. Only the confirmed run should reach both terminals.
+- [x] Windows and Linux - 0.5.3, after double-clicking, cancelling either the value prompt or the confirmation sent no data. Confirming both sent the command once to each of the two selected terminals and nowhere else.
 
 ### Importing commands and identifying server issues in XML
 
@@ -217,13 +217,14 @@ Import saved commands along with connection profiles. Identify each problematic 
 
 ### Commands and quick view on the top bar
 
-**CHECKING**
+**DONE**
 
 Choose commands in the saved list to show left of Search. Run a pinned command with one click, with the same parameter and confirmation handling. Place **Saved commands** below **Server list** on the sidebar. Use a small play triangle inside a frame to distinguish commands from folder arrows. Keep the plain triangle on **Run**. Separate pinned commands from Search with a short vertical line. Add an eye button immediately to the right of Search to toggle quick view. Keep disabled buttons borderless.
 
 - [x] Windows - 0.5.3, checked pinning, loading without opening the list, overflow in a narrow window and unpinning.
 - [x] Linux - 0.5.3, checked pinning, startup, overflow and quick view. Under X11, a pinned command prompted for two tabs. Settings restored the disabled confirmation.
-- [ ] Windows and Linux - check sidebar button order, command icons and the divider next to Search. Open a terminal and check that disabled buttons on the right stay borderless.
+- [x] Windows and Linux - 0.5.3, D3D11 screenshots in both themes and X11 showed commands below servers, framed play icons and a divider before Search. Disabled Search and Quick view stayed borderless on a terminal tab.
+- [x] Linux - on Debian 12 under Xvfb, both 0.5.3 AppImages displayed the UI and closed normally with OpenGL and with software Vulkan on Mesa 25.0.7. The application window stayed black with software Vulkan on Mesa 22.3.6.
 - [x] macOS - 0.5.3, tested pinning, overflow and quick view. Verified the button order, command icons, divider and borderless disabled buttons in the app.
 
 ### Tab context menu and recipient colors

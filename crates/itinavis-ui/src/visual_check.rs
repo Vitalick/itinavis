@@ -218,6 +218,11 @@ fn server_samples(language: &str) {
         }),
     )
     .unwrap();
+    write_json(
+        &config_file("terminal-commands.pinned.json").unwrap(),
+        &["Git/Status", "System/Memory"],
+    )
+    .unwrap();
 }
 
 fn workspace_snapshots(sample: Sample) {
@@ -801,6 +806,38 @@ async fn server_snapshots(
                 .view(x, y, right - x, bottom - y)
                 .to_image()
                 .save(output.join(format!("debug/command-editor-{language}.png")))
+                .map_err(|e| e.to_string())
+        })
+        .map_err(|e| e.to_string())??;
+        cx.update_window(window, |_, win, cx| {
+            win.click("cancel", cx);
+            workspace.update(cx, |w, cx| {
+                let owner = cx.weak_entity();
+                let slot = w.files.get_mut(&w.active).unwrap();
+                slot.shell = Some(cx.new(|cx| crate::terminal::Shell::for_visual_check(owner, cx)));
+                slot.terminal_tab = true;
+                cx.notify();
+            });
+        })
+        .map_err(|e| e.to_string())?;
+        for _ in 0..4 {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            cx.update_window(window, |_, win, cx| win.render_frame(cx))
+                .map_err(|e| e.to_string())?;
+        }
+        cx.update_window(window, |_, win, _| {
+            let servers = win.find("server-button").bounds();
+            let commands = win.find("commands-library").bounds();
+            assert!(servers.bottom() <= commands.top());
+            let divider = win.find("pinned-commands-divider").bounds();
+            assert!(win.find("pinned-command-System/Memory").bounds().right() < divider.left());
+            assert!(divider.right() < win.find("search.files").bounds().left());
+            assert_eq!(win.find("window-quick-preview").disabled(), Some(true));
+            win.render_to_image()
+                .map_err(|e| e.to_string())?
+                .save(output.join(format!("debug/command-toolbar-{language}.png")))
                 .map_err(|e| e.to_string())
         })
         .map_err(|e| e.to_string())??;

@@ -235,6 +235,91 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
 }
 
 #[gpui_kit::test]
+async fn template_requires_a_fresh_value_and_confirmation_for_two_terminals(
+    cx: &mut TestAppContext,
+) {
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    crate::settings::write_json(&path, &serde_json::json!({"Report":"echo"})).unwrap();
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.settings.confirm_saved_broadcast = true;
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    });
+    tabs.act(cx, |win, cx| win.click("saved-command-Report", cx));
+    tabs.act(cx, |win, cx| win.click("snippet.edit", cx));
+    tabs.act(cx, |win, cx| {
+        assert!(win.try_find("snippet.prompt").is_none());
+        win.press("end", cx);
+        win.input(" ", cx);
+        win.click("snippet.insert-param", cx);
+        win.render_frame(cx);
+        win.input(" ", cx);
+        win.click("snippet.insert-param", cx);
+        win.render_frame(cx);
+        win.click("snippet.prompt", cx);
+        win.input("Project", cx);
+        win.click("ok", cx);
+    });
+    tabs.act(cx, |win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        win.click("saved-command-Report", cx);
+        win.render_frame(cx);
+        win.click("snippet.edit", cx);
+    });
+    tabs.act(cx, |win, cx| {
+        assert_eq!(win.find("snippet.prompt").value(), Some("Project"));
+        win.click("cancel", cx);
+    });
+    tabs.act(cx, |win, cx| win.click(("tab-recipient", 2usize), cx));
+    tabs.assert_draft_targets(cx, &[0, 2]);
+    let empty = || assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    for value in ["cancel-value", "cancel-run", "final"] {
+        tabs.act(cx, |win, cx| win.double_click("saved-command-Report", cx));
+        tabs.act(cx, |win, cx| {
+            let field = win.find("snippet.value");
+            assert_eq!(field.label(), Some("Project {{value}}"));
+            assert_eq!(field.value().unwrap_or_default(), "");
+            win.input(value, cx);
+            win.click(
+                if value == "cancel-value" {
+                    "cancel"
+                } else {
+                    "ok"
+                },
+                cx,
+            );
+        });
+        empty();
+        if value != "cancel-value" {
+            tabs.act(cx, |win, cx| {
+                assert!(win.find("dont-ask-again").visible());
+                win.click(
+                    if value == "cancel-run" {
+                        "cancel"
+                    } else {
+                        "ok"
+                    },
+                    cx,
+                );
+            });
+        }
+        tabs.act(cx, |win, cx| assert!(!win.has_active_dialog(cx)));
+        if value == "final" {
+            for id in [0, 2] {
+                assert_eq!(
+                    tabs.receivers[id].try_recv().unwrap(),
+                    b"echo final final\r"
+                );
+            }
+        }
+        empty();
+    }
+}
+
+#[gpui_kit::test]
 async fn saved_command_cannot_use_a_reconnected_recipient_after_the_prompt(
     cx: &mut TestAppContext,
 ) {

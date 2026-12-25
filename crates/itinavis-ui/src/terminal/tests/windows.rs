@@ -9,6 +9,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+impl Shell {
+    pub(crate) fn for_visual_check(
+        owner: WeakEntity<Workspace>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> Self {
+        let (input, output) = async_channel::bounded(1);
+        Self::new(Loopback { input, output }, "Demo".into(), owner, cx)
+    }
+}
+
 #[gpui_kit::test]
 async fn both_new_tab_menus_show_the_available_windows_shell(cx: &mut TestAppContext) {
     check_new_tab_menus(cx, false).await;
