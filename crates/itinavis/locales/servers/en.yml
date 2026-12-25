@@ -84,7 +84,7 @@ server:
   connection:
     connect_mode: "Connection mode"
     double_click: "Double-click"
-    double_click_hint: "Double-click a name or press Enter to open this option. The two other options appear on the right."
+    double_click_hint: "Double-click a name or press Enter to use this action. The buttons on the right stay in the same order."
     forward_add: "Add rule"
     forward_batch: "Replace all rules on selected servers"
     forward_error: "Check the destination host and ports (1-65535). Active rules in the same direction must listen on different ports."

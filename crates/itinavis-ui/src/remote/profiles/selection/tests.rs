@@ -348,6 +348,30 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
     }
     catalog::save(&path, &Catalog::default(), before).unwrap();
     let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    owner.update(cx, |w, cx| {
+        w.server_view.width = 14;
+        cx.notify();
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-check-mode", cx);
+        win.render_frame(cx);
+        assert_eq!(
+            win.find("server-check-mode").bounds().center().y,
+            win.find("server.catalog.sort").bounds().center().y
+        );
+        let master = win.find("server-toggle-selection").bounds();
+        let select = win.find("server-select-all").bounds();
+        let clear = win.find("server-clear-selection").bounds();
+        let trash = win.find("server-remove-current").bounds();
+        assert!(
+            (master.center().y - select.center().y).abs() <= px(1.),
+            "{master:?} {select:?} {clear:?} {trash:?}"
+        );
+        assert!(clear.right() <= trash.left());
+    })
+    .unwrap();
     for theme in [ThemeMode::Light, ThemeMode::Dark] {
         cx.update_window(window, |_, win, cx| {
             Theme::change(theme, Some(win), cx);
@@ -356,6 +380,9 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
             win.input("Build", cx);
             win.render_frame(cx);
             assert_eq!(panel.read(cx).visible_servers(cx), [1, 2]);
+            let name = win.find(("server-name", 2usize)).bounds();
+            assert!(name.size.width >= win.rem_size() * 2.);
+            assert!(name.right() <= win.find(("server-ssh", 2usize)).bounds().left());
             win.click("server-group-Team/A", cx);
             win.render_frame(cx);
             assert_eq!(panel.read(cx).visible_servers(cx), [2]);
@@ -1424,13 +1451,28 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     use gpui_kit::Modifiers;
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
-    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let mut profiles = three_profiles();
+    profiles.ensure_group("Team").unwrap();
+    catalog::save(&path, &Catalog::default(), profiles).unwrap();
     let (window, panel) = open_sidebar(cx, &path).await;
+    let row_height = |win: &mut gpui_kit::Window| {
+        let server = win.find(("server-row", 1usize)).bounds().size.height;
+        let folder = win.find("server-group-Team").bounds().size.height;
+        assert_eq!(folder, server);
+        server
+    };
+    let compact = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            row_height(win)
+        })
+        .unwrap();
+    assert!(!path.with_extension("tree.json").exists());
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let row = win.find(("server-row", 1usize)).bounds();
-        assert!(row.right() >= win.find(("server-both", 1usize)).bounds().right());
-        assert!(win.try_find(("server-ssh", 1usize)).is_none());
+        assert!(row.right() >= win.find(("server-files", 1usize)).bounds().right());
+        assert!(win.find(("server-ssh", 1usize)).visible());
         assert!(win.try_find(("check-server", 1usize)).is_none());
         assert!(win.try_find(("server-caption", 1usize)).is_none());
         win.click(("server", 1usize), cx);
@@ -1485,6 +1527,15 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find(("server-caption", 1usize)).visible());
+        assert!(row_height(win) > compact);
+        win.click("server-check-mode", cx);
+        win.render_frame(cx);
+        let mode = win.find("server-check-mode").bounds();
+        let all = win.find("server-toggle-selection").bounds();
+        let item = win.find(("check-server", 1usize)).bounds();
+        assert!(mode.bottom() <= all.top());
+        assert!((all.center().x - item.center().x).abs() <= px(1.));
+        assert!(row_height(win) > compact);
         assert!(
             crate::settings::read_json::<super::super::TreeState>(
                 &path.with_extension("tree.json")
@@ -1507,6 +1558,7 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find(("server-caption", 1usize)).visible());
+        assert!(row_height(win) > compact);
         win.click("server-manage", cx);
         win.render_frame(cx);
         let mut menu = win.within("popup-menu");
@@ -1518,8 +1570,25 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find(("server-caption", 1usize)).is_none());
+        assert_eq!(row_height(win), compact);
     })
     .unwrap();
+    let restored = cx.update(|cx| Store::open(Ok(path.clone()), cx));
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!restored.read(cx).show_details));
+
+    crate::settings::write_json(
+        &path.with_extension("tree.json"),
+        &serde_json::json!({"expanded": ["Team"], "alphabetic": true}),
+    )
+    .unwrap();
+    let legacy = cx.update(|cx| Store::open(Ok(path), cx));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let store = legacy.read(cx);
+        assert!(store.alphabetic && store.expanded.contains("Team"));
+        assert!(!store.show_details);
+    });
 }
 
 #[gpui_kit::test]
@@ -1585,12 +1654,11 @@ async fn double_click_follows_saved_defaults_and_profile_overrides(cx: &mut Test
     workspace.update(cx, |w, _| w.connecting = true);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find(("server-ssh", 1usize)).visible());
-        assert!(win.find(("server-both", 1usize)).visible());
-        assert!(win.try_find(("server-files", 1usize)).is_none());
-        assert!(win.find(("server-ssh", 2usize)).visible());
-        assert!(win.find(("server-files", 2usize)).visible());
-        assert!(win.try_find(("server-both", 2usize)).is_none());
+        for id in [1usize, 2] {
+            for key in ["server-ssh", "server-both", "server-files"] {
+                assert!(win.find((key, id)).visible());
+            }
+        }
         win.click(("server", 1usize), cx);
         win.press("enter", cx);
         win.double_click(("server", 2usize), cx);

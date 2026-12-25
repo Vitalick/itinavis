@@ -60,6 +60,8 @@ $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
     'docs\images\delete-en.png', 'docs\images\delete-ru.png',
     'docs\images\font-en.png', 'docs\images\font-ru.png',
     'docs\images\installer-en.png', 'docs\images\installer-ru.png',
+    'docs\images\saved-commands-en.png', 'docs\images\saved-commands-ru.png',
+    'docs\images\server-menu-en.png', 'docs\images\server-menu-ru.png',
     'docs\images\update-en.png', 'docs\images\update-ru.png',
     'docs\images\workspace-en.png', 'docs\images\workspace-ru.png',
     'docs\images\terminal-encodings-en.png', 'docs\images\terminal-encodings-ru.png',

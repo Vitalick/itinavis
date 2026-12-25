@@ -397,16 +397,24 @@ impl Manager {
         storage: bool,
         cx: &Context<Self>,
     ) -> Button {
-        let (caption, hint) = match mode {
-            Mode::Files if storage => (label("server.layout.files"), "server.open.files"),
-            Mode::Files => (mode.short_label(), "server.open.sftp"),
-            Mode::Terminal => (mode.short_label(), "server.open.ssh"),
-            Mode::Both => (mode.short_label(), "server.open.pair"),
+        let (icon, hint) = match mode {
+            Mode::Files if storage => (assets::IconName::FolderOpen, "server.open.files"),
+            Mode::Files => (assets::IconName::FolderOpen, "server.open.sftp"),
+            Mode::Terminal => (assets::IconName::Terminal, "server.open.ssh"),
+            Mode::Both => (assets::IconName::Rows2, "server.open.pair"),
         };
         let hint = label(hint);
         Button::new(key)
             .xsmall()
-            .label(caption)
+            .map(|button| {
+                if single.is_some() {
+                    button.icon(icon)
+                } else if storage {
+                    button.label(label("server.layout.files"))
+                } else {
+                    button.label(mode.short_label())
+                }
+            })
             .tooltip(hint.clone())
             .accessibility_label(hint)
             .disabled(self.store.read(cx).busy)
@@ -468,21 +476,21 @@ impl Manager {
                                         cx,
                                     ))
                                 })
-                                .when(can_open_files, |g| {
-                                    g.child(self.connect_button(
-                                        "server-open-files",
-                                        None,
-                                        Mode::Files,
-                                        storage,
-                                        cx,
-                                    ))
-                                })
                                 .when(!storage && channels.both(), |g| {
                                     g.child(self.connect_button(
                                         "server-open-many",
                                         None,
                                         Mode::Both,
                                         false,
+                                        cx,
+                                    ))
+                                })
+                                .when(can_open_files, |g| {
+                                    g.child(self.connect_button(
+                                        "server-open-files",
+                                        None,
+                                        Mode::Files,
+                                        storage,
                                         cx,
                                     ))
                                 }),

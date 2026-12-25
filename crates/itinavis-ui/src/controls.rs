@@ -223,7 +223,7 @@ impl RenderOnce for Checkbox {
             } else {
                 indicator(self.checked, false, cx)
             })
-            .child(self.name)
+            .when(!self.name.is_empty(), |c| c.child(self.name))
     }
 }
 

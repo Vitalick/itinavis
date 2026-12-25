@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 - [x] Windows - 0.5.2 debug build, 31 plugins ready. The workspace suite with all features passed 1,040 tests and skipped 62. Separate checks passed against OpenSSH and SFTP, and both languages rendered correctly with D3D11.
 - [x] Linux - 0.5.2 debug build, 29 plugins ready. The workspace suite with all features passed 1,011 tests and skipped 40. Separate OpenSSH and SFTP checks passed. In Debian 12 with Xvfb, the menu opened on release and the reset affected only the two selected servers. Mesa 25.0.7 worked with default settings. Mesa 22.3.6 showed a black window with software Vulkan and worked with OpenGL.
-- [ ] macOS - build 0.5.2 with its plugins, run `cargo test --locked --workspace --all-features` and complete the macOS checks below.
+- [x] macOS - 0.5.2 on Apple Silicon, 29 plugins ready. The workspace suite with all features passed 1,026 tests and skipped 39. Twelve of those passed separately with an isolated SSH agent, a local OpenSSH and SFTP server and loopback sockets. All 31 packaging tests passed. Both full and core preview DMGs passed mounting, launch and checksum checks.
 
 ### In-place updates on Windows
 
@@ -82,12 +82,17 @@ In **Server list**, indentation alone makes it hard to tell which folder contain
 
 - Use consistent indentation, folder icons and disclosure arrows. Draw fine vertical lines with short branches to the children of each folder. End each line at its last visible child. Give servers and commands distinct icons.
 - Update the lines when filtering or collapsing a branch. Keep checkboxes aligned and preserve group selection, keyboard navigation, context menus and the optional username and address line.
+- Use compact rows by default, with the same height for folders and servers. **Show login and address** switches the whole tree between compact and two-line rows. Keep the checkbox display toggle next to the sort menu and the selection checkbox above the column it controls.
+- Keep the same three buttons regardless of the double-click setting. Use a terminal for SSH on the left, a rectangle with a horizontal divider for both tabs in the middle and a folder for SFTP on the right. Show only actions supported by the profile.
+- In **Saved commands**, group **New** and **Open TOML** on the left with an icon for each action. Keep **Refresh** on the right. Scroll all commands in one list below the search field and buttons. Keep the scroll position when returning from the editor.
 
 **Verification.** Expand two nested folders, each with a server of the same name. Search for that name, then collapse one folder. In both themes the remaining server should be easy to trace to its parent, with no stray lines.
 
 - [x] Windows - 0.5.2, 22 sidebar and selection tests passed, including branch endpoints, filtering identical names and collapsing a nested folder in both themes, and reopening a command folder.
 - [x] Linux - 0.5.2, 22 sidebar and selection tests passed, including branch endpoints, filtering identical names and collapsing a nested folder in both themes, and reopening a command folder.
-- [ ] macOS - check the line endpoints and checkbox alignment on nested search results in both themes, including two-line rows and saved commands.
+- [ ] Windows - rebuild 0.5.2 after the sidebar changes. Run `packaging/Test-Install.ps1` to verify the guide images. Switch **Show login and address** on and off, compare folder and server heights and check the selection column. In a narrow sidebar, try SSH, both tabs and SFTP in order. Change the double-click setting and check that all three buttons stay in place. Try **New**, **Open TOML**, and **Refresh**. With 40 commands, scroll to the last one and open it. Check that **Back to commands** restores the scroll position.
+- [ ] Linux - rebuild 0.5.2 after the sidebar changes. Check both row heights and the selection column. In a narrow sidebar, try SSH, both tabs and SFTP in order. Change the double-click setting and check that all three buttons stay in place. Try **New**, **Open TOML**, and **Refresh**. With 40 commands, scroll to the last one and open it. Check that **Back to commands** restores the scroll position.
+- [x] macOS - 0.5.2, 29 tests passed, including both row heights, aligned checkboxes and all three connection modes. SFTP opened above SSH. With 55 commands, **Back to commands** restored the last row. In the native window, scrolling and dragging the scrollbar left search and actions in place. Both languages and themes checked.
 
 ### Server list context menu
 

@@ -315,11 +315,12 @@ impl Manager {
         });
     }
 
-    pub(super) fn view_options(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn view_options(&self, narrow: bool, cx: &Context<Self>) -> AnyElement {
         let filter = self.filter;
         let owner = cx.weak_entity();
         let order = cx.weak_entity();
-        let alphabetical = self.store.read(cx).alphabetic;
+        let store = self.store.read(cx);
+        let alphabetical = store.alphabetic;
         let order_label = |sorted| {
             if sorted {
                 "server.catalog.by_name"
@@ -361,9 +362,23 @@ impl Manager {
                     Button::new("server.catalog.sort")
                         .xsmall()
                         .ghost()
-                        .label(label(order_label(alphabetical)))
-                        .dropdown_caret(true)
-                        .tooltip(label("server.catalog.sort"))
+                        .map(|button| {
+                            if narrow {
+                                button.icon(if alphabetical {
+                                    assets::IconName::ArrowDownAZ
+                                } else {
+                                    assets::IconName::ListOrdered
+                                })
+                            } else {
+                                button.label(label(order_label(alphabetical)))
+                            }
+                        })
+                        .dropdown_caret(!narrow)
+                        .tooltip(format!(
+                            "{} · {}",
+                            label("server.catalog.sort"),
+                            label(order_label(alphabetical))
+                        ))
                         .accessibility_label(label("server.catalog.sort"))
                         .dropdown_menu(move |mut menu, _, _| {
                             for sorted in [true, false] {
@@ -380,10 +395,28 @@ impl Manager {
                         }),
                 )
             })
+            .when(filter != Filter::Live, |d| {
+                d.child(
+                    Button::new("server-check-mode")
+                        .ghost()
+                        .xsmall()
+                        .icon(assets::IconName::ListChecks)
+                        .selected(store.show_checks)
+                        .toggled(store.show_checks)
+                        .accessibility_label(label("server.marks"))
+                        .tooltip(label("server.marks"))
+                        .on_click(cx.listener(|m, _, _, cx| {
+                            m.store.update(cx, |s, cx| {
+                                s.show_checks = !s.show_checks;
+                                cx.notify();
+                            });
+                        })),
+                )
+            })
             .into_any_element()
     }
 
-    pub(super) fn selection_bar(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn selection_bar(&self, narrow: bool, cx: &Context<Self>) -> AnyElement {
         let store = self.store.read(cx);
         let (marked, total) = self.matching_state(cx);
         let count = store.mark_count();
@@ -400,24 +433,8 @@ impl Manager {
             .flex_wrap()
             .items_center()
             .gap_1()
-            .child(
-                Button::new("server-check-mode")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::Check)
-                    .selected(store.show_checks)
-                    .toggled(store.show_checks)
-                    .accessibility_label(label("server.marks"))
-                    .tooltip(label("server.marks"))
-                    .on_click(cx.listener(|m, _, _, cx| {
-                        m.store.update(cx, |s, cx| {
-                            s.show_checks = !s.show_checks;
-                            cx.notify();
-                        });
-                    })),
-            )
             .when(store.show_checks, |d| {
-                d.child(
+                d.pl_1().child(
                     Checkbox::new("server-toggle-selection")
                         .accessibility_label(label("server.selection.select_all"))
                         .checked(total > 0 && marked == total)
@@ -431,12 +448,14 @@ impl Manager {
                     .xsmall()
                     .child(
                         Button::new("server-select-all")
+                            .when(narrow, |button| button.px_0p5())
                             .label(label("server.selection.select_all"))
                             .disabled(store.busy || marked == total)
                             .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
                     )
                     .child(
                         Button::new("server-clear-selection")
+                            .when(narrow, |button| button.px_0p5())
                             .label(label("server.selection.clear_all"))
                             .disabled(store.mark_count() == 0)
                             .tooltip(label("server.selection.clear_selection"))
@@ -447,8 +466,10 @@ impl Manager {
             .flex()
             .flex_shrink_0()
             .items_start()
-            .gap_1()
-            .px_1()
+            .gap_0p5()
+            .pl_1()
+            .border_l_1()
+            .border_color(gpui_kit::transparent_black())
             .on_key_down(cx.listener(|m, event: &KeyDownEvent, win, cx| {
                 if event.keystroke.key == "delete" && m.store.read(cx).mark_count() > 0 {
                     m.remove_current(win, cx);

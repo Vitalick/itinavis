@@ -188,7 +188,7 @@ fn server_samples() {
     write_json(
         &config_file("ssh-profiles.tree.json").unwrap(),
         &json!({
-            "expanded":groups,"alphabetic":false,"show_details":true
+            "expanded":groups,"alphabetic":false
         }),
     )
     .unwrap();
@@ -636,6 +636,7 @@ async fn server_snapshots(
             .update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 win.try_find(("server", 13usize)).is_some()
+                    && win.try_find("saved-command-2").is_some()
             })
             .map_err(|e| e.to_string())?
         {
@@ -652,9 +653,25 @@ async fn server_snapshots(
         win.click(("check-server", 11usize), cx);
         win.click(("check-server", 12usize), cx);
         win.render_frame(cx);
-        win.right_click(("server-both", 12usize), cx);
+        use image::GenericImageView;
+        let panel = win.find("library-panel").bounds();
+        let scale = win.scale_factor();
+        let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+        win.render_to_image()
+            .map_err(|e| e.to_string())?
+            .view(
+                edge(panel.left()),
+                edge(panel.top()),
+                edge(panel.size.width),
+                edge(panel.size.height),
+            )
+            .to_image()
+            .save(output.join(format!("debug/saved-commands-{language}.png")))
+            .map_err(|e| e.to_string())?;
+        win.right_click(("server-files", 12usize), cx);
+        Ok::<_, String>(())
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())??;
     for _ in 0..5 {
         cx.background_executor()
             .timer(Duration::from_millis(50))

@@ -435,6 +435,15 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         act(cx, &|win, cx| win.press("ctrl-down", cx));
         cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
     };
+    // The combined server button depicts the default horizontal divider.
+    act(cx, &|win, cx| {
+        let w = workspace.read(cx);
+        let sftp = win.find(("pane", w.group(files))).bounds();
+        let ssh = win.find(("pane", w.group(shell))).bounds();
+        assert_eq!(sftp.left(), ssh.left());
+        assert_eq!(sftp.right(), ssh.right());
+        assert!(sftp.bottom() <= ssh.top());
+    });
     // Right-clicking an inactive terminal must also switch the command target.
     act(cx, &|win, cx| {
         workspace.update(cx, |w, cx| w.select_tab(files, win, cx))

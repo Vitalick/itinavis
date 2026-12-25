@@ -15,7 +15,7 @@ pub(crate) struct Library {
     name: Entity<InputState>,
     text: Entity<TextareaState>,
     variable: Entity<InputState>,
-    page: usize,
+    scroll: UniformListScrollHandle,
     collapsed: BTreeSet<(bool, String)>,
     editing: bool,
     busy: bool,
@@ -117,7 +117,7 @@ impl Library {
         let filter = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.search")));
         cx.subscribe(&filter, |s, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                s.page = 0;
+                s.scroll = UniformListScrollHandle::new();
                 s.collapsed.clear();
                 cx.notify();
             }
@@ -147,7 +147,7 @@ impl Library {
             filter,
             saved: Entries::new(),
             imported: Entries::new(),
-            page: 0,
+            scroll: UniformListScrollHandle::new(),
             collapsed: BTreeSet::new(),
             editing: false,
             busy: true,
@@ -171,7 +171,7 @@ impl Library {
                 s.busy = false;
                 match loaded {
                     Ok((path, saved)) => {
-                        s.page = 0;
+                        s.scroll = UniformListScrollHandle::new();
                         s.status = None;
                         s.path = Some(path);
                         s.saved = saved;
@@ -239,7 +239,7 @@ impl Library {
                 match result {
                     Some(Ok(list)) => {
                         s.imported = list;
-                        s.page = 0;
+                        s.scroll = UniformListScrollHandle::new();
                         s.status = Some("snippet.imported")
                     }
                     Some(Err(_)) => s.status = Some("snippet.invalid"),
@@ -346,30 +346,134 @@ impl Library {
     }
 }
 
+struct CommandRow {
+    index: usize,
+    depth: usize,
+    legacy: bool,
+    name: String,
+    kind: CommandRowKind,
+}
+
+enum CommandRowKind {
+    Folder { expanded: bool },
+    Command,
+}
+
 impl Library {
-    fn command_list(&mut self, cx: &Context<Self>) -> Div {
-        let query = self.filter.read(cx).value().trim().to_lowercase();
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .p_1()
-            .bg(cx.theme().table)
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().table_row_border);
+    fn command_rows(&self, query: &str) -> Vec<CommandRow> {
         let entries = [(true, &self.imported), (false, &self.saved)]
             .into_iter()
             .flat_map(|(legacy, map)| map.iter().map(move |(n, b)| (legacy, n, b)))
             .filter(|(_, name, body)| {
                 query.is_empty()
-                    || name.to_lowercase().contains(&query)
-                    || body.to_lowercase().contains(&query)
-            })
-            .collect::<Vec<_>>();
-        let pages = entries.len().div_ceil(4).max(1);
-        self.page = self.page.min(pages - 1);
-        if entries.is_empty() {
-            list = list.child(
+                    || name.to_lowercase().contains(query)
+                    || body.to_lowercase().contains(query)
+            });
+        let mut rows = vec![];
+        let mut folders = BTreeSet::new();
+        'commands: for (index, (legacy, name, _)) in entries.enumerate() {
+            let mut depth = 0;
+            for (end, _) in name.match_indices('/') {
+                let key = (legacy, name[..end].to_owned());
+                let expanded = !self.collapsed.contains(&key);
+                if folders.insert((legacy, &name[..end])) {
+                    rows.push(CommandRow {
+                        index,
+                        depth,
+                        legacy,
+                        name: key.1,
+                        kind: CommandRowKind::Folder { expanded },
+                    });
+                }
+                if !expanded {
+                    continue 'commands;
+                }
+                depth += 1;
+            }
+            rows.push(CommandRow {
+                index,
+                depth,
+                legacy,
+                name: name.clone(),
+                kind: CommandRowKind::Command,
+            });
+        }
+        rows
+    }
+
+    fn command_row(
+        &self,
+        row: &CommandRow,
+        branch: &sidebar_tree::Branch,
+        cx: &Context<Self>,
+    ) -> Div {
+        let index = row.index;
+        let depth = row.depth;
+        let legacy = row.legacy;
+        let title = row.name.rsplit('/').next().unwrap();
+        let button = match row.kind {
+            CommandRowKind::Folder { expanded } => {
+                let key = (legacy, row.name.clone());
+                Button::new(SharedString::from(format!(
+                    "command-folder-{index}-{depth}"
+                )))
+                .aria_expanded(expanded)
+                .child(sidebar_tree::folder(expanded, cx))
+                .child(div().flex_1().min_w_0().truncate().child(title.to_owned()))
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    if !s.collapsed.remove(&key) {
+                        s.collapsed.insert(key.clone());
+                    }
+                    cx.notify();
+                }))
+            }
+            CommandRowKind::Command => {
+                let name = row.name.clone();
+                let caption = if legacy {
+                    format!("TOML · {title}")
+                } else {
+                    title.to_owned()
+                };
+                Button::new(SharedString::from(format!("saved-command-{index}")))
+                    .selected(self.name.read(cx).value().as_str() == name)
+                    .child(sidebar_tree::leaf(true, cx))
+                    .child(div().flex_1().min_w_0().truncate().child(caption))
+                    .disabled(self.busy)
+                    .on_click(
+                        cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),
+                    )
+            }
+        };
+        div()
+            .relative()
+            .pl(branch.indent())
+            .child(branch.guides(cx))
+            .child(
+                button
+                    .small()
+                    .ghost()
+                    .w_full()
+                    .px_0()
+                    .accessibility_label(row.name.clone()),
+            )
+    }
+
+    fn command_list(&self, cx: &Context<Self>) -> Div {
+        let query = self.filter.read(cx).value().trim().to_lowercase();
+        let rows = self.command_rows(&query);
+        let list = div()
+            .id("library-content")
+            .test_support()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .p_1()
+            .bg(cx.theme().table)
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().table_row_border);
+        let list = if rows.is_empty() {
+            list.child(
                 div()
                     .p_1()
                     .text_xs()
@@ -381,86 +485,46 @@ impl Library {
                     } else {
                         "editor.search.no_matches"
                     })),
-            );
-        }
-        let mut rows = vec![];
-        let mut folders = BTreeSet::new();
-        for (i, (legacy, name, _)) in entries.into_iter().enumerate().skip(4 * self.page).take(4) {
-            let mut depth = 0;
-            let mut hidden = false;
-            for (end, _) in name.match_indices('/') {
-                let key = (legacy, name[..end].to_owned());
-                hidden = self.collapsed.contains(&key);
-                if folders.insert(key.clone()) {
-                    let title = key.1.rsplit('/').next().unwrap().to_owned();
-                    let folder =
-                        Button::new(SharedString::from(format!("command-folder-{i}-{depth}")))
-                            .small()
-                            .ghost()
-                            .w_full()
-                            .px_0()
-                            .aria_expanded(!hidden)
-                            .accessibility_label(key.1.clone())
-                            .child(sidebar_tree::folder(!hidden, cx))
-                            .child(div().flex_1().min_w_0().truncate().child(title))
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                if !s.collapsed.remove(&key) {
-                                    s.collapsed.insert(key.clone());
-                                }
-                                cx.notify();
-                            }));
-                    rows.push((depth, folder));
-                }
-                depth += 1;
-                if hidden {
-                    break;
-                }
-            }
-            if hidden {
-                continue;
-            }
-            let name = name.clone();
-            let title = name.rsplit('/').next().unwrap();
-            let caption = if legacy {
-                format!("TOML · {title}")
-            } else {
-                title.to_owned()
-            };
-            let command = Button::new(SharedString::from(format!("saved-command-{i}")))
-                .small()
-                .ghost()
-                .w_full()
-                .px_0()
-                .selected(self.name.read(cx).value().as_str() == name)
-                .accessibility_label(name.clone())
-                .child(sidebar_tree::leaf(true, cx))
-                .child(div().flex_1().min_w_0().truncate().child(caption))
-                .disabled(self.busy)
-                .on_click(
-                    cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),
-                );
-            rows.push((depth, command));
-        }
-        let branches = sidebar_tree::branches(rows.iter().map(|(depth, _)| *depth));
-        for ((_, button), branch) in rows.into_iter().zip(branches) {
-            list = list.child(
-                div()
-                    .relative()
-                    .pl(branch.indent())
-                    .child(branch.guides(cx))
-                    .child(button),
-            );
-        }
-        let btn = |key: &'static str| {
-            Button::new(key)
-                .small()
-                .disabled(self.busy)
-                .label(label(key))
+            )
+        } else {
+            // Compute branch endings across the entire tree, then render only visible rows.
+            let branches = sidebar_tree::branches(rows.iter().map(|row| row.depth));
+            list.child(
+                uniform_list(
+                    "command-rows",
+                    rows.len(),
+                    cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|i| s.command_row(&rows[i], &branches[i], cx))
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(&self.scroll)
+                .size_full(),
+            )
+            .vertical_scrollbar(&self.scroll)
         };
-        let import = btn("snippet.import").on_click(cx.listener(Self::import));
+        let actions = itinavis_ui_components::ButtonGroup::new("snippet-actions")
+            .xsmall()
+            .compact()
+            .disabled(self.busy)
+            .child(
+                Button::new("snippet.new")
+                    .icon(crate::assets::IconName::Plus)
+                    .label(label("snippet.new"))
+                    .on_click(cx.listener(|s, _, win, cx| s.new_command(win, cx))),
+            )
+            .child(
+                Button::new("snippet.import")
+                    .icon(crate::assets::IconName::FileInput)
+                    .label(label("snippet.import"))
+                    .on_click(cx.listener(Self::import)),
+            );
         div()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h_0()
             .gap_1()
             .child(
                 Input::new(&self.filter)
@@ -471,43 +535,17 @@ impl Library {
             .child(
                 div()
                     .flex()
+                    .flex_shrink_0()
                     .gap_1()
                     .items_center()
-                    .flex_wrap()
-                    .when(pages > 1, |d| {
-                        d.child(
-                            Button::new("snippet-prev")
-                                .small()
-                                .label("‹")
-                                .disabled(self.page == 0)
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.page = s.page.saturating_sub(1);
-                                    cx.notify()
-                                })),
-                        )
-                        .child(format!("{}/{pages}", self.page + 1))
-                        .child(
-                            Button::new("snippet-next")
-                                .small()
-                                .label("›")
-                                .disabled(self.page + 1 >= pages)
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    s.page = (s.page + 1).min(pages - 1);
-                                    cx.notify()
-                                })),
-                        )
-                    })
-                    .child(
-                        btn("snippet.new")
-                            .icon(crate::assets::IconName::Plus)
-                            .on_click(cx.listener(|s, _, win, cx| s.new_command(win, cx))),
-                    )
+                    .justify_between()
+                    .child(actions)
                     .child(
                         Button::new("snippet-refresh")
-                            .small()
-                            .compact()
+                            .xsmall()
                             .ghost()
                             .icon(crate::assets::IconName::RefreshCw)
+                            .accessibility_label(label("common.refresh"))
                             .tooltip(label("common.refresh"))
                             .disabled(self.busy)
                             .on_click(cx.listener(|s, _, _, cx| {
@@ -515,8 +553,7 @@ impl Library {
                                 Self::reload(cx);
                                 cx.notify();
                             })),
-                    )
-                    .child(import),
+                    ),
             )
             .child(list)
     }
@@ -626,8 +663,11 @@ impl Library {
 }
 
 impl Render for Library {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = self.owner.upgrade();
+        let narrow = owner
+            .as_ref()
+            .is_some_and(|w| w.read(cx).narrow_sidebar(win));
         let pinned = owner
             .as_ref()
             .is_some_and(|w| w.read(cx).server_view.commands_pinned);
@@ -671,7 +711,13 @@ impl Render for Library {
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(!self.editing, |d| d.child(label("snippet.library"))),
+                            .when(!self.editing, |d| {
+                                d.child(label(if narrow {
+                                    "snippet.library_short"
+                                } else {
+                                    "snippet.library"
+                                }))
+                            }),
                     )
                     .child(
                         Button::new("pin-library")
@@ -701,22 +747,20 @@ impl Render for Library {
                             }),
                     ),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .id(if self.editing {
-                        "command-editor"
-                    } else {
-                        "library-content"
-                    })
-                    .child(if self.editing {
-                        self.command_editor(cx)
-                    } else {
-                        self.command_list(cx)
-                    }),
-            )
+            .map(|panel| {
+                if self.editing {
+                    panel.child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scrollbar()
+                            .id("command-editor")
+                            .child(self.command_editor(cx)),
+                    )
+                } else {
+                    panel.child(self.command_list(cx))
+                }
+            })
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
             .when(self.editing, |d| d.child(self.editor_actions(cx)))
     }

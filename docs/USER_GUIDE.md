@@ -525,9 +525,22 @@ The terminal tab shows the connection name, such as **develop**. File tabs inclu
 
 Click a folder arrow to expand or collapse its branch. The lines connect each server to its folder. Search opens matching branches. Collapse one to compare results in other folders, then clear the filter to restore the previous tree.
 
-Click a server to select it. Double-click its name or press **Enter** to open an SSH terminal by default. Choose **Manage > Double-click** to switch to SFTP files or both tabs. To override this for one server, right-click its name and choose **Double-click**. **Use defaults** restores the shared action. The two buttons on the right offer the remaining actions. Storage-only profiles always open files.
+Click a server to select it. Double-click its name or press **Enter** to open an SSH terminal by default. Choose **Manage > Double-click** to switch to SFTP files or both tabs. To override this for one server, right-click its name and choose **Double-click**. **Use defaults** restores the shared action.
 
-Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. Click the checkmark above the list for separate checkboxes. **Manage > Show login and address** adds a second line to each profile. Use the cross in the search field to clear the filter. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
+**Open a server with one click**
+
+1. Enable the SSH and SFTP plugins and open **Server list**. Hover over the three icons to the right of a server name to see their tooltips.
+2. Click the terminal on the left for SSH or the folder on the right for SFTP. To open both, click the middle button with a horizontal divider. In a new pair of panes, check that the SFTP files appear above the SSH terminal.
+
+The double-click setting leaves the buttons in the same order. If only one connection method is available, only that button appears. Storage-only profiles show the folder.
+
+Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
+
+**Adjust row height and selection checkboxes**
+
+1. In **Server list**, expand a folder with saved servers. Rows are compact by default. Turn on **Manage > Show login and address** to see a second line below each server name. Folder rows grow to the same height. Turn the option off to return to compact rows. The setting persists after a restart.
+2. Click **Show selection checkboxes** next to the sort menu. A checkbox appears above the selection column.
+3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. **Clear selection** clears the entire list.
 
 **Work with several saved servers**
 
@@ -537,7 +550,7 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
 5. Under **Search and tree view**, use **Find** to focus the search field. Enter a query and choose **Find next** to cycle through visible matches. **Expand all** and **Collapse all** apply to folders. **Refresh** reloads saved profiles. Choose **By name** or **Manual** and toggle **Show login and address** to check the list layout.
 
-![Server folders, two selected profiles and the context menu](images/server-menu-en.png)
+![Compact rows with SSH, both tabs and SFTP buttons and the context menu for two selected servers](images/server-menu-en.png)
 
 **Restore the default terminal appearance**
 
@@ -638,13 +651,21 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 **Edit a saved command in an empty window**
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
-2. Close the last tab. Click **Saved commands** below **Server list** on the left. Click either button again to hide just its list.
+2. Close the last tab. Click **Saved commands** below **Server list** on the left. In a narrow sidebar, the panel title shortens to **Commands**. Click either button again to hide just its list.
 3. Select a command or click **New**. The editor takes the place of the list. Edit the name and command, then click **Save**. Use a name like `Tools/Network/Ping` to put the command in nested folders. Click the folder arrows to show or hide their contents. Confirm if you are replacing an existing entry.
-4. If the sidebar closed, open **Saved commands** again. Click **Back to commands** to return to the same search and page. Select the command to verify the saved text.
+4. If the sidebar closed, open **Saved commands** again. Click **Back to commands** to return to the same search and scroll position. Select the command to verify the saved text.
+5. Click **Back to commands**. Scroll through the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. Click **Refresh** on the right to reload the saved commands and return to the top.
+
+![Saved commands with New and Open TOML on the left and Refresh on the right](images/saved-commands-en.png)
+
+**Review commands from a TOML file**
+
+1. In **Saved commands**, click **Open TOML** next to **New** and select a copy of `sessions.toml` that contains commands.
+2. Look for entries marked **TOML**. Open one and review its text. The saved commands stay unchanged until you click **Save**.
 
 **Insert into draft** becomes available when a folder or terminal has an editable command field.
 
-Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
+Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 

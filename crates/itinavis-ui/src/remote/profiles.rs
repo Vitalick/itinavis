@@ -1270,7 +1270,7 @@ impl Render for Manager {
             .when(self.page != Page::Credentials, |d| {
                 d.when(!self.sidebar, |d| d.h(height)).child(
                     if self.sidebar || self.page == Page::Summary {
-                        self.tree(cx)
+                        self.tree(win, cx)
                     } else {
                         self.editor(cx)
                     },

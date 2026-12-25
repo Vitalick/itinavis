@@ -782,16 +782,23 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
         win.render_frame(cx);
         let list = win.find("server-list").bounds();
         let name = win.find(("server", first)).bounds();
-        let files = win.find(("server-files", first)).bounds();
+        let ssh = win.find(("server-ssh", first)).bounds();
         let pair = win.find(("server-both", first)).bounds();
-        assert!(name.size.width > px(32.) && name.right() <= files.left());
-        assert!(files.right() <= pair.left() && pair.right() <= list.right());
-        assert!(win.try_find(("server-ssh", first)).is_none());
-        assert!(win.try_find(("server-files", second)).is_none());
-        assert_eq!(
-            win.find(("server-both", second)).bounds().left(),
-            pair.left()
-        );
+        let files = win.find(("server-files", first)).bounds();
+        assert!(name.size.width > px(32.) && name.right() <= ssh.left());
+        assert_eq!(ssh.right(), pair.left());
+        assert_eq!(pair.right(), files.left());
+        assert!(files.right() <= list.right());
+        for (key, first_button) in [
+            ("server-ssh", ssh),
+            ("server-both", pair),
+            ("server-files", files),
+        ] {
+            let second_button = win.find((key, second)).bounds();
+            assert_eq!(second_button.left(), first_button.left());
+            assert_eq!(first_button.size, ssh.size);
+            assert_eq!(first_button.top(), ssh.top());
+        }
         win.click(("server", first), cx);
     })
     .unwrap();
@@ -801,18 +808,24 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
         assert_eq!(panel.read(cx).selected, Some(first as u64));
         assert!(win.try_find("ssh.host").is_none());
         assert!(workspace.read(cx).server_queue.is_empty());
+        win.click(("server-ssh", first), cx);
         win.click(("server-both", first), cx);
+        win.click(("server-files", first), cx);
         win.click(("server-ssh", second), cx);
+        win.click(("server-files", second), cx);
         win.double_click(("server", second), cx);
         win.double_click(("server", first), cx);
     })
     .unwrap();
     cx.run_until_parked();
     workspace.update(cx, |w, _| {
-        assert_eq!(w.server_queue.len(), 4);
+        assert_eq!(w.server_queue.len(), 7);
         for (index, mode) in [
+            (0, Mode::Terminal),
             (0, Mode::Both),
+            (0, Mode::Files),
             (1, Mode::Terminal),
+            (1, Mode::Files),
             (1, Mode::Files),
             (0, Mode::Terminal),
         ] {
@@ -1149,6 +1162,7 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
         win.render_frame(cx);
         let id = saved.profiles[0].id as usize;
         assert!(win.try_find(("server-ssh", id)).is_none());
+        assert!(win.try_find(("server-both", id)).is_none());
         win.click(("server-files", id), cx);
     })
     .unwrap();

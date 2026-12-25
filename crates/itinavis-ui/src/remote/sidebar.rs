@@ -278,6 +278,10 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn narrow_sidebar(&self, window: &Window) -> bool {
+        self.panel_width(window) < window.rem_size() * f32::from(DEFAULT_WIDTH)
+    }
+
     fn panel_width(&self, window: &Window) -> Pixels {
         let width =
             f32::from(self.server_view.width) + f32::from(self.server_view.width_fraction) / 256.;

@@ -1,6 +1,6 @@
 use super::{ServerView, Workspace};
 use crate::bind_keys;
-use gpui_kit::{AppContext, TestAppContext, point, px, size, test::TestWindowExt};
+use gpui_kit::{AppContext, ScrollDelta, TestAppContext, point, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
@@ -125,11 +125,13 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         path: temp.path().into(),
     };
     let path = crate::settings::config_file("terminal-commands.json").unwrap();
-    std::fs::write(
-        &path,
-        r#"{"A":"echo 1","B":"echo 2","C":"echo 3","D":"echo 4","Tools/Echo":"echo 5"}"#,
-    )
-    .unwrap();
+    let mut commands = serde_json::json!({
+        "A":"echo 1", "B":"echo 2", "C":"echo 3", "D":"echo 4", "Tools/Echo":"echo 5"
+    });
+    for i in 0..50 {
+        commands[format!("Z/Command {i:02}")] = "pwd".into();
+    }
+    std::fs::write(&path, serde_json::to_vec(&commands).unwrap()).unwrap();
     let (window, workspace) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -158,7 +160,51 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     click(cx, "server-button");
     click(cx, "commands-library");
     click(cx, "server-button");
-    click(cx, "snippet-next");
+    workspace.update(cx, |w, cx| {
+        w.server_view.width = super::MIN_WIDTH;
+        cx.notify();
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let new = win.find("snippet.new").bounds();
+        let import = win.find("snippet.import").bounds();
+        let refresh = win.find("snippet-refresh").bounds();
+        assert_eq!(new.right(), import.left());
+        assert_eq!(new.top(), import.top());
+        assert_eq!(new.center().y, refresh.center().y);
+        assert!(import.right() < refresh.left());
+        assert!(refresh.right() <= win.find("library-panel").bounds().right());
+    })
+    .unwrap();
+    click(cx, "snippet-refresh");
+    let toolbar = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("snippet-prev").is_none());
+            assert!(win.try_find("snippet-next").is_none());
+            assert!(win.find("saved-command-0").visible());
+            assert!(win.find("saved-command-4").visible());
+            let toolbar = win.find("snippet-refresh").bounds();
+            win.scroll(
+                "library-content",
+                ScrollDelta::Pixels(point(px(0.), px(-2400.))),
+                cx,
+            );
+            win.render_frame(cx);
+            assert_eq!(win.find("snippet-refresh").bounds(), toolbar);
+            assert!(win.find("saved-command-54").visible());
+            toolbar
+        })
+        .unwrap();
+    click(cx, "saved-command-54");
+    click(cx, "snippet.back");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("snippet-refresh").bounds(), toolbar);
+        assert!(win.find("saved-command-54").visible());
+    })
+    .unwrap();
+    click(cx, "snippet-refresh");
     click(cx, "command-folder-4-0");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -226,6 +272,29 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     .unwrap();
     cx.run_until_parked();
     check(cx, true);
+    click(cx, "snippet.back");
+    let import = temp.path().join("sessions.toml");
+    std::fs::write(
+        &import,
+        "name='Test'\n[[commands]]\nname='Location'\nbody='pwd'",
+    )
+    .unwrap();
+    click(cx, "snippet.import");
+    cx.simulate_path_prompt_response(|_| Some(vec![import]));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(
+            win.within("library-panel")
+                .find_by_label("Location")
+                .visible()
+        );
+    })
+    .unwrap();
+    assert_eq!(
+        crate::settings::read_json::<serde_json::Value>(&path).unwrap(),
+        saved
+    );
     click(cx, "commands-library");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);

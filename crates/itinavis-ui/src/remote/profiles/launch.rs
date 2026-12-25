@@ -48,12 +48,7 @@ fn choices(defaults: bool, global: Mode) -> impl Iterator<Item = (Option<Mode>, 
 }
 
 impl Manager {
-    pub(super) fn launch_buttons(
-        &self,
-        profile: &Profile,
-        primary: Mode,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn launch_buttons(&self, profile: &Profile, cx: &Context<Self>) -> AnyElement {
         let id = profile.id;
         let storage = profile.storage.is_some();
         let button = |mode: Mode| {
@@ -71,12 +66,7 @@ impl Manager {
         }
         ButtonGroup::new(("server-launch", id as usize))
             .flex_shrink_0()
-            .children(
-                MODES
-                    .into_iter()
-                    .filter(|mode| *mode != primary)
-                    .map(|mode| button(mode).w(rems(3.2))),
-            )
+            .children([Mode::Terminal, Mode::Both, Mode::Files].map(button))
             .into_any_element()
     }
 

@@ -13,6 +13,12 @@ enum Row<'a> {
     Server(&'a Profile, usize),
 }
 
+impl Store {
+    fn server_row_height(&self) -> Rems {
+        rems(if self.show_details { 2.75 } else { 1.5 })
+    }
+}
+
 fn matches_query(profile: &Profile, query: &str) -> bool {
     query.is_empty()
         || [
@@ -164,12 +170,13 @@ impl Manager {
         let reason = profile.disabled_reason();
         let unavailable = reason.is_some();
         let storage = profile.storage.is_some();
-        let show_hint = (unavailable || !storage)
+        let show_hint = (unavailable || !storage || progress.is_some() || store.show_details)
             && self.server_context.drag.is_none()
             && self.server_context.popup.is_none();
         let primary = profile.list_action(&store.data.defaults);
-        let hint = match reason {
+        let mut hint = match reason {
             Some(key) => format!("{} · {}", profile.name, label(key)),
+            None if storage => profile.name.clone(),
             None => format!(
                 "{} · {} / Enter - {}",
                 profile.name,
@@ -177,6 +184,14 @@ impl Manager {
                 primary.list_label()
             ),
         };
+        if store.show_details {
+            hint.push_str(" · ");
+            hint.push_str(&caption);
+        }
+        if let Some(status) = &progress {
+            hint.push_str(" · ");
+            hint.push_str(status);
+        }
         let manager = cx.weak_entity();
         div()
             .id(("server-row", id as usize))
@@ -243,11 +258,7 @@ impl Manager {
                     .id(("server", id as usize))
                     .test_support()
                     .role(Role::Button)
-                    .aria_label(if !unavailable && storage {
-                        profile.name.clone()
-                    } else {
-                        hint.clone()
-                    })
+                    .aria_label(hint.clone())
                     .when(show_hint, |d| {
                         d.tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
                     })
@@ -260,6 +271,7 @@ impl Manager {
                     .min_w_0()
                     .rounded_sm()
                     .relative()
+                    .h(store.server_row_height())
                     .flex()
                     .items_center()
                     .child(branch.guides(cx))
@@ -270,8 +282,30 @@ impl Manager {
                             .min_w_0()
                             .flex_1()
                             .pl_1()
-                            .py_0p5()
-                            .child(div().truncate().child(name))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id(("server-name", id as usize))
+                                            .test_support()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(name),
+                                    )
+                                    .when_some(progress, |d, status| {
+                                        d.child(
+                                            div()
+                                                .max_w(relative(0.5))
+                                                .flex_shrink_0()
+                                                .truncate()
+                                                .text_color(cx.theme().link)
+                                                .child(status),
+                                        )
+                                    }),
+                            )
                             .when(store.show_details, |d| {
                                 d.child(
                                     div()
@@ -281,15 +315,6 @@ impl Manager {
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(caption),
-                                )
-                            })
-                            .when_some(progress, |d, status| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .truncate()
-                                        .text_color(cx.theme().link)
-                                        .child(status),
                                 )
                             }),
                     )
@@ -319,9 +344,7 @@ impl Manager {
                         cx.stop_propagation();
                     })),
             )
-            .when(!unavailable, |d| {
-                d.child(self.launch_buttons(profile, primary, cx))
-            })
+            .when(!unavailable, |d| d.child(self.launch_buttons(profile, cx)))
             .context_menu(move |menu, win, cx| Self::server_menu(menu, &manager, id, win, cx))
             .into_any_element()
     }
@@ -425,7 +448,7 @@ impl Manager {
                     .relative()
                     .flex()
                     .items_center()
-                    .py_0p5()
+                    .h(store.server_row_height())
                     .child(branch.guides(cx))
                     .pl(branch.indent())
                     .test_support()
@@ -963,7 +986,12 @@ impl Manager {
         rows
     }
 
-    pub(super) fn tree(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn tree(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
+        let narrow = self.sidebar
+            && self
+                .owner
+                .upgrade()
+                .is_some_and(|w| w.read(cx).narrow_sidebar(win));
         let rows = self.rows(cx);
         let owner = cx.weak_entity();
         let store = self.store.read(cx);
@@ -996,8 +1024,8 @@ impl Manager {
                     .small()
                     .aria_label(label("server.catalog.search")),
             )
-            .child(self.view_options(cx))
-            .when(!live, |d| d.child(self.selection_bar(cx)))
+            .child(self.view_options(narrow, cx))
+            .when(!live, |d| d.child(self.selection_bar(narrow, cx)))
             .child(
                 div()
                     .id("ssh-profiles")
