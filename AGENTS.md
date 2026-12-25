@@ -45,7 +45,8 @@ Follow the [Itinavis UI style reference](docs/STYLE_REFERENCE.md) when designing
 
 ## Roadmap status and cross-platform checks
 
-- Use Windows as the primary development and verification platform. Verify shared logic and platform-independent UI changes once, normally on Windows. A shared layout change such as moving a button needs no repeat on another OS.
+- Develop a release on the machine where the user asks to start it, usually Windows. A verification request on another machine keeps the original development machine and release scope. Use the existing implementation or package, run the requested checks and integrate any necessary fixes into the same release.
+- Verify shared logic and platform-independent UI changes once on the primary machine. A shared layout change such as moving a button needs no repeat on another OS.
 - Repeat only the affected checks on another OS when the change interacts with its APIs, SDKs or system services, or when a dependency gives a concrete reason to suspect different behavior. Use Docker on Windows for Linux checks it can cover. Record the platform-specific reason next to each additional check.
 - Apply this scope to new and pending checks. Remove redundant repeats from both roadmaps and count a shared check once when deciding whether a task is complete.
 - Update both roadmaps when work starts or changes state. Put `**IN PROGRESS**`, `**CHECKING**` or `**DONE**` on its own line below the release and task headings. Use the same labels in both languages and repeat the release status beside its index link. Leave unstarted work unmarked.
