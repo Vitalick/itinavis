@@ -24,6 +24,11 @@ fn each_module_translates_the_same_keys_in_both_languages() {
                 ru.get(key).is_some_and(|s| !s.trim().is_empty()),
                 "missing Russian text for {key} in {module}"
             );
+            assert_eq!(
+                text.matches("{enter_key}").count(),
+                ru[key].matches("{enter_key}").count(),
+                "inconsistent Enter key placeholders in {key}"
+            );
         }
     }
     assert!(!keys.is_empty());
@@ -40,7 +45,8 @@ fn lookups_resolve_nested_messages_across_modules() {
             if cfg!(target_os = "macos") && text.contains('+') {
                 assert_ne!(actual, *key, "{lang}: {key}");
             } else {
-                assert_eq!(actual, *text, "{lang}: {key}");
+                let expected = text.replace("{enter_key}", &itinavis::shortcut("Enter"));
+                assert_eq!(actual, expected, "{lang}: {key}");
             }
         }
     }
