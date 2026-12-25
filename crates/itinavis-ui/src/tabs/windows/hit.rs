@@ -23,7 +23,7 @@ impl Landing {
 
 pub(in crate::tabs) enum Release {
     Here,
-    Outside(Option<(WindowBounds, DisplayId)>),
+    Outside(Option<DesktopDrop>),
     Window(Target, Option<Landing>, Bounds<Pixels>, Point<Pixels>),
 }
 
@@ -188,16 +188,44 @@ impl Target {
     }
 }
 
-fn placement(screen: &dyn PlatformDisplay, p: Point<Pixels>) -> (WindowBounds, DisplayId) {
-    let area = screen.visible_bounds();
-    let w = px(1060.).min(area.size.width);
-    let h = px(700.).min(area.size.height);
-    let x = (p.x - px(100.)).clamp(area.left(), (area.right() - w).max(area.left()));
-    let y = (p.y - px(28.)).clamp(area.top(), (area.bottom() - h).max(area.top()));
-    (
-        WindowBounds::Windowed(Bounds::new(point(x, y), size(w, h))),
-        screen.id(),
-    )
+#[derive(Clone, Copy)]
+pub(in crate::tabs) struct DesktopDrop {
+    pub(in crate::tabs) pointer: Point<Pixels>,
+    size: Size<Pixels>,
+    display: DisplayId,
+}
+
+impl DesktopDrop {
+    fn new(screen: &dyn PlatformDisplay, pointer: Point<Pixels>) -> Self {
+        let area = screen.visible_bounds();
+        Self {
+            pointer,
+            size: size(
+                px(1060.).min(area.size.width),
+                px(700.).min(area.size.height),
+            ),
+            display: screen.id(),
+        }
+    }
+
+    // The preview refines this estimate using the actual tab after its first layout.
+    pub(in crate::tabs) fn initial_grab(self, rem: Pixels, bottom: bool) -> Point<Pixels> {
+        point(
+            rem * 10.,
+            if bottom {
+                self.size.height - rem * 6.
+            } else {
+                rem * 3.5
+            },
+        )
+    }
+
+    pub(in crate::tabs) fn at(self, grab: Point<Pixels>) -> (WindowBounds, DisplayId) {
+        // Clamping the whole frame to the screen pulls the tab away from
+        // the pointer near the right and bottom edges.
+        let bounds = Bounds::new(self.pointer - grab, self.size);
+        (WindowBounds::Windowed(bounds), self.display)
+    }
 }
 
 impl Release {
@@ -226,7 +254,9 @@ impl Release {
                 continue;
             }
             let hit = handle.update(cx, |_, other, cx| {
-                if !other.is_visible() || !other.bounds().contains(&cursor) {
+                if !other.bounds().contains(&cursor)
+                    || !super::super::strip::motion::accepts_drop(other)
+                {
                     return None;
                 }
                 let mut local = cursor - other.bounds().origin;
@@ -244,7 +274,7 @@ impl Release {
                 .into_iter()
                 .find(|d| d.bounds().contains(&cursor))
                 .or_else(|| win.display(cx))
-                .map(|d| placement(d.as_ref(), cursor)),
+                .map(|d| DesktopDrop::new(d.as_ref(), cursor)),
         )
     }
 }
@@ -352,7 +382,7 @@ mod native {
         Some(Release::Outside(monitor_placement(point_px, cx)))
     }
 
-    fn monitor_placement(p: POINT, cx: &App) -> Option<(WindowBounds, DisplayId)> {
+    fn monitor_placement(p: POINT, cx: &App) -> Option<DesktopDrop> {
         // GPUI Windows uses the HMONITOR value as its display id.
         let monitor = unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) };
         let display = cx.find_display(DisplayId::new(monitor as u64))?;
@@ -372,6 +402,6 @@ mod native {
                 px((p.x - info.rcMonitor.left) as f32 / scale),
                 px((p.y - info.rcMonitor.top) as f32 / scale),
             );
-        Some(placement(display.as_ref(), cursor))
+        Some(DesktopDrop::new(display.as_ref(), cursor))
     }
 }

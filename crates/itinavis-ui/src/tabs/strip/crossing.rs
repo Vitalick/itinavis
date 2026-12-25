@@ -59,12 +59,14 @@ impl DockDrag {
             return;
         };
         badge.update(cx, |b, cx| {
-            if let Some(whole) = &b.whole {
-                if local && !matches!(drop, Release::Window(..)) {
+            if let Some(whole) = &mut b.whole {
+                let over_target = matches!(drop, Release::Window(..));
+                whole.set_over_target(over_target);
+                if local && !over_target {
                     whole.follow(win, p);
                 }
             } else if let Release::Outside(Some(pos)) = drop {
-                b.show_preview(pos, cx);
+                b.show_preview(pos, win, cx);
             } else {
                 b.close_preview(cx);
             }
@@ -164,7 +166,10 @@ impl Workspace {
                     if let Some(handle) = preview {
                         self.drop_into_preview(tab, handle, win, cx);
                     } else {
-                        self.new_window_at(Some(tab), pos, win, cx);
+                        let position = pos.map(|pos| {
+                            pos.at(pos.initial_grab(win.rem_size(), self.settings.tab_bar.bottom))
+                        });
+                        self.new_window_at(Some(tab), position, win, cx);
                     }
                 }
                 Release::Window(target, to, ..) => {

@@ -690,6 +690,61 @@ impl Workspace {
         menu
     }
 
+    // The live text area belongs to the source window. Giving the same
+    // editor two layout widths makes both windows keep invalidating each other.
+    pub(crate) fn preview_command_bar(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
+        use gpui_kit::component::Icon;
+        let field = |text: SharedString| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_7()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().background)
+                .px_2()
+                .text_sm()
+                .line_height(rems(1.625))
+                .truncate()
+                .child(text)
+        };
+        if let Some(line) = self.file_command(id, cx) {
+            let input = field(line.input.read(cx).value());
+            return footer(self.command_bar(id, line, input, cx), cx);
+        }
+        let Some(draft) = self.preview_terminal_draft(id, cx) else {
+            return footer(
+                command_strip(
+                    div().truncate().child(label("command.title")),
+                    inactive_field("command.select_terminal", cx),
+                    div(),
+                ),
+                cx,
+            );
+        };
+        let title = format!(
+            "{} · {}",
+            label("command.dispatch.recipients"),
+            self.display_name(id, cx)
+        );
+        let input = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(div().text_xs().child(label("command.dispatch.direct_off")))
+            .child(field(draft));
+        let actions = div()
+            .flex()
+            .gap_3()
+            .child(Icon::new(assets::IconName::CornerDownLeft).small())
+            .child(Icon::new(assets::IconName::Send).small());
+        footer(
+            command_strip(div().truncate().child(title), input, actions),
+            cx,
+        )
+    }
+
     pub(super) fn bottom_command_bar(
         &mut self,
         win: &mut Window,
@@ -708,7 +763,10 @@ impl Workspace {
             slot.command = Some(CommandLine::new(id, &slot.pane, win, cx));
         }
         if let Some(line) = self.file_command(id, cx) {
-            return self.command_bar(id, line, cx);
+            let input = Textarea::new(&line.input)
+                .small()
+                .aria_label(label("command.title"));
+            return self.command_bar(id, line, input, cx);
         }
         // Keep the dock visible for disconnected and virtual tabs. Never run
         // a command against the local directory hidden behind such a tab.
@@ -823,7 +881,13 @@ impl Workspace {
         }
     }
 
-    fn command_bar(&self, id: PaneId, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
+    fn command_bar(
+        &self,
+        id: PaneId,
+        command: &CommandLine,
+        input: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
         let linked = self.linked_shell(id, cx).is_some();
@@ -926,11 +990,7 @@ impl Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .child(
-                Textarea::new(&command.input)
-                    .small()
-                    .aria_label(label("command.title")),
-            );
+            .child(input);
         let actions = div()
             .flex()
             .gap_1()

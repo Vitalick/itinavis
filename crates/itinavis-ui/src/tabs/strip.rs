@@ -35,7 +35,7 @@ mod equalize;
 mod grid;
 pub(crate) use divider::DividerDrag;
 mod detach;
-mod motion;
+pub(super) mod motion;
 mod receive;
 mod scroll;
 pub(super) use scroll::TabScroll;

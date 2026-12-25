@@ -17,6 +17,22 @@ use macos::Desktop;
 
 trait WindowMotion: Default {
     fn place(&self, win: &Window, origin: Point<Pixels>);
+
+    fn accepts_drop(win: &Window) -> bool {
+        win.is_visible()
+    }
+
+    // Platforms without a capture-preserving way to conceal a window
+    // leave it stationary while the pointer is over the destination.
+    fn for_drag(_win: &Window) -> Self {
+        Self::default()
+    }
+
+    fn set_over_target(&mut self, _over: bool) {}
+}
+
+pub(in crate::tabs) fn accepts_drop(win: &Window) -> bool {
+    Desktop::accepts_drop(win)
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -51,8 +67,12 @@ impl WholeWindow {
             original: win.bounds().origin,
             maximized: win.is_maximized(),
             grab,
-            motion: Motion::default(),
+            motion: Motion(Desktop::for_drag(win)),
         }
+    }
+
+    pub(super) fn set_over_target(&mut self, over: bool) {
+        self.motion.0.set_over_target(over);
     }
 
     pub(super) fn follow(&self, win: &Window, p: Point<Pixels>) {

@@ -98,13 +98,13 @@ When dragging a tab, show its icon, protocol badge and title under the pointer. 
 
 ### Move tabs between windows
 
-**IN PROGRESS**
+**DONE**
 
 Keep tabs under the pointer along the strip. Above a pane, round all corners and show the icon, full protocol badge and title even when dragging from a compact strip. Hide the active stripe and recipient underline on floating tabs. Outside, show the full Itinavis window with the grabbed tab under the pointer. Dragging the only tab moves its window. On entering another window, hide the moving window and show only a floating tab. Restore the window on leaving or cancellation. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
 
 - [x] Windows - 0.5.4 debug, verified return, cancellation, multi-tab order and terminal identity. Native Win32 tests covered captured input, dropping into an empty window, source closure and moving a window by its only tab.
 - [x] Linux - 0.5.4 debug in Docker with Xvfb, verified preview opening and cancellation, moving an X11 window by its only tab and returning the same pane to the original window.
-- [ ] macOS - 0.5.4 debug, fast release and last-tab transfer passed in AppKit. Check the full preview, pointer alignment, source visibility on entry, return and cancellation.
+- [x] macOS - 0.5.4 debug, verified the full window and pointer alignment with both strip positions in AppKit. The source disappeared over another window, leaving a floating tab. Moving out and pressing Esc restored the window. Both fast and delayed release preserved the original pane.
 
 ### Choose command recipients from the tab strip
 
@@ -123,7 +123,7 @@ The current **Direct input to selected tabs** action also switches the input mod
 
 ### Command recipient picker
 
-**DONE**
+**IN PROGRESS**
 
 Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
 

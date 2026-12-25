@@ -216,6 +216,7 @@ async fn window_preview_returns_cancels_and_promotes_without_reopening_tabs(
     let strip = Strip::new(cx, 4).await;
     cx.update(|cx| {
         strip.workspace.update(cx, |w, cx| {
+            w.settings.command = true;
             w.groups.get_mut(&0).unwrap().set_marks(&[0, 2], 0);
             cx.notify();
         })
@@ -237,7 +238,10 @@ async fn window_preview_returns_cancels_and_promotes_without_reopening_tabs(
         });
         cx.update_window(other, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.find("detached-content").visible());
+            let content = win.find("detached-content").bounds();
+            let strip = win.find("detached-strip").bounds();
+            assert!(strip.top() > px(0.) && strip.bottom() <= content.top());
+            assert!(win.find("command-footer").bounds().top() >= content.bottom());
             assert!(win.find(("floating-tab", 0usize)).visible());
             assert!(win.find(("floating-tab", 2usize)).visible());
             assert!(win.try_find(("floating-tab", 1usize)).is_none());
@@ -270,6 +274,49 @@ async fn window_preview_returns_cancels_and_promotes_without_reopening_tabs(
         cx.update(|cx| assert_eq!(cx.windows().len(), 1));
         assert_eq!(strip.order(cx, 0), [0, 1, 2, 3]);
     }
+}
+
+#[gpui_kit::test]
+async fn releasing_before_the_preview_opens_moves_the_pane_once(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestEventExt;
+
+    let strip = Strip::new(cx, 2).await;
+    let original = cx.update(|cx| strip.workspace.read(cx).files[&0].pane.entity_id());
+    let [first] = strip.tabs(cx, 0, [0]);
+    let outside = point(px(-115.), px(140.));
+    strip.begin(cx, first.center());
+    strip.frame(cx, 0, |win, cx| {
+        // Release in the same update, before the queued preview can open.
+        win.pointer_move(outside, Some(MouseButton::Left), cx);
+        assert!(cx.has_active_drag());
+        assert_eq!(cx.windows().len(), 1);
+        win.pointer_up(outside, MouseButton::Left, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(strip.order(cx, 0), [1]);
+    cx.update(|cx| {
+        assert_eq!(cx.windows().len(), 2);
+        let target = Workspace::workspaces(cx)
+            .find(|w| w != &strip.workspace)
+            .unwrap();
+        let moved = target.read(cx);
+        assert_eq!(moved.files.len(), 1);
+        assert_eq!(moved.files[&moved.active].pane.entity_id(), original);
+    });
+}
+
+#[gpui_kit::test]
+async fn closing_a_tab_while_its_window_opens_leaves_no_empty_window(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 2).await;
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.new_window(Some(0), win, cx);
+            w.close_tab(0, win, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(strip.order(cx, 0), [1]);
+    cx.update(|cx| assert_eq!(cx.windows(), [strip.window]));
 }
 
 #[gpui_kit::test]

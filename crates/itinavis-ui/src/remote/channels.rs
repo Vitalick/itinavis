@@ -769,6 +769,15 @@ impl Workspace {
     }
 
     pub(crate) fn terminal_tab_view(&self, id: tabs::TabId, cx: &Context<Self>) -> AnyElement {
+        self.terminal_tab_frame(id, self.files[&id].shell.clone().unwrap(), cx)
+    }
+
+    pub(crate) fn terminal_tab_frame(
+        &self,
+        id: tabs::TabId,
+        content: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let shell = self.files[&id].shell.as_ref().unwrap();
         let linked = self.terminal_target(id, cx).is_some();
         let show_files = self.terminal_files_enabled(id) && shell.read(cx).has_files();
@@ -907,7 +916,7 @@ impl Workspace {
                         bar.child(self.tab_menu_popup(id, div().h_full().w_0(), Anchor::TopRight))
                     }),
             )
-            .child(div().min_h_0().flex_1().child(shell.clone()))
+            .child(div().min_h_0().flex_1().child(content))
             .into_any_element()
     }
 }

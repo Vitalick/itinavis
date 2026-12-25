@@ -1,24 +1,65 @@
 use super::*;
-use objc2_app_kit::NSView;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[derive(Default)]
-pub(super) struct Desktop;
+pub(super) struct Desktop {
+    source: Option<Retained<NSWindow>>,
+    saved_alpha: Option<f64>,
+}
+
+fn native_window(win: &Window) -> Option<Retained<NSWindow>> {
+    let RawWindowHandle::AppKit(h) = HasWindowHandle::window_handle(win).ok()?.as_raw() else {
+        return None;
+    };
+    // SAFETY: GPUI owns a live NSView for the duration of this main-thread call.
+    let view = unsafe { h.ns_view.cast::<NSView>().as_ref() };
+    view.window()
+}
 
 impl WindowMotion for Desktop {
+    fn accepts_drop(win: &Window) -> bool {
+        // GPUI reports a completely covered window as invisible, even
+        // when the dragged window itself is the only thing covering it.
+        native_window(win).map_or_else(
+            || win.is_visible(),
+            |w| w.isVisible() && !w.isMiniaturized() && w.isOnActiveSpace(),
+        )
+    }
+
+    fn for_drag(win: &Window) -> Self {
+        Self {
+            source: native_window(win),
+            saved_alpha: None,
+        }
+    }
+
+    fn set_over_target(&mut self, over: bool) {
+        let Some(window) = &self.source else { return };
+        // Ordering the window out loses the captured mouse-up and key focus.
+        if over && self.saved_alpha.is_none() {
+            self.saved_alpha = Some(window.alphaValue());
+            window.setAlphaValue(0.);
+        } else if !over && let Some(alpha) = self.saved_alpha.take() {
+            window.setAlphaValue(alpha);
+        }
+    }
+
     fn place(&self, win: &Window, origin: Point<Pixels>) {
-        let Ok(RawWindowHandle::AppKit(h)) =
-            HasWindowHandle::window_handle(win).map(|h| h.as_raw())
-        else {
+        let Some(window) = native_window(win) else {
             return;
         };
-        // SAFETY: GPUI owns a live NSView for the duration of this main-thread call.
-        let view = unsafe { h.ns_view.cast::<NSView>().as_ref() };
-        let Some(window) = view.window() else { return };
         let delta = origin - win.bounds().origin;
         let mut frame = window.frame().origin;
         frame.x += f64::from(f32::from(delta.x));
         frame.y -= f64::from(f32::from(delta.y));
         window.setFrameOrigin(frame);
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        self.set_over_target(false);
     }
 }

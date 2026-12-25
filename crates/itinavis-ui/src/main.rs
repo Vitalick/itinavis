@@ -1114,6 +1114,24 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    fn window_header(&self, root: Div, window: &Window, cx: &Context<Self>) -> Div {
+        root.child(self.menu_bar(window, cx))
+            .children(updates::render_update_result(cx))
+            .when(
+                !self.expanded && self.settings.bars.top && self.has_toolbar(menus::Bar::Top),
+                |d| d.child(self.toolbar(menus::Bar::Top, window, cx)),
+            )
+    }
+
+    fn window_footer(&self, root: Div, window: &Window, cx: &Context<Self>) -> Div {
+        root.when(
+            !self.expanded && self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
+            |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
+        )
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         icons::use_window_scale(window, cx);
@@ -1232,12 +1250,7 @@ impl Render for Workspace {
                     w.dismiss_sidebar(win, cx);
                 }))
             })
-            .child(self.menu_bar(window, cx))
-            .children(updates::render_update_result(cx))
-            .when(
-                !self.expanded && self.settings.bars.top && self.has_toolbar(menus::Bar::Top),
-                |d| d.child(self.toolbar(menus::Bar::Top, window, cx)),
-            )
+            .map(|root| self.window_header(root, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -1288,10 +1301,7 @@ impl Render for Workspace {
                         ),
                 )
             })
-            .when(
-                !self.expanded && self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
-                |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
-            )
+            .map(|root| self.window_footer(root, window, cx))
             .children(self.operations_panel(cx))
             .into_any_element()
     }

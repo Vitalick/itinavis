@@ -32,6 +32,17 @@ impl Workspace {
             .filter(|s| s.read(cx).running() && !s.read(cx).locked())
     }
 
+    pub(crate) fn preview_terminal_draft(&self, id: PaneId, cx: &App) -> Option<SharedString> {
+        let shell = self.command_session(id, cx)?.read(cx);
+        Some(
+            shell
+                .draft
+                .as_ref()
+                .map(|input| input.read(cx).value())
+                .unwrap_or_default(),
+        )
+    }
+
     pub(crate) fn has_command_targets(&self, cx: &App) -> bool {
         self.files
             .keys()

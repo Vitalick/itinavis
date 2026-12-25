@@ -369,8 +369,8 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 **Move tabs between windows**
 
 1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
-2. Move outside the window while holding the mouse button. A new window shows the dragged tab. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
-3. Release outside to keep the new window. With only one tab, dragging it moves the window itself. To move it into another window, drop it on that window's tab strip or in a pane. You can also drop it into an empty window opened with **Ctrl+Alt+N**.
+2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
+3. Release outside to keep the new window. Drag its only tab to move the window. On macOS, when the pointer enters another Itinavis window, the moving window disappears and a floating tab shows the drop location. Move back outside to see the window again. Drop the tab on the destination strip, in a pane or in an empty window opened with **Ctrl+Alt+N**.
 4. Check that the same folder or terminal is active at the destination. Moving the last tab into another window closes the emptied window, including the original main window. Unsaved editor work stays accessible. The last window stays open.
 
 **Choose a default local shell**

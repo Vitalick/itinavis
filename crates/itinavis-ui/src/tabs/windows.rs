@@ -3,7 +3,7 @@ use super::*;
 mod empty;
 mod hit;
 pub(crate) use hit::WindowAreas;
-pub(super) use hit::{INSERTION_WIDTH, Landing, Release};
+pub(super) use hit::{DesktopDrop, INSERTION_WIDTH, Landing, Release};
 
 #[derive(Clone)]
 pub(super) struct Target {
@@ -201,16 +201,28 @@ impl Workspace {
         let (bounds, display) = position.unzip();
         let open = Self::open_native_window(folder, bounds, display, true, cx);
         cx.spawn_in(win, async move |owner, cx| {
-            let result = open.await;
-            let _ = owner.update_in(cx, |w, win, cx| match result {
-                Ok((handle, destination)) => {
-                    if let Some((id, moving, panes)) = anchor
-                        && moving.iter().zip(panes).all(|(t, pane)| {
-                            w.files
-                                .get(t)
-                                .is_some_and(|slot| slot.pane.entity_id() == pane)
-                        })
-                        && w.groups[&w.group(id)].moving(id) == moving
+            let (handle, destination) = match open.await {
+                Ok(window) => window,
+                Err(error) => {
+                    let _ = owner.update(cx, |w, cx| {
+                        w.notice = Some(error.to_string());
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let Some((id, moving, panes)) = anchor else {
+                return; // A manually opened window starts empty.
+            };
+            // A late preview can render the source workspace and then close.
+            // Use the window that started the drag, not the last one to render it.
+            let _ = cx.update(|win, cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    if moving.iter().zip(panes).all(|(t, pane)| {
+                        w.files
+                            .get(t)
+                            .is_some_and(|slot| slot.pane.entity_id() == pane)
+                    }) && w.groups[&w.group(id)].moving(id) == moving
                     {
                         let target = Target {
                             handle,
@@ -218,10 +230,11 @@ impl Workspace {
                         };
                         w.transfer_to_window(id, &target, None, win, cx);
                     }
-                }
-                Err(error) => {
-                    w.notice = Some(error.to_string());
-                    cx.notify();
+                });
+            });
+            let _ = handle.update(cx, |_, other, cx| {
+                if destination.read(cx).files.is_empty() {
+                    other.remove_window();
                 }
             });
         })
