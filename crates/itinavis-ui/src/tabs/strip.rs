@@ -809,8 +809,8 @@ impl Workspace {
                     .when(focused, |d| d.child(self.active_tab_indicator(cx)))
             })
             .when(marked, |d| {
-                d.bg(cx.theme().link.opacity(0.18))
-                    .border_color(cx.theme().link)
+                d.bg(cx.theme().foreground.opacity(0.06))
+                    .border_color(cx.theme().muted_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
             })
             .when(!preview, |d| lift::Lifts::track(d, group, id, cx))
@@ -847,7 +847,7 @@ impl Workspace {
                         return d.child(
                             Icon::new(IconName::Check)
                                 .small()
-                                .text_color(cx.theme().link),
+                                .text_color(cx.theme().muted_foreground),
                         );
                     }
                     if icon == assets::IconName::Folder {
@@ -862,7 +862,7 @@ impl Workspace {
                 },
             )
             .when(slot.terminal_tab, |d| {
-                d.child(self.recipient_indicator(id, preview, win, cx))
+                self.recipient_indicator(d, id, preview, win, cx)
             })
             .when_some(badge, |d, b| d.child(b.strip_badge(id, compact, cx)))
             .child(self.tab_text(id, name.clone(), win));
@@ -1038,7 +1038,14 @@ impl Workspace {
             6.75
         };
         // Leave space for the grip, new tab button and overflow menu.
-        let tools = if view.marked.is_empty() { 7. } else { 10. };
+        let selected_terminals = self.marked_terminals(Some(group), cx);
+        let tools = if view.marked.is_empty() {
+            7.
+        } else if selected_terminals.is_some() {
+            13.
+        } else {
+            10.
+        };
         let room = (width - rem * tools).max(px(0.));
         let limit =
             ((room / (rem * min + TAB_GAP)).floor() as usize).max(if has_tools { 2 } else { 1 });
@@ -1375,13 +1382,12 @@ impl Workspace {
                         .gap_1()
                         .min_w_0()
                         .text_xs()
+                        .when(self.files[&id].terminal_tab, |d| {
+                            self.recipient_indicator(d, id, false, win, cx)
+                        })
                         .when_some(self.files[&id].tab_badge(cx), |d, b| {
-                            let d = if b.terminal {
-                                d.child(Icon::new(assets::IconName::SquareTerminal).small())
-                            } else {
-                                d.child(self.files[&id].pane.read(cx).current_folder_icon())
-                            };
-                            d.child(b.view(id, cx))
+                            d.when(!b.terminal, |d| d.child(self.files[&id].pane.read(cx).current_folder_icon()))
+                                .child(b.view(id, cx))
                         })
                         .child(self.tab_text(id, self.display_name(id, cx), win))
                         .tooltip(Self::tab_hint(id, cx))
@@ -1394,6 +1400,21 @@ impl Workspace {
                                 owner.update(cx, |w, cx| w.tab_actions(id, menu, cx))
                             }
                         }),
+                )
+            })
+            .when_some(selected_terminals, |d, selected| {
+                let caption = selected.caption("command.dispatch.direct_selected");
+                d.child(
+                    Button::new(("direct-selected", group))
+                        .xsmall()
+                        .ghost()
+                        .icon(assets::IconName::Keyboard)
+                        .disabled(self.sending_commands(cx))
+                        .tooltip(caption.clone())
+                        .accessibility_label(caption)
+                        .on_click(cx.listener(move |w, _, win, cx| {
+                            w.direct_input_to_selection(group, &selected, win, cx)
+                        }))
                 )
             })
             .when(!view.marked.is_empty(), |d| d.child(

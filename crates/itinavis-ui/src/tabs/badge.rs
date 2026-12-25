@@ -120,7 +120,16 @@ impl TabBadge {
         compact: bool,
         cx: &App,
     ) -> impl IntoElement + use<> {
-        let (ink, background) = self.state.colors(cx);
+        let (ink, background) = if self.terminal
+            && matches!(
+                self.state,
+                TabState::Local | TabState::Running | TabState::Connected
+            ) {
+            let ink = cx.theme().muted_foreground;
+            (ink, ink.opacity(0.1))
+        } else {
+            self.state.colors(cx)
+        };
         div()
             .id(("tab-status", id))
             .test_support()

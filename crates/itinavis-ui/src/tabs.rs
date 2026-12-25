@@ -72,7 +72,7 @@ pub(super) struct Group {
     pub active: TabId,
     pub(super) tabs: Vec<TabId>,
     scroll: strip::TabScroll,
-    marked: std::collections::BTreeSet<TabId>,
+    pub(super) marked: std::collections::BTreeSet<TabId>,
     anchor: Option<TabId>,
     lifts: std::cell::RefCell<lift::Lifts>,
 }

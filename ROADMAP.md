@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **CHECKING** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **IN PROGRESS** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.3 - Terminal controls
 
-**CHECKING**
+**IN PROGRESS**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -123,12 +123,16 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 - Show a clickable recipient indicator on each terminal tab. Distinguish tabs selected for the next broadcast from those currently receiving input.
 - Clicking the indicator should add or remove that terminal without switching tabs, changing the regular tab selection or starting a broadcast. Keep the indicators and the recipient list in the command bar in sync.
+- Select tabs with Ctrl (⌘ on Mac) or Shift and start direct input for the selected terminals from the tab strip or context menu. Selecting tabs alone keeps recipients unchanged. Starting from the tabs leaves any draft unsent. Let users choose the selected terminals for a prepared command in **Recipients**.
+- Highlight tabs receiving shared input and show a keyboard on each. When paused or after Esc, keep recipient marks without the live highlight.
 
 **Verification.** With three terminals open and sequential delivery selected, enable direct input for the first two. Use the tab indicators to replace the second recipient with the third. Type `hostname` without pressing `Enter`. Only the first and third terminals should receive the keystrokes, with no delay between them. Press `Esc` and check that the draft contains no typed characters.
 
 - [x] Windows and Linux - the three-terminal test on 0.5.3 verified delivery without a delay, the empty draft after Esc and preserved recipients.
 - [x] Linux - under X11 with sequential delivery, typing `hostname` without Enter reached only the first and third bash shells.
-- [ ] macOS - repeat the three-terminal scenario and check delivery and the draft after Esc.
+- [x] Windows - 0.5.3 tests checked Ctrl and Shift, recipients, highlights, pause, Esc, hidden tabs, skipping a folder and preserving a draft.
+- [x] Linux - the same tests passed on 0.5.3. Under X11, Ctrl selection and the keyboard button highlighted the first and third bash tabs. Only these received `hostname`.
+- [ ] macOS - repeat both three-terminal scenarios with ⌘ and Shift, check delivery, highlights, pause and the draft after Esc.
 
 ### Saved commands sidebar design
 
@@ -183,6 +187,46 @@ Highlight the entire outline on hover, press and selection, including the left s
 - [x] Windows and Linux - 0.5.3 tests checked the left divider and stable dimensions across scale changes. On Windows checked screenshots of all three hover positions in both themes.
 - [x] Linux - under X11 at 100% on 0.5.3, the hover outline closed on all three buttons.
 - [ ] macOS - check both edges on hover, press and selection of the middle and right buttons.
+
+### Running commands from the saved list
+
+**IN PROGRESS**
+
+A single click opens a preview. A double-click runs the command with the command bar's recipients and delivery order. Provide a Run button in the preview and move editing, deleting and inserting into the draft to the context menu. Close the editor after saving. Reopening the sidebar returns to the list even when the editor was open at closing time.
+
+Create and edit a command in a separate dialog. Highlight it according to the selected language (plain text, SH, Bash, CMD or PowerShell) and remember the choice with the command.
+
+For multiple recipients, show their names and let the user cancel. Allow disabling the prompt in the dialog and restoring it in settings.
+
+- [ ] Windows and Linux - check single and double clicks, parameters, draft preservation, cancellation, restoring the prompt and closing the editor.
+- [ ] macOS - repeat the checks for the list, recipients, editor and confirmation.
+
+### Importing commands and identifying server issues in XML
+
+**IN PROGRESS**
+
+Import saved commands along with connection profiles. Identify each problematic server by name and explain the issue. Leave imported commands unexecuted.
+
+- [ ] Windows and Linux - import XML containing commands, a valid server and an invalid one, then check commands and the affected server name.
+- [ ] macOS - repeat the import and check the command list and diagnostics.
+
+### Commands and quick view on the top bar
+
+**IN PROGRESS**
+
+Choose commands in the saved list to show left of Search. Run a pinned command with one click, with the same parameter and confirmation handling. Use a distinct command icon and make the list easier to find. Add an eye button immediately to the right of Search to toggle quick view.
+
+- [ ] Windows and Linux - check pinning, restart, running, unpinning, a narrow window and quick view.
+- [ ] macOS - repeat the checks for the top bar and quick view.
+
+### Tab context menu and recipient colors
+
+**IN PROGRESS**
+
+Group tab actions by purpose and add icons. Highlight terminals receiving live input in violet. Keep other running terminal labels neutral and distinguish elevated privileges and errors.
+
+- [ ] Windows and Linux - check single and multiple tab menus and colors during direct input and pause.
+- [ ] macOS - repeat the menu and highlight checks.
 
 ## 0.5.4 - Settings and tools
 

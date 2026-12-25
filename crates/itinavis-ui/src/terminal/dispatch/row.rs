@@ -103,6 +103,10 @@ impl Dispatch {
 
     fn recipient_list(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
         let active = self.current;
+        let marked = self
+            .owner
+            .upgrade()
+            .and_then(|w| w.read(cx).marked_terminals(None, cx));
         let mut list = div()
             .id("targets")
             .max_h(rems(10.))
@@ -208,6 +212,16 @@ impl Dispatch {
                                 s.choose(|r| Some(r.id) == active, cx)
                             })),
                     )
+                    .when_some(marked, |d, selected| {
+                        d.child(
+                            Button::new("marked-recipients")
+                                .small()
+                                .label(selected.caption("command.dispatch.marked"))
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    s.choose(|r| selected.contains(r), cx)
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("visible")
                             .small()
@@ -256,7 +270,7 @@ impl Dispatch {
 
     fn editor(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
         if self.direct {
-            let focused = self.keys.is_focused(win);
+            let focused = self.live(win);
             let mode = label(if focused {
                 "command.dispatch.direct_active"
             } else {
@@ -412,7 +426,7 @@ impl Render for Dispatch {
                             .small()
                             .compact()
                             .ghost()
-                            .icon(assets::IconName::BookOpen)
+                            .icon(assets::IconName::Play)
                             .accessibility_label(label("snippet.library"))
                             .tooltip(label("snippet.library"))
                             .on_click(cx.listener(|s, _, win, cx| {
@@ -500,8 +514,8 @@ impl Render for Dispatch {
                     }
                 }),
             )
-            .when(count > 1 || live, |bar| {
-                bar.bg(cx.theme().danger.opacity(0.08))
+            .when(live, |bar| {
+                bar.bg(cx.theme().primary.opacity(0.1))
             })
             .when(self.picker && !busy, |bar| {
                 let viewport = win.viewport_size();
@@ -585,8 +599,10 @@ impl Render for Dispatch {
                         .rounded_md()
                         .bg(cx.theme().popover)
                         .text_xs()
-                        .text_color(if live || self.error.is_some() {
+                        .text_color(if self.error.is_some() {
                             cx.theme().danger
+                        } else if live {
+                            cx.theme().link
                         } else {
                             cx.theme().muted_foreground
                         })

@@ -1,20 +1,92 @@
 use super::*;
 use gpui_kit::component::Icon;
 
+/// Keep the session identity as well as the tab number while a menu is open.
+#[derive(PartialEq)]
+pub(crate) struct MarkedTerminals(BTreeMap<PaneId, (EntityId, u64)>);
+
+impl MarkedTerminals {
+    pub(crate) fn caption(&self, key: &str) -> String {
+        format!("{} · {}", label(key), self.0.len())
+    }
+
+    pub(super) fn contains(&self, r: &Recipient) -> bool {
+        self.0.get(&r.id) == Some(&(r.shell.entity_id(), r.epoch))
+    }
+}
+
 impl Workspace {
-    pub(crate) fn recipient_indicator(
+    pub(crate) fn marked_terminals(
         &self,
+        group: Option<PaneId>,
+        cx: &App,
+    ) -> Option<MarkedTerminals> {
+        if !self.settings.command || self.dispatch_blocked(cx) {
+            return None;
+        }
+        let mut selected = BTreeMap::new();
+        for (&panel, tabs) in &self.groups {
+            if group.is_some_and(|id| id != panel) {
+                continue;
+            }
+            for &id in &tabs.marked {
+                if let Some(shell) = self.command_session(id, cx) {
+                    selected.insert(id, (shell.entity_id(), shell.read(cx).epoch));
+                }
+            }
+        }
+        (!selected.is_empty()).then_some(MarkedTerminals(selected))
+    }
+
+    pub(crate) fn direct_input_to_selection(
+        &mut self,
+        group: PaneId,
+        selected: &MarkedTerminals,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sending_commands(cx)
+            || self.marked_terminals(Some(group), cx).as_ref() != Some(selected)
+        {
+            return;
+        }
+        if self.command_dispatch.is_none() {
+            self.command_dispatch = self.create_dispatch(true, win, cx);
+        }
+        let Some(form) = &self.command_dispatch else {
+            return;
+        };
+        let bar = form.read(cx);
+        if bar.active != self.active || bar.input.read(cx).is_composing() {
+            return;
+        }
+        let targets = self.recipients(bar.current, cx);
+        form.update(cx, |bar, cx| {
+            bar.targets = targets;
+            bar.choose(|r| selected.contains(r), cx);
+            // This action starts forwarding future keys. The draft belongs
+            // to the editor and was never submitted by the tab selection.
+            bar.picker = false;
+            bar.direct = true;
+            bar.focus(win, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn recipient_indicator<T: ParentElement + Styled>(
+        &self,
+        tab: T,
         id: PaneId,
         preview: bool,
         win: &Window,
         cx: &Context<Self>,
-    ) -> Button {
+    ) -> T {
         let bar = self.command_dispatch.as_ref().map(|form| form.read(cx));
         let checked = bar.is_some_and(|s| {
             s.selected()
                 .any(|r| r.id == id && r.live(self, cx).is_some())
         });
-        let live = checked && bar.is_some_and(|s| s.live(win));
+        let live = !preview && checked && bar.is_some_and(|s| s.live(win));
         let enabled = !preview
             && self.settings.command
             && !self.dispatch_blocked(cx)
@@ -30,18 +102,18 @@ impl Workspace {
             "command.dispatch.add"
         });
         let icon = if live {
-            Icon::new(assets::IconName::Keyboard).text_color(cx.theme().danger)
+            Icon::new(assets::IconName::Keyboard).text_color(cx.theme().link)
         } else if checked {
-            Icon::new(IconName::CircleCheck).text_color(cx.theme().link)
+            Icon::new(IconName::CircleCheck).text_color(cx.theme().muted_foreground)
         } else {
             Icon::new(assets::IconName::SquareTerminal).text_color(cx.theme().muted_foreground)
         };
-        Button::new(("tab-recipient", id))
+        let button = Button::new(("tab-recipient", id))
             .xsmall()
             .compact()
             .ghost()
             .icon(icon)
-            .selected(checked)
+            .selected(live)
             .disabled(!enabled)
             .accessibility_label(hint.clone())
             .tooltip(hint)
@@ -52,7 +124,20 @@ impl Workspace {
             .on_click(cx.listener(move |w, _, win, cx| {
                 cx.stop_propagation();
                 w.toggle_recipient(id, win, cx);
-            }))
+            }));
+        if live {
+            tab.bg(cx.theme().primary.opacity(0.24))
+                .border_color(cx.theme().primary)
+                .child(
+                    div()
+                        .id(("tab-receiving", id))
+                        .test_support()
+                        .flex_none()
+                        .child(button),
+                )
+        } else {
+            tab.child(button)
+        }
     }
 
     fn toggle_recipient(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {

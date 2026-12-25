@@ -16,6 +16,8 @@ command:
     add: "Add to recipients"
     remove: "Remove from recipients"
     stop_receiving: "Receiving input. Remove from recipients"
+    direct_selected: "Direct input to selected tabs"
+    marked: "Selected tabs"
     direct_on: "Direct input · on"
     direct_off: "Direct input · off"
     direct_wait: "Direct input · paused"

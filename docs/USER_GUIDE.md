@@ -108,6 +108,14 @@ The command bar sits above the function keys and follows the active tab. Press *
 
 **Send input to several terminals**
 
+For a quick start, open several terminals in one pane.
+
+1. Hold **Ctrl** (**⌘** on Mac) while clicking tab titles, or select a range with **Shift**. Selection alone leaves recipients unchanged.
+2. Click the keyboard beside the selection count or choose **Direct input to selected tabs** in the context menu. Only tabs receiving keystrokes show the highlight and keyboard. Folders and disconnected sessions are skipped.
+3. Type `hostname` without Enter and press **Esc**. Only the chosen terminals echo it. Your draft stays intact. For a prepared command, choose **Recipients > Selected tabs** to include selected terminals across the window's panes.
+
+To pick individual recipients and check the delivery modes, follow these steps.
+
 1. Open three connected terminal tabs in one window and start with an empty draft. Click **Recipients** or press **Ctrl+Shift+M**. Right-clicking the bar opens the same controls. Select the first two terminals and check their names at the top. Press **Esc** to close the list.
 2. Click **All at once** to switch to **One at a time · 150 ms**. The delay applies only between deliveries of a complete command.
 3. Click **Direct input · off**. Any existing draft goes to the recipients immediately without Enter. When **Direct input · on** and the caret are visible, every keystroke goes straight to the marked terminals. The field stays empty. Keep passwords out of this field.
