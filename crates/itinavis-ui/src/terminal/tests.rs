@@ -1380,7 +1380,8 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
         assert!(popup.bottom() <= win.find("command-footer").bounds().top());
         win.click(("group", 1usize), cx);
         win.render_frame(cx);
-        win.click("command-series", cx);
+        win.click("picker-delivery", cx);
+        win.press("escape", cx);
         win.click("terminal-command", cx);
         win.input("echo hi", cx);
         win.press("enter", cx);
@@ -1481,7 +1482,7 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
     // A real tab change can unmount the bar. It must cancel the remainder
     // explicitly, including packets whose timers are already scheduled.
     act(cx, &|win, cx| {
-        win.click("command-series", cx);
+        assert!(workspace.read(cx).settings.stagger_commands);
         win.click("terminal-command", cx);
         win.input("pwd", cx);
         win.press("enter", cx);

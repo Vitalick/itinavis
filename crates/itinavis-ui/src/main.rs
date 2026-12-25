@@ -17,6 +17,7 @@ mod plugin_settings;
 mod preferences;
 mod properties;
 mod remote;
+mod selection_tree;
 mod settings;
 mod sidebar_tree;
 mod sql;

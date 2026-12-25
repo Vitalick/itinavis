@@ -15,6 +15,7 @@ fn recipients_ru() {
 }
 
 pub(super) fn populate(w: &mut Workspace, win: &mut Window, cx: &mut Context<Workspace>) {
+    w.settings.tab_bar.width = crate::settings::TabWidth::Equal;
     w.create_tab(0, None, win, cx);
     w.create_tab(1, None, win, cx);
     for slot in w.files.values_mut() {
@@ -33,7 +34,7 @@ pub(super) async fn check(
 ) -> Result<(), String> {
     for (width, height, appearance, suffix) in [
         (1060., 700., Appearance::Light, ""),
-        (480., 560., Appearance::Dark, "-narrow"),
+        (560., 560., Appearance::Dark, "-narrow"),
     ] {
         cx.update_window(window, |_, win, cx| {
             win.resize(size(px(width), px(height)));
@@ -46,8 +47,8 @@ pub(super) async fn check(
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             if suffix.is_empty() {
-                win.click("command-series", cx);
                 win.click("command-targets", cx);
+                win.click("picker-delivery", cx);
                 win.click(("destination", 1usize), cx);
                 win.simulate_mouse_move(point(px(0.), px(0.)), cx);
                 win.render_frame(cx);
@@ -55,6 +56,12 @@ pub(super) async fn check(
             assert_eq!(win.find(("group", 0usize)).indeterminate(), Some(true));
             for id in 0usize..3 {
                 assert_eq!(win.find(("destination", id)).checked(), Some(id < 2));
+                assert_eq!(win.try_find(("recipient-underline", id)).is_some(), id < 2);
+                let dot = win.find(("tab-status", id)).bounds().center();
+                assert_eq!(
+                    win.find(("tab-recipient", id)).bounds().contains(&dot),
+                    !suffix.is_empty()
+                );
             }
             let popup = win.find("command-recipients").bounds();
             let warning = win.find("recipient-warning").bounds();

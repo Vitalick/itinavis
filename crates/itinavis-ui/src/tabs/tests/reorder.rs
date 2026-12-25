@@ -167,6 +167,44 @@ impl Strip {
 }
 
 #[gpui_kit::test]
+async fn dragging_a_pane_shows_its_number_and_a_tab_keeps_its_face(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 3).await;
+    let (grip, tab, target) = strip.frame(cx, 0, |win, _| {
+        (
+            win.find(("grip", 0usize)).bounds().center(),
+            win.find(("tab", 1usize)).bounds(),
+            win.find(("body", 0usize)).bounds().center(),
+        )
+    });
+    strip.begin(cx, grip);
+    strip.drag(cx, target);
+    strip.frame(cx, 0, |win, cx| {
+        let title = format!("{} 1", itinavis::label("command.dispatch.pane"));
+        assert_eq!(win.find("pane-drag-preview").label(), Some(title.as_str()));
+        assert!(win.try_find(("floating-tab", 0usize)).is_none());
+        win.press("escape", cx);
+    });
+    strip.release(cx, target);
+    strip.begin(cx, tab.center());
+    strip.drag(cx, point(tab.center().x + px(8.), tab.center().y));
+    strip.drag(cx, target);
+    strip.frame(cx, 0, |win, cx| {
+        let preview = win.find(("floating-tab", 1usize));
+        assert_eq!(preview.label(), Some("A longer folder name"));
+        assert!((preview.bounds().size.width - tab.size.width).abs() <= px(1.));
+        assert!(preview.bounds().contains(&target));
+        assert!(win.try_find("pane-drag-preview").is_none());
+        win.press("escape", cx);
+    });
+    strip.release(cx, target);
+    assert_eq!(strip.order(cx, 0), [0, 1, 2]);
+    strip.frame(cx, 0, |win, _| {
+        assert!(win.try_find("tab-drag-title").is_none());
+        assert!(win.find(("tab", 1usize)).visible());
+    });
+}
+
+#[gpui_kit::test]
 async fn releasing_outside_detaches_only_the_grabbed_tab_and_dropping_back_preserves_identity(
     cx: &mut TestAppContext,
 ) {

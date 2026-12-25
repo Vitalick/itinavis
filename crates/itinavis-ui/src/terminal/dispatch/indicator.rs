@@ -128,6 +128,7 @@ impl Workspace {
         &self,
         tab: T,
         id: PaneId,
+        compact_badge: Option<crate::tabs::TabBadge>,
         preview: bool,
         win: &Window,
         cx: &Context<Self>,
@@ -163,7 +164,17 @@ impl Workspace {
             .xsmall()
             .compact()
             .ghost()
-            .icon(icon)
+            .map(|b| match compact_badge {
+                Some(badge) => b.child(
+                    div()
+                        .size_4()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(badge.strip_badge(id, true, cx)),
+                ),
+                None => b.icon(icon),
+            })
             .selected(live)
             .disabled(!enabled)
             .accessibility_label(hint.clone())
@@ -176,6 +187,25 @@ impl Workspace {
                 cx.stop_propagation();
                 w.toggle_recipient(id, win, cx);
             }));
+        // The active tab stripe lives on the outer edge. Recipients are
+        // marked on the edge facing the pane, even when badges become dots.
+        let tab = if checked {
+            tab.child(
+                div()
+                    .id(("recipient-underline", id))
+                    .test_support()
+                    .absolute()
+                    .left_2()
+                    .right_2()
+                    .when(self.settings.tab_bar.bottom, |d| d.top(px(1.)))
+                    .when(!self.settings.tab_bar.bottom, |d| d.bottom(px(1.)))
+                    .h(px(2.))
+                    .rounded_full()
+                    .bg(cx.theme().link),
+            )
+        } else {
+            tab
+        };
         if live {
             tab.bg(cx.theme().primary.opacity(0.24))
                 .border_color(cx.theme().primary)

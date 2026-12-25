@@ -505,19 +505,21 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
     let start = preview(cx).expect("left drop preview");
     cx.update_window(window, |_, win, cx| {
         assert!(cx.theme().is_dark());
-        let layers = win.painted_quads();
-        let badge = layers
-            .iter()
-            .find(|q| q.background.as_solid() == Some(cx.theme().popover))
-            .unwrap();
-        assert!(badge.bounds.size.width.as_f32() > 250. * win.scale_factor());
-        assert!(
-            badge.bounds.right().as_f32()
-                < f32::from(win.viewport_size().width) * win.scale_factor()
+        let badge = win.find(("floating-tab", 0usize)).bounds();
+        assert_eq!(badge, win.find("tab-drag-title").bounds());
+        assert_eq!(
+            badge.size.width,
+            win.find(("tab", 0usize)).bounds().size.width
         );
-        assert!(layers.iter().any(|q| q.bounds == badge.bounds
-            && q.border_color == cx.theme().list_active_border
-            && q.border_widths.top.as_f32() > 0.));
+        assert!(badge.right() < win.viewport_size().width);
+        let painted = badge.scale(win.scale_factor());
+        assert!(win.painted_quads().iter().any(|q| {
+            (q.bounds.left().as_f32() - painted.left().as_f32()).abs() <= 1.
+                && (q.bounds.top().as_f32() - painted.top().as_f32()).abs() <= 1.
+                && q.bounds.size.width.as_f32() >= painted.size.width.as_f32() - 1.
+                && q.border_widths.top.as_f32() > 0.
+                && q.border_widths.bottom.as_f32() > 0.
+        }));
     })
     .unwrap();
     assert_eq!(start.left(), pane.left());

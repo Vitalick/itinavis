@@ -8,6 +8,7 @@ mod delivery;
 mod indicator;
 mod library;
 pub(crate) use library::Library;
+mod recipients;
 mod row;
 mod targets;
 use delivery::{Message, Packet};
@@ -25,9 +26,9 @@ pub(crate) struct Dispatch {
     manual: bool,
     picker: bool,
     picker_focus: FocusHandle,
+    collapsed_panes: std::collections::BTreeSet<PaneId>,
     picker_x: Option<Pixels>,
     switch_enter: bool,
-    serial: bool,
     direct: bool,
     keys: FocusHandle,
     pending: VecDeque<(std::time::Instant, Packet)>,
@@ -40,6 +41,12 @@ enum Intent {
 }
 
 impl Dispatch {
+    fn stagger_commands(&self, cx: &App) -> bool {
+        self.owner
+            .upgrade()
+            .is_some_and(|owner| owner.read(cx).settings.stagger_commands)
+    }
+
     fn new_input(win: &mut Window, cx: &mut Context<TextareaState>) -> TextareaState {
         commands::draft_state(win, cx)
     }

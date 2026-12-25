@@ -96,6 +96,7 @@ impl Dispatch {
         if self.selected().next().is_none() {
             return Err(label("terminal.missing"));
         }
+        let stagger = matches!(message, Message::Command(_)) && self.stagger_commands(cx);
         let mut delivered = Vec::new();
         while let Some(packet) = batch.pop_front() {
             let name = packet.recipient.name.clone();
@@ -108,7 +109,7 @@ impl Dispatch {
                 ));
             }
             delivered.push(name);
-            if self.serial && matches!(message, Message::Command(_)) && !batch.is_empty() {
+            if stagger && !batch.is_empty() {
                 self.enqueue(batch, cx);
                 break;
             }

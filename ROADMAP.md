@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **CHECKING** · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **IN PROGRESS** · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.4 - Settings and tools
 
-**CHECKING**
+**IN PROGRESS**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -92,11 +92,25 @@ Fit the pane number inside the existing drag handle to the left of the tabs. Kee
 
 Start numbering at one in the top left of each window and continue left to right, row by row. In a four-pane grid the top row is **1, 2** and the bottom row is **3, 4**. Recalculate the numbers without gaps when panes are added, closed, moved or swapped. Keep recipients tied to the selected terminal sessions even when their pane numbers change.
 
-- [x] Windows - 0.5.4 debug, four panes followed row order after drag, swap and close. Recipients kept the same sessions.
+When dragging a tab, show its icon, protocol badge and title under the pointer. Hide the original until drop or cancellation. When dragging a whole pane, show miniature tabs and the pane number instead of the active tab title. Show green badges for ready tabs, including after reconnecting.
+
+- [x] Windows - 0.5.4 debug, verified the numbers after swapping and closing panes, drag previews, cancellation and status colors. Recipients kept the same sessions.
+
+### Move tabs between windows
+
+**IN PROGRESS**
+
+Keep tabs under the pointer along the strip and round all corners when floating above a pane. Outside the window, show the new window with its tab content before release. Remove it on return or cancellation. Dragging the only tab moves its window. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
+
+- [ ] Windows - check mouse capture, single and multiple tabs, return, cancellation and closing the emptied window.
+- [ ] Linux - use Xvfb in Docker to check X11 window movement and tab transfer between windows.
+- [ ] macOS - check AppKit window movement and transfer of the last tab to another window.
 
 ### Choose command recipients from the tab strip
 
 **DONE**
+
+Underline recipient tabs at every width. Hide file and terminal icons together across a strip. Let the status dot on a compact terminal tab toggle the recipient.
 
 The current **Direct input to selected tabs** action also switches the input mode. Let the command bar alone control whether users edit a draft or send keystrokes directly. Choosing recipients must leave the mode and draft intact and send nothing.
 
@@ -104,7 +118,7 @@ The current **Direct input to selected tabs** action also switches the input mod
 - Right-click the numbered drag handle to choose **Send commands here** for the whole pane. Use the same selection behavior as the pane checkbox in **Recipients**. Skip file tabs and disconnected or locked terminals.
 - Remove the keyboard button and the **×** with the selection count to the right of the tabs. Keep **Clear tab selection** in the context menu, the recipient indicators on individual tabs, their close buttons and the **+** button.
 
-- [x] Windows - 0.5.4 debug, tab and handle menus skipped ineligible tabs, preserved the draft and kept direct input paused.
+- [x] Windows - 0.5.4 debug, tab and handle menus skipped ineligible tabs, preserved the draft and kept direct input paused. Checked synchronized icons, dot selection and underlines on both top and bottom strips.
 
 ### Command recipient picker
 
@@ -113,13 +127,13 @@ The current **Direct input to selected tabs** action also switches the input mod
 Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
 
 - Combine **Active**, **Selected tabs**, **Visible**, **All** and **Clear selection** into one compact button group. Try icons with tooltips and accessible names for actions that are easy to recognize. Keep short labels for the others. **Selected tabs** should still cover all panes in the window.
-- Order the groups by pane number. Use font weight and spacing to distinguish group headings. Show the count beside the pane number, for example **Pane 2 · 2 of 4**. The pane checkbox should distinguish all, some and no terminals selected.
+- Use the same tree as the server and saved command lists. Each pane is a collapsible folder with terminal icons and branch lines. Show the count beside the pane number, for example **Pane 2 · 2 of 4**. The pane checkbox should distinguish all, some and no terminals selected. Collapsing a pane preserves its selection. Keep the recipient-specific selection buttons above the tree.
 - Align checkboxes and terminal names in two columns under each heading. Use compact rows, a checkmark and background highlight for selected rows, and an outline for keyboard focus. Keep full names accessible even in a narrow window.
-- Scroll only the list. Separate the send shortcut and delivery settings from the selection controls. Keep the warning about passwords visible.
+- Scroll only the list. Keep the send shortcut, delivery settings and password warning below the tree. Show **All at once** or **One at a time · 150 ms** only in **Recipients**. Remember the choice across restarts. Apply the delay only to complete commands.
 
 **Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
 
-- [x] Windows - 0.5.4 debug, checked four long names, pane selection and keyboard focus. D3D11 showed the actions and warning in both languages at narrow and wide sizes.
+- [x] Windows - 0.5.4 debug, verified pane selection while collapsed, keyboard focus, long names, unchanged drafts and restored delivery order. Checked the tree and warning in D3D11 in both languages and both themes.
 
 ### Choose what to import from SecureCRT XML
 

@@ -194,7 +194,9 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     empty();
     tabs.act(cx, |win, cx| {
         assert!(tabs.workspace.read(cx).settings.confirm_saved_broadcast);
-        win.click("command-series", cx);
+        win.click("command-targets", cx);
+        win.click("picker-delivery", cx);
+        win.press("escape", cx);
         win.click("pinned-command-Host", cx);
     });
     empty();
@@ -211,7 +213,9 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     assert_eq!(rx[2].try_recv().unwrap(), b"hostname\r");
     tabs.act(cx, |win, cx| {
         assert!(!Settings::read().confirm_saved_broadcast);
-        win.click("command-series", cx);
+        win.click("command-targets", cx);
+        win.click("picker-delivery", cx);
+        win.press("escape", cx);
         win.click("pinned-command-Who", cx);
     });
     empty();
@@ -648,6 +652,60 @@ async fn pane_recipients_skip_closed_locked_and_file_tabs_and_recheck_open_menus
 }
 
 #[gpui_kit::test]
+async fn recipient_tree_keeps_collapsed_targets_and_remembers_only_delivery_order(
+    cx: &mut TestAppContext,
+) {
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.input("draft", cx);
+        win.click("command-targets", cx);
+        assert!(win.try_find("command-series").is_none());
+        assert!(!Settings::read().stagger_commands);
+        let group = win.find(("group", 0usize)).bounds();
+        let first = win.find(("destination", 0usize)).bounds();
+        let second = win.find(("destination", 1usize)).bounds();
+        assert_eq!(group.left(), first.left());
+        assert_eq!(first.left(), second.left());
+        assert_eq!(
+            first.center().y - group.center().y,
+            second.center().y - first.center().y
+        );
+        win.click(("recipient-terminal", 1usize), cx);
+        assert_eq!(win.find(("group", 0usize)).indeterminate(), Some(true));
+        win.click(("recipient-folder", 0usize), cx);
+        assert!(win.try_find(("destination", 0usize)).is_none());
+        assert_eq!(win.find(("group", 0usize)).indeterminate(), Some(true));
+        win.click(("group", 0usize), cx);
+        assert_eq!(win.find(("group", 0usize)).checked(), Some(true));
+        win.click("command-clear", cx);
+        assert_eq!(win.find(("group", 0usize)).checked(), Some(false));
+        win.click("all", cx);
+        win.click(("recipient-folder", 0usize), cx);
+        for id in 0usize..3 {
+            assert_eq!(win.find(("destination", id)).checked(), Some(true));
+        }
+        win.click("picker-delivery", cx);
+        assert!(Settings::read().stagger_commands);
+        assert!(!Settings::read().serial);
+        win.press("escape", cx);
+    });
+    tabs.assert_draft_targets(cx, &[0, 1, 2]);
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    let reopened = Terminals::open(cx).await;
+    reopened.act(cx, |win, cx| {
+        win.click("command-targets", cx);
+        assert_eq!(
+            win.find("picker-delivery").label(),
+            Some(itinavis::label("command.dispatch.series").as_str())
+        );
+        assert_eq!(win.find(("destination", 1usize)).checked(), Some(false));
+        win.click("picker-delivery", cx);
+        assert!(!Settings::read().stagger_commands);
+    });
+}
+
+#[gpui_kit::test]
 async fn recipient_picker_allows_keyboard_selection_without_sending(cx: &mut TestAppContext) {
     let tabs = Terminals::open(cx).await;
     tabs.act(cx, |win, cx| {
@@ -709,6 +767,64 @@ async fn pane_and_marked_recipient_actions_use_distinct_scopes(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+async fn compact_recipient_dots_and_full_icons_toggle_the_same_underlined_sessions(
+    cx: &mut TestAppContext,
+) {
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |_, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.settings.tab_bar.width = crate::settings::TabWidth::Equal;
+            w.files.get_mut(&2).unwrap().terminal_tab = false;
+            cx.notify();
+        });
+    });
+    for (width, compact, selected) in [
+        (1200., false, false),
+        (560., true, true),
+        (1200., false, true),
+    ] {
+        cx.simulate_window_resize(tabs.window, size(px(width), px(720.)));
+        tabs.act(cx, |win, cx| {
+            for id in 0usize..3 {
+                let badge = win.find(("tab-status", id)).bounds();
+                assert_eq!(
+                    badge.size.width < win.rem_size(),
+                    compact,
+                    "{width}, {id}, {badge:?}"
+                );
+                if id < 2 {
+                    let button = win.find(("tab-recipient", id)).bounds();
+                    assert_eq!(button.contains(&badge.center()), compact);
+                }
+            }
+            assert!(win.find(("recipient-underline", 0usize)).visible());
+            assert!(win.try_find(("recipient-underline", 2usize)).is_none());
+            if compact {
+                win.click(("tab-recipient", 1usize), cx);
+            }
+            assert_eq!(
+                win.try_find(("recipient-underline", 1usize)).is_some(),
+                selected
+            );
+            assert_eq!(tabs.workspace.read(cx).active, 0);
+            if compact {
+                tabs.workspace.update(cx, |w, cx| {
+                    w.settings.tab_bar.bottom = true;
+                    cx.notify();
+                });
+            }
+        });
+    }
+    tabs.act(cx, |win, cx| {
+        let line = win.find(("recipient-underline", 1usize)).bounds();
+        assert!(line.bottom() < win.find(("tab", 1usize)).bounds().center().y);
+        win.click(("tab-recipient", 1usize), cx);
+        assert!(win.try_find(("recipient-underline", 1usize)).is_none());
+    });
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+}
+
+#[gpui_kit::test]
 async fn tab_recipients_change_without_switching_or_recording_direct_input(
     cx: &mut TestAppContext,
 ) {
@@ -716,18 +832,19 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
     let receivers = &tabs.receivers;
     let workspace = &tabs.workspace;
     tabs.act(cx, |win, cx| {
-        for id in ["command-targets", "direct", "command-series"] {
+        for id in ["command-targets", "direct"] {
             assert!(win.find(id).visible());
         }
         win.click("command-targets", cx);
     });
     tabs.act(cx, |win, cx| {
         assert!(win.find("selected-recipients").visible());
+        win.click("picker-delivery", cx);
         win.click("command-targets", cx);
     });
     tabs.act(cx, |win, cx| {
         assert!(win.try_find("selected-recipients").is_none());
-        win.click("command-series", cx);
+        assert!(win.try_find("command-series").is_none());
         win.click(("tab-recipient", 1usize), cx);
     });
     tabs.act(cx, |win, cx| {
@@ -789,7 +906,9 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
             .as_ref()
             .unwrap();
         assert!(draft.read(cx).value().is_empty());
-        win.click("command-series", cx);
+        win.click("command-targets", cx);
+        win.click("picker-delivery", cx);
+        win.press("escape", cx);
         win.click("terminal-command", cx);
         win.input("pwd", cx);
         win.press("enter", cx);
@@ -804,7 +923,6 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
             for id in [
                 "command-audience",
                 "direct",
-                "command-series",
                 "command-input-slot",
                 "command-submit",
             ] {

@@ -1,6 +1,7 @@
 use super::{PaneId, TabId, Workspace};
 use gpui_kit::{
-    App, Context, MouseButton, MouseDownEvent, MouseUpEvent, StatefulInteractiveElement, Window,
+    App, Context, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    StatefulInteractiveElement, Window,
     base::{Transition, TransitionState},
 };
 use std::{collections::BTreeMap, time::Duration};
@@ -15,6 +16,7 @@ pub(super) struct Lifts {
     visible: BTreeMap<TabId, TransitionState<f32>>,
     hovered: Option<TabId>,
     pressed: Option<TabId>,
+    pub(super) press_origin: Option<(TabId, Point<Pixels>)>,
 }
 
 impl Lifts {
@@ -52,7 +54,12 @@ impl Lifts {
         tab.on_hover(cx.listener(move |w, over: &bool, _, cx| update(w, *over, None, cx)))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |w, _: &MouseDownEvent, _, cx| update(w, true, Some(true), cx)),
+                cx.listener(move |w, event: &MouseDownEvent, _, cx| {
+                    update(w, true, Some(true), cx);
+                    if let Some(data) = w.groups.get_mut(&group) {
+                        data.lifts.get_mut().press_origin = Some((id, event.position));
+                    }
+                }),
             )
             .on_mouse_up(
                 MouseButton::Left,

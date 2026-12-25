@@ -37,6 +37,15 @@ struct Area {
 pub(crate) struct WindowAreas(Rc<RefCell<BTreeMap<PaneId, Area>>>);
 
 impl WindowAreas {
+    pub(in crate::tabs) fn tab_bounds(&self, group: PaneId, tab: TabId) -> Option<Bounds<Pixels>> {
+        self.0
+            .borrow()
+            .get(&group)?
+            .tabs
+            .iter()
+            .find_map(|&(id, bounds)| (id == tab).then_some(bounds))
+    }
+
     pub(crate) fn center(&self, group: PaneId) -> Option<(f32, f32)> {
         let bounds = self.0.borrow().get(&group)?.bounds;
         if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {

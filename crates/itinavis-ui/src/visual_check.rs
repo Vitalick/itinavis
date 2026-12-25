@@ -356,7 +356,10 @@ fn workspace_snapshots(sample: Sample) {
                         pane.step(2, cx);
                     });
                 });
-                let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+                let mut output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+                if matches!(sample, Sample::Workspace) {
+                    output.push("debug");
+                }
                 if let Sample::Editor(language) = sample {
                     return editor::check(cx, window, &workspace, &output.join("debug"), language).await;
                 }
@@ -529,11 +532,9 @@ fn workspace_snapshots(sample: Sample) {
                                 }
                                 assert!(cx.has_active_drag());
                                 let title = win.find("tab-drag-title").bounds();
-                                assert!(
-                                    (title.left() - position.x).abs() <= px(10.),
-                                    "{title:?} at {position:?}"
-                                );
-                                assert!((title.top() - position.y).abs() <= px(16.));
+                                assert!(title.contains(&position), "{title:?} at {position:?}");
+                                assert!((title.size.width - tab.size.width).abs() <= px(1.));
+                                assert!(win.find(("floating-tab", 0usize)).visible());
                                 let image = win.render_to_image();
                                 // At the lower right the nearest caption edge must
                                 // follow the pointer, independent of the grab point.

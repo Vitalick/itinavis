@@ -184,6 +184,40 @@ pub(super) fn check(
             win.render_frame(cx);
         }
     }
+    let start = win.find(("grip", 0usize)).bounds().center();
+    let position = win.find(("body", right)).bounds().center();
+    win.simulate_mouse_move(start, cx);
+    win.render_frame(cx);
+    win.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: start,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    win.dispatch_event(
+        PlatformInput::MouseMove(MouseMoveEvent {
+            pressed_button: Some(MouseButton::Left),
+            position,
+            ..Default::default()
+        }),
+        cx,
+    );
+    win.render_frame(cx);
+    assert!(win.find("pane-drag-preview").visible());
+    save("pane-drag", win, cx)?;
+    Workspace::cancel_tab_capture(win, cx);
+    win.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
     workspace.update(cx, |w, cx| w.select_tab(0, win, cx));
     Ok(())
 }

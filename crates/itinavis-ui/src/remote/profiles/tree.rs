@@ -1,5 +1,6 @@
 use super::*;
-use crate::sidebar_tree::{self, Branch};
+use crate::selection_tree::{self, Branch, Item as TreeItem};
+use crate::sidebar_tree;
 use gpui_kit::component::{
     menu::{ContextMenuExt, PopupMenuItem},
     tooltip::Tooltip,
@@ -193,7 +194,22 @@ impl Manager {
             hint.push_str(status);
         }
         let manager = cx.weak_entity();
-        div()
+        let checkbox = store.show_checks.then(|| {
+            Checkbox::new(("check-server", id as usize))
+                .accessibility_label(profile.name.clone())
+                .disabled(unavailable)
+                .checked(checked)
+                .on_change(cx.listener(move |m, v, _, cx| {
+                    m.check(cx, |marked| {
+                        if *v {
+                            marked.insert(id);
+                        } else {
+                            marked.remove(&id);
+                        }
+                    });
+                }))
+        });
+        selection_tree::row(selected || checked, checkbox, cx)
             .id(("server-row", id as usize))
             .on_mouse_down(
                 MouseButton::Right,
@@ -222,66 +238,19 @@ impl Manager {
                     cx.stop_propagation();
                 }
             }))
-            .flex()
-            .gap_1()
-            .items_center()
-            .min_w_0()
-            .flex_shrink_0()
-            .rounded_sm()
-            .px_1()
-            .when(selected || checked, |d| d.bg(cx.theme().list_active))
             .map(|d| {
                 itinavis_ui_components::motion::hover_fill(
                     d,
                     (!(selected || checked)).then_some(cx.theme().list_hover),
                 )
             })
-            .when(store.show_checks, |d| {
-                d.child(
-                    Checkbox::new(("check-server", id as usize))
-                        .accessibility_label(profile.name.clone())
-                        .disabled(unavailable)
-                        .checked(checked)
-                        .on_change(cx.listener(move |m, v, _, cx| {
-                            m.check(cx, |marked| {
-                                if *v {
-                                    marked.insert(id);
-                                } else {
-                                    marked.remove(&id);
-                                }
-                            });
-                        })),
-                )
-            })
             .child(
-                div()
-                    .id(("server", id as usize))
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label(hint.clone())
-                    .when(show_hint, |d| {
-                        d.tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
-                    })
-                    .when(unavailable, |d| d.text_color(cx.theme().muted_foreground))
-                    .aria_selected(selected || checked)
-                    .focusable()
-                    .tab_stop(true)
-                    .cursor_pointer()
-                    .flex_1()
-                    .min_w_0()
-                    .rounded_sm()
-                    .relative()
-                    .h(store.server_row_height())
-                    .flex()
-                    .items_center()
-                    .child(branch.guides(cx))
-                    .pl(branch.indent())
-                    .child(sidebar_tree::leaf(false, cx))
-                    .child(
+                branch
+                    .item(
+                        TreeItem::Server,
                         div()
                             .min_w_0()
                             .flex_1()
-                            .pl_1()
                             .child(
                                 div()
                                     .flex()
@@ -317,7 +286,22 @@ impl Manager {
                                         .child(caption),
                                 )
                             }),
+                        cx,
                     )
+                    .id(("server", id as usize))
+                    .test_support()
+                    .role(Role::Button)
+                    .aria_label(hint.clone())
+                    .when(show_hint, |d| {
+                        d.tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
+                    })
+                    .when(unavailable, |d| d.text_color(cx.theme().muted_foreground))
+                    .aria_selected(selected || checked)
+                    .focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .rounded_sm()
+                    .h(store.server_row_height())
                     .on_click(
                         cx.listener(move |m, event, win, cx| m.select_server(id, event, win, cx)),
                     )
@@ -401,16 +385,16 @@ impl Manager {
         let tick = path.clone();
         let click = path.clone();
         let key = path.clone();
-        div()
+        let checkbox = store.show_checks.then(|| {
+            Checkbox::new(SharedString::from(format!("group-check-{group}")))
+                .accessibility_label(group.to_owned())
+                .disabled(total == 0)
+                .checked(checked)
+                .mixed(marked > 0 && !checked)
+                .on_change(cx.listener(move |m, v, _, cx| m.set_group_marks(&tick, *v, cx)))
+        });
+        selection_tree::row(selected || checked, checkbox, cx)
             .id(SharedString::from(format!("server-group-row-{group}")))
-            .flex()
-            .items_center()
-            .gap_1()
-            .min_w_0()
-            .flex_shrink_0()
-            .px_1()
-            .rounded_sm()
-            .when(selected || checked, |d| d.bg(cx.theme().list_active))
             .map(|d| {
                 itinavis_ui_components::motion::hover_fill(
                     d,
@@ -430,27 +414,11 @@ impl Manager {
                 }
                 cx.stop_propagation();
             }))
-            .when(store.show_checks, |d| {
-                d.child(
-                    Checkbox::new(SharedString::from(format!("group-check-{group}")))
-                        .accessibility_label(group.to_owned())
-                        .disabled(total == 0)
-                        .checked(checked)
-                        .mixed(marked > 0 && !checked)
-                        .on_change(
-                            cx.listener(move |m, v, _, cx| m.set_group_marks(&tick, *v, cx)),
-                        ),
-                )
-            })
             .child(
-                div()
+                branch
+                    .item(TreeItem::Folder { expanded: !closed }, name.to_owned(), cx)
                     .id(SharedString::from(format!("server-group-{group}")))
-                    .relative()
-                    .flex()
-                    .items_center()
                     .h(store.server_row_height())
-                    .child(branch.guides(cx))
-                    .pl(branch.indent())
                     .test_support()
                     .role(Role::TreeItem)
                     .aria_label(group.to_owned())
@@ -459,12 +427,6 @@ impl Manager {
                     .focusable()
                     .tab_stop(true)
                     .cursor_pointer()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(sidebar_tree::folder(!closed, cx))
-                    .child(div().min_w_0().pl_1().truncate().child(name.to_owned()))
                     .on_key_down(cx.listener({
                         let key = path.clone();
                         move |m, event: &KeyDownEvent, _, cx| {
@@ -835,7 +797,7 @@ impl Manager {
         match self.filter {
             Filter::All | Filter::Favorites | Filter::Recent => {
                 let visible = self.catalog_rows(&query, self.store.read(cx));
-                let branches = sidebar_tree::branches(visible.iter().map(|row| match row {
+                let branches = selection_tree::branches(visible.iter().map(|row| match row {
                     Row::Group(_, depth) | Row::Server(_, depth) => *depth,
                 }));
                 rows.extend(
@@ -1027,7 +989,7 @@ impl Manager {
             .child(self.view_options(narrow, cx))
             .when(!live, |d| d.child(self.selection_bar(narrow, cx)))
             .child(
-                div()
+                selection_tree::list(cx)
                     .id("ssh-profiles")
                     .track_scroll(&self.server_context.scroll)
                     .on_mouse_up(
@@ -1040,13 +1002,7 @@ impl Manager {
                         MouseButton::Right,
                         cx.listener(|m, _, _, _| m.server_context.drag = None),
                     )
-                    .bg(cx.theme().table)
-                    .border_1()
-                    .rounded_md()
-                    .border_color(cx.theme().table_row_border)
-                    .p_1()
                     .test_support()
-                    .min_h_0()
                     .flex_1()
                     .overflow_y_scroll()
                     .flex()

@@ -8,6 +8,7 @@ pub(super) struct TabFace {
     pub compact: bool,
     pub dx: Pixels,
     pub preview: bool,
+    pub vacated: bool,
     pub marked: bool,
     pub selected: bool,
     pub focused: bool,
@@ -17,7 +18,7 @@ pub(super) struct TabFace {
 pub(super) fn layer(
     geometry: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     clip: Rc<Cell<Option<Bounds<Pixels>>>>,
-    lifts: Vec<f32>,
+    lifts: Vec<Option<f32>>,
     bottom: bool,
     aura: Option<Arc<RenderImage>>,
 ) -> impl IntoElement {
@@ -25,7 +26,12 @@ pub(super) fn layer(
         |_, _, _| (),
         move |strip, _, win, cx| {
             let children = geometry.borrow();
-            let tabs = children.iter().skip(2).copied().zip(lifts.iter().copied());
+            let tabs = children
+                .iter()
+                .skip(2)
+                .copied()
+                .zip(lifts.iter().copied())
+                .filter_map(|(bounds, lift)| Some((bounds, lift?)));
             let corners = Corners {
                 top_left: if bottom { px(0.) } else { px(10.) },
                 top_right: if bottom { px(0.) } else { px(10.) },

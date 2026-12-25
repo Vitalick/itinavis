@@ -187,6 +187,8 @@ pub struct Settings {
     pub buttons: bool,
     pub command: bool,
     #[serde(default)]
+    pub stagger_commands: bool,
+    #[serde(default)]
     pub legacy_pane_keys: bool,
     #[serde(default = "enabled")]
     pub show_tabs: bool,
@@ -488,6 +490,7 @@ impl Settings {
             terminal_scroll_speed: Default::default(),
             buttons: lines.next() != Some("no_buttons"),
             command: lines.next() != Some("no_command"),
+            stagger_commands: false,
             icon_rules: Vec::new(),
             options: PaneOptions {
                 compact: lines.next() == Some("compact"),
@@ -648,6 +651,7 @@ mod tests {
             "confirm_close_window",
             "confirm_quit",
             "confirm_saved_broadcast",
+            "stagger_commands",
         ] {
             json.as_object_mut().unwrap().remove(key);
         }
@@ -655,6 +659,7 @@ mod tests {
         let restored = Settings::read();
         assert!(restored.read_error.is_none());
         assert!(restored.configured && restored.startup.dual);
+        assert!(!restored.stagger_commands);
         assert!(restored.restore_layout && restored.show_tabs && !restored.legacy_pane_keys);
         assert!(
             restored.confirm_close_tab

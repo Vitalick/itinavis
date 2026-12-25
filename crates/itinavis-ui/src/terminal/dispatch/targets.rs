@@ -176,10 +176,10 @@ impl Workspace {
                 manual,
                 picker: manual,
                 picker_focus: cx.focus_handle(),
+                collapsed_panes: Default::default(),
                 picker_x: None,
                 error: None,
                 switch_enter: false,
-                serial: false,
                 direct: false,
                 keys,
                 pending: VecDeque::new(),
@@ -334,6 +334,8 @@ impl Workspace {
 
 impl Dispatch {
     pub(super) fn sync_targets(&mut self, mut targets: Vec<Recipient>) {
+        self.collapsed_panes
+            .retain(|group| targets.iter().any(|r| r.group == *group));
         for target in &mut targets {
             target.checked = self.selected().any(|old| {
                 old.id == target.id

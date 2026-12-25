@@ -1,4 +1,5 @@
 use super::*;
+use crate::selection_tree::{self, Item as TreeItem};
 use gpui_kit::component::{Icon, scroll::ScrollableElement};
 
 type CommandAction = fn(&mut Library, &CommandKey, &mut Window, &mut Context<Library>);
@@ -111,7 +112,7 @@ impl Library {
     fn command_row(
         &self,
         row: &CommandRow,
-        branch: &sidebar_tree::Branch,
+        branch: &selection_tree::Branch,
         cx: &Context<Self>,
     ) -> Div {
         let key = row.key.clone();
@@ -137,14 +138,7 @@ impl Library {
             CommandRowKind::Folder { expanded } => {
                 Button::new(SharedString::from(format!("{source}-folder-{name}")))
                     .aria_expanded(expanded)
-                    .child(sidebar_tree::folder(expanded, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(key.caption(title)),
-                    )
+                    .child(branch.item(TreeItem::Folder { expanded }, key.caption(title), cx))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         if !s.collapsed.remove(&key) {
                             s.collapsed.insert(key.clone());
@@ -156,8 +150,7 @@ impl Library {
                 let caption = key.caption(if show_path { name } else { title });
                 Button::new(SharedString::from(format!("{source}-command-{name}")))
                     .toggled(selected)
-                    .child(sidebar_tree::leaf(true, cx))
-                    .child(div().flex_1().min_w_0().truncate().child(caption))
+                    .child(branch.item(TreeItem::Command, caption, cx))
                     .when(!key.imported && self.is_pinned(name), |b| {
                         b.child(Icon::new(crate::assets::IconName::Pin).xsmall())
                     })
@@ -186,103 +179,83 @@ impl Library {
         let button = button
             .xsmall()
             .h(rems(1.5))
-            .when(folder, |b| b.font_weight(FontWeight::SEMIBOLD))
             .ghost()
             .w_full()
             .px_0()
             .tooltip(row.key.caption(name))
             .accessibility_label(row.key.caption(name));
-        let line = div()
-            .w_full()
-            .relative()
-            .pl(branch.indent())
-            .child(branch.guides(cx));
-        let wrap = |body: AnyElement| {
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap_1()
-                .min_w_0()
-                .rounded_sm()
-                .px_1()
-                .when(selected, |d| d.bg(cx.theme().list_active))
-                .when(self.show_checks && !row.key.imported, |d| {
-                    d.child(self.row_checkbox(name, folder, cx))
-                })
-                .child(div().min_w_0().flex_1().child(body))
-        };
+        let checkbox =
+            (self.show_checks && !row.key.imported).then(|| self.row_checkbox(name, folder, cx));
+        let line = selection_tree::row(selected, checkbox, cx);
+        let content = div().min_w_0().flex_1();
         if self.busy || matches!(row.kind, CommandRowKind::Folder { .. }) {
-            return wrap(line.child(button).into_any_element());
+            return line.child(content.child(button));
         }
         let owner = cx.weak_entity();
         let key = row.key.clone();
         let pinned = self.is_pinned(name);
-        wrap(
-            line.child(button.context_menu(move |menu, _, cx| {
-                let action = |title: &str, execute: CommandAction| {
-                    let owner = owner.clone();
-                    let key = key.clone();
-                    PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
-                        let _ = owner.update(cx, |s, cx| execute(s, &key, win, cx));
-                    })
-                };
-                let workspace = owner
-                    .upgrade()
-                    .and_then(|view| view.read(cx).owner.upgrade());
-                let can_insert = workspace
-                    .as_ref()
-                    .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
-                let menu = menu.item(
-                    action("snippet.run", |s, key, win, cx| {
+        line.child(content.child(button.context_menu(move |menu, _, cx| {
+            let action = |title: &str, execute: CommandAction| {
+                let owner = owner.clone();
+                let key = key.clone();
+                PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |s, cx| execute(s, &key, win, cx));
+                })
+            };
+            let workspace = owner
+                .upgrade()
+                .and_then(|view| view.read(cx).owner.upgrade());
+            let can_insert = workspace
+                .as_ref()
+                .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
+            let menu = menu.item(
+                action("snippet.run", |s, key, win, cx| {
+                    s.choose(key.clone(), win, cx);
+                    s.use_selected(SavedAction::Run, win, cx);
+                })
+                .disabled(
+                    workspace
+                        .as_ref()
+                        .is_none_or(|w| w.read(cx).files.is_empty()),
+                )
+                .icon(crate::assets::IconName::SquarePlay),
+            );
+            let menu = if key.imported {
+                menu
+            } else {
+                menu.item(
+                    action(
+                        if pinned {
+                            "snippet.unpin_toolbar"
+                        } else {
+                            "snippet.pin_toolbar"
+                        },
+                        |s, key, _, cx| s.toggle_pinned(&key.name, cx),
+                    )
+                    .icon(crate::assets::IconName::Pin),
+                )
+            };
+            let menu = menu
+                .item(
+                    action("snippet.insert", |s, key, win, cx| {
                         s.choose(key.clone(), win, cx);
-                        s.use_selected(SavedAction::Run, win, cx);
+                        s.use_selected(SavedAction::Insert, win, cx);
                     })
-                    .disabled(
-                        workspace
-                            .as_ref()
-                            .is_none_or(|w| w.read(cx).files.is_empty()),
-                    )
-                    .icon(crate::assets::IconName::SquarePlay),
+                    .disabled(!can_insert),
+                )
+                .separator()
+                .item(
+                    action("snippet.edit", |s, key, win, cx| {
+                        s.edit_command(Some(key.clone()), win, cx)
+                    })
+                    .icon(crate::assets::IconName::Pencil),
                 );
-                let menu = if key.imported {
-                    menu
-                } else {
-                    menu.item(
-                        action(
-                            if pinned {
-                                "snippet.unpin_toolbar"
-                            } else {
-                                "snippet.pin_toolbar"
-                            },
-                            |s, key, _, cx| s.toggle_pinned(&key.name, cx),
-                        )
-                        .icon(crate::assets::IconName::Pin),
-                    )
-                };
-                let menu = menu
-                    .item(
-                        action("snippet.insert", |s, key, win, cx| {
-                            s.choose(key.clone(), win, cx);
-                            s.use_selected(SavedAction::Insert, win, cx);
-                        })
-                        .disabled(!can_insert),
-                    )
-                    .separator()
-                    .item(
-                        action("snippet.edit", |s, key, win, cx| {
-                            s.edit_command(Some(key.clone()), win, cx)
-                        })
-                        .icon(crate::assets::IconName::Pencil),
-                    );
-                if key.imported {
-                    menu
-                } else {
-                    menu.item(action("snippet.delete", Self::delete_command))
-                }
-            }))
-            .into_any_element(),
-        )
+            if key.imported {
+                menu
+            } else {
+                menu.item(action("snippet.delete", Self::delete_command))
+            }
+        })))
     }
 
     pub(super) fn heading_actions(&self, cx: &Context<Self>) -> Div {
@@ -313,19 +286,13 @@ impl Library {
     pub(super) fn command_list(&self, narrow: bool, cx: &Context<Self>) -> Div {
         let query = self.query(cx);
         let rows = self.command_rows(&query);
-        let list = div()
+        let list = selection_tree::list(cx)
             .id("library-content")
             .test_support()
             .track_focus(&self.list_focus)
             .on_key_down(cx.listener(Self::selection_key))
             .relative()
-            .flex_1()
-            .min_h_0()
-            .p_1()
-            .bg(cx.theme().table)
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().table_row_border);
+            .flex_1();
         let list = if rows.is_empty() {
             list.child(
                 div()
@@ -342,7 +309,7 @@ impl Library {
             )
         } else {
             // Compute branch endings across the entire tree, then render only visible rows.
-            let branches = sidebar_tree::branches(rows.iter().map(|row| row.depth));
+            let branches = selection_tree::branches(rows.iter().map(|row| row.depth));
             list.child(
                 uniform_list(
                     "command-rows",

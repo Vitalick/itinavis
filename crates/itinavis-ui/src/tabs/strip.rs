@@ -13,14 +13,24 @@ enum Drag {
     Tab(TabId),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TabLayout {
+    Natural,
+    Fitted,
+    Floating,
+    Detached,
+}
+
 struct Badge {
-    title: String,
+    preview: DragPreview,
     #[cfg(windows)]
     placeholder: Option<placeholder::Placeholder>,
 }
 
 mod crossing;
 mod divider;
+mod drag_preview;
+use drag_preview::DragPreview;
 mod equalize;
 mod grid;
 pub(crate) use divider::DividerDrag;
@@ -130,7 +140,7 @@ impl DockDrag {
 
 impl Badge {
     fn start(
-        name: &str,
+        preview: DragPreview,
         source: Drag,
         moving: Vec<TabId>,
         stationary: Option<PaneId>,
@@ -149,7 +159,7 @@ impl Badge {
             })
             .detach();
             Self {
-                title: name.to_owned(),
+                preview,
                 #[cfg(windows)]
                 placeholder: None,
             }
@@ -196,33 +206,13 @@ impl Render for Badge {
                 .filter(|(w, _)| *w == win.window_handle())
                 .map(|(_, rect)| rect)
         };
-        // Anchor to the pointer in window coordinates. GPUI measures the
-        // actual caption before clamping it to the edge of the viewport.
         let pointer = win.mouse_position();
         let viewport = win.viewport_size();
         let inside = Bounds::new(Point::default(), viewport).contains(&pointer);
         let external = local && !inside && matches!(drag.source, Drag::Tab(_));
         #[cfg(windows)]
         let external = external && self.placeholder.is_none();
-        let width = (viewport.width - px(16.)).clamp(px(1.), win.rem_size() * 24.);
-        let above = pointer.y + px(52.) > viewport.height;
-        let title = div()
-            .id("tab-drag-title")
-            .test_support()
-            .max_w(width)
-            .truncate()
-            .when(drag.moving.len() <= 1, |d| d.text_ellipsis_start())
-            .rounded_md()
-            .py_1()
-            .px_3()
-            .text_sm()
-            .shadow_md()
-            // Drag overlays don't inherit the workspace's foreground.
-            .bg(cx.theme().popover)
-            .text_color(cx.theme().popover_foreground)
-            .border_1()
-            .border_color(cx.theme().list_active_border)
-            .child(self.title.clone());
+
         div()
             .when_some(target, |d, target| {
                 // A single, pointer-transparent outline can move between panes
@@ -284,20 +274,7 @@ impl Render for Badge {
                 )
             })
             .when(local && inside, |d| {
-                d.child(
-                    anchored()
-                        .position(point(
-                            pointer.x + px(6.),
-                            pointer.y + if above { -px(12.) } else { px(12.) },
-                        ))
-                        .anchor(if above {
-                            Anchor::BottomLeft
-                        } else {
-                            Anchor::TopLeft
-                        })
-                        .snap_to_window_with_margin(px(5.))
-                        .child(title),
-                )
+                d.children(self.preview.render(win, cx))
             })
     }
 }
@@ -513,7 +490,7 @@ impl Workspace {
         group: PaneId,
         id: TabId,
         face: TabFace,
-        fitted: bool,
+        layout: TabLayout,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -523,6 +500,7 @@ impl Workspace {
             slot_width,
             compact,
             preview,
+            vacated,
             marked,
             selected,
             focused,
@@ -564,8 +542,11 @@ impl Workspace {
             "tabs.close"
         };
         let show_close_button = !self.locked(id, cx) && !slot.pinned;
+        let floating = matches!(layout, TabLayout::Floating | TabLayout::Detached);
         let tab = div()
-            .id(if preview && marked {
+            .id(if floating {
+                ("floating-tab", id)
+            } else if preview && marked {
                 ("tab-batch-gap", id)
             } else if preview {
                 ("tab-gap", group)
@@ -615,7 +596,11 @@ impl Workspace {
                     .rounded_br(px(10.))
                     .border_b_1()
             })
-            .when(fitted, |d| {
+            .when(floating, |d| d.mt_0().mb_0().bg(cx.theme().background))
+            .when(layout == TabLayout::Detached, |d| {
+                d.rounded(px(10.)).border_1().shadow_md()
+            })
+            .when(layout == TabLayout::Fitted, |d| {
                 d.flex_none()
                     .size_full()
                     .min_w_0()
@@ -635,11 +620,12 @@ impl Workspace {
                     .when(focused, |d| d.child(self.active_tab_indicator(cx)))
             })
             .when(marked, |d| {
-                d.bg(cx.theme().foreground.opacity(0.06))
+                d.when(!floating, |d| d.bg(cx.theme().foreground.opacity(0.06)))
                     .border_color(cx.theme().muted_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
             })
             .when(!preview, |d| lift::Lifts::track(d, group, id, cx))
+            .when(vacated, |d| d.opacity(0.))
             .active(|s| s.border_color(cx.theme().primary))
             .when_some(privilege, |d, marker| {
                 d.child(Self::privilege_badge(id, marker, cx))
@@ -688,9 +674,11 @@ impl Workspace {
                 },
             )
             .when(slot.terminal_tab, |d| {
-                self.recipient_indicator(d, id, preview, win, cx)
+                self.recipient_indicator(d, id, badge.filter(|_| compact), preview, win, cx)
             })
-            .when_some(badge, |d, b| d.child(b.strip_badge(id, compact, cx)))
+            .when_some(badge.filter(|_| !compact || !slot.terminal_tab), |d, b| {
+                d.child(b.strip_badge(id, compact, cx))
+            })
             .child(self.tab_text(id, name.clone(), win));
         if preview {
             // Use the real padding and text metrics in every sizing mode.
@@ -751,33 +739,36 @@ impl Workspace {
             )
             .on_drag(Drag::Tab(id), {
                 let drag_owner = owner.clone();
-                move |drag, _, win, cx| {
-                    let Some(workspace) = drag_owner.upgrade() else {
-                        return Badge::start(&name, *drag, vec![id], stationary, win, cx);
-                    };
-                    let w = workspace.read(cx);
+                move |drag, offset, win, cx| {
+                    let workspace = drag_owner.upgrade();
+                    let w = workspace.as_ref().map(|w| w.read(cx));
                     let moving = w
-                        .groups
-                        .get(&group)
+                        .and_then(|w| w.groups.get(&group))
                         .map_or_else(|| vec![id], |g| g.moving(id));
-                    let title = if moving.len() > 1 {
-                        let names = moving
-                            .iter()
-                            .take(3)
-                            .map(|&t| w.display_name(t, cx))
-                            .collect::<Vec<_>>()
-                            .join(" · ");
-                        format!(
-                            "{} · {names}{}",
-                            moving.len(),
-                            if moving.len() > 3 { " …" } else { "" }
-                        )
-                    } else {
-                        name.clone()
+                    let bounds = w
+                        .and_then(|w| w.window_areas.tab_bounds(group, id))
+                        .unwrap_or_else(|| {
+                            Bounds::new(
+                                win.mouse_position() - offset,
+                                size(width, win.rem_size() * 2.25),
+                            )
+                        });
+                    let press = w
+                        .and_then(|w| w.groups.get(&group))
+                        .and_then(|g| g.lifts.borrow().press_origin)
+                        .filter(|(tab, _)| *tab == id)
+                        .map_or(bounds.origin + offset, |(_, p)| p);
+                    let preview = DragPreview::Tabs {
+                        owner: drag_owner.clone(),
+                        group,
+                        grabbed: id,
+                        bounds,
+                        offset: press - bounds.origin,
+                        compact,
                     };
                     cx.stop_propagation();
                     win.refresh();
-                    Badge::start(&title, *drag, moving, stationary, win, cx)
+                    Badge::start(preview, *drag, moving, stationary, win, cx)
                 }
             })
             .context_menu(move |menu, win, cx| {
@@ -816,12 +807,19 @@ impl Workspace {
             label("command.dispatch.pane"),
             label("pane.drag")
         );
-        let name = self.display_name(id, cx);
         let owner = cx.weak_entity();
+        let pane_owner = owner.clone();
         let drag_group = move |drag: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
             cx.stop_propagation();
             win.refresh();
-            Badge::start(&name, *drag, Vec::new(), Some(group), win, cx)
+            let preview = pane_owner
+                .upgrade()
+                .map(|w| DragPreview::pane(w.read(cx), group, number, cx))
+                .unwrap_or_else(|| DragPreview::Pane {
+                    title: format!("{} {number}", label("command.dispatch.pane")),
+                    icons: Vec::new(),
+                });
+            Badge::start(preview, *drag, Vec::new(), Some(group), win, cx)
         };
         let departure = self.departing_tab(group, win, cx);
         let drag = Badge::active(group, win, cx).then(|| cx.global::<DockDrag>());
@@ -1003,9 +1001,31 @@ impl Workspace {
                 *lift = 1.;
             }
         }
+        // Freeze the original slots for hit tests and neighbour animation, but
+        // paint a moving tab only under the pointer or in the receiving strip.
+        let moving = cx
+            .try_global::<DockDrag>()
+            .filter(|drag| {
+                cx.has_active_drag()
+                    && drag.origin == win.window_handle()
+                    && drag.badge.upgrade().is_some()
+                    && matches!(drag.source, Drag::Tab(t) if data.tabs.contains(&t))
+            })
+            .map_or(&[][..], |d| d.moving.as_slice());
+        let surfaces: Vec<_> = order
+            .iter()
+            .zip(&lifts)
+            .map(|(id, lift)| (!moving.contains(id)).then_some(*lift))
+            .collect();
         let mut tabs = Vec::new();
         if show {
-            let compact = room < (rem * 10. + TAB_GAP) * order.len() as f32;
+            // Partially scrolled tabs do not change the density of the whole strip.
+            let slot_width = (room + TAB_GAP) / shown_tabs.len().max(1) as f32 - TAB_GAP;
+            let compact = if self.settings.tab_bar.width == TabWidth::Fixed {
+                scroll.stride - TAB_GAP < rem * 10.
+            } else {
+                slot_width < rem * 10.
+            };
             let width = match self.settings.tab_bar.width {
                 TabWidth::Fixed => rem * FIXED_WIDTH,
                 TabWidth::Title => rem * 16.,
@@ -1039,18 +1059,19 @@ impl Workspace {
                     compact,
                     dx: shifts.get(index).copied().unwrap_or_default() - leading,
                     preview,
+                    vacated: surfaces[index].is_none(),
                     marked: view.marked.contains(&tab),
                     selected,
                     focused: focused && selected,
                     lift: lifts[index],
                 };
-                let button = self.tab_button(group, tab, face, false, win, cx);
+                let button = self.tab_button(group, tab, face, TabLayout::Natural, win, cx);
                 tabs.push(
                     if let Some(receiver) = receiver.as_ref().filter(|r| r.progress < 1.) {
                         receiver.tab(
                             index,
                             button,
-                            self.tab_button(group, tab, face, true, win, cx),
+                            self.tab_button(group, tab, face, TabLayout::Fitted, win, cx),
                         )
                     } else {
                         button
@@ -1066,7 +1087,7 @@ impl Workspace {
         let surface = surface::layer(
             geometry.clone(),
             clip.clone(),
-            lifts,
+            surfaces,
             self.settings.tab_bar.bottom,
             aura.cloned(),
         );
@@ -1237,7 +1258,7 @@ impl Workspace {
                         .min_w_0()
                         .text_xs()
                         .when(self.files[&id].terminal_tab, |d| {
-                            self.recipient_indicator(d, id, false, win, cx)
+                            self.recipient_indicator(d, id, None, false, win, cx)
                         })
                         .when_some(self.files[&id].tab_badge(cx), |d, b| {
                             d.when(!b.terminal, |d| d.child(self.files[&id].pane.read(cx).current_folder_icon()))

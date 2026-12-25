@@ -206,7 +206,7 @@ impl Workspace {
         }
         let confirm = self.settings.confirm_saved_broadcast && bar.selected().nth(1).is_some();
         let names = bar.recipients();
-        let serial = bar.serial;
+        let stagger = self.settings.stagger_commands;
         let active = self.active;
         let recipients: Vec<_> = bar.selected().map(Recipient::identity).collect();
         // Recheck the exact sessions approved by the user. Delivery also
@@ -217,7 +217,11 @@ impl Workspace {
                     .selected()
                     .map(Recipient::identity)
                     .eq(recipients.iter().copied());
-                if bar.active != active || bar.sending() || bar.serial != serial || !unchanged {
+                if bar.active != active
+                    || bar.sending()
+                    || bar.stagger_commands(cx) != stagger
+                    || !unchanged
+                {
                     bar.error = Some(label(UNAVAILABLE));
                 } else {
                     bar.picker = false;
