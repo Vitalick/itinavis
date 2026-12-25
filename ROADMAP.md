@@ -256,6 +256,18 @@ When two panes show the same local folder, allow **F5** and the **Copy** button 
 - [x] macOS - 0.5.3, the bottom button created a numbered copy after **Keep both**. F5 allowed replacing the separate copy. Its contents matched the original. Tests covered four layouts, custom names, cancellation and copying a folder and a file.
 - [x] Windows and Linux - 0.5.3 UI tests used F5 and the bottom button with both panes in one folder. Kept both files and created a named copy. Cancellation preserved the old copy, confirmation replaced only the copy, and the original stayed byte-for-byte identical.
 
+### Periodic update checks and progress
+
+**DONE**
+
+Check for updates at startup, every four hours and on demand. Query both sources afresh without caching results. Allow two seconds to connect. Show signature verification stages and a separate line for each source. Until the second source goes live, label it **Alternative source** without the address. Skip package and package signature requests for current and older versions.
+
+**Verification.** Windows covers the shared logic.
+
+- [x] Windows - 0.5.3 tests covered startup and two four-hour intervals with a virtual clock. The timer left downloads and confirmation dialogs intact. A local server saw fresh catalog requests on each check, no package traffic for current or older versions and signature, availability and fallback download checks for newer versions.
+- [x] Windows - the 0.5.3 portable test build at 760 pixels showed both languages, source labels without the domain, download and signature verification stages. At startup and on demand, GitHub responded while the alternative source could not connect. The dialog reported no updates in 2.1-2.2 seconds.
+- [x] Windows - 0.5.3 passed 1,088 Rust tests including 24 updater tests, formatting, Clippy and 30 packaging tests. Installation, upgrade and rollback passed in staging. Checksums matched all four MSI and ZIP packages.
+
 ## 0.5.4 - Settings and tools
 
 ### Finding a settings page

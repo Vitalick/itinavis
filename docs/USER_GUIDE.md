@@ -43,7 +43,7 @@ On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥�
 
 ### Update Itinavis
 
-Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup. The example shows a test update from 0.5.0 to 0.5.1.
+Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup and every four hours while the app stays open. Background checks pause while you confirm or download an update. After restarting, choose **Dismiss** on the update result to resume checks.
 
 **Portable profiles on Mac**
 
@@ -55,16 +55,21 @@ The default profile is already outside the app. These steps apply only if you us
 
 **To check for and install an update**
 
-1. On macOS, open **Itinavis > About Itinavis**. On Windows and Linux, open **Help > About Itinavis**. Check the installed version and click **Check for updates**.
-2. Click **Update to 0.5.1** next to Search or in **About Itinavis**. Review **What’s new in 0.5.1**. You can scroll and copy the text. GitHub provides the full description in both languages. The primary server provides notes in your interface language, with English as a fallback. If the release has no notes, the dialog says so.
-3. Choose **Cancel** to return without downloading the package. When ready, save your work, finish transfers and close active sessions. Choose **Install and restart** to download and verify the package. For an all-users installation, Windows may ask for administrator approval. When updating from 0.5.3 or later, approve the installer prompt to proceed. If you decline, the current version reopens. You can start Itinavis with normal privileges.
+1. On Windows and Linux, choose **Help > Check for updates**. On macOS, choose **Itinavis > Check for updates**. **About Itinavis** shows the installed version and progress for each source. To fetch the release list again, click **Check for updates** in this dialog. If you have the latest version, it says **No updates available.**
+
+   ![Checking package availability on GitHub and verifying the release metadata signature from the alternative source](images/update-check-en.png)
+
+   The next steps show a test update from 0.5.0 to 0.5.1.
+
+2. Click **Update to 0.5.1** next to Search or in **About Itinavis**. Review **What’s new in 0.5.1**. You can scroll and copy the text. GitHub provides the full description in both languages. The alternative source provides notes in your interface language, with English as a fallback. If the release has no notes, the dialog says so.
+3. Choose **Cancel** to return without downloading the package. When ready, save your work, finish transfers and close active sessions. Choose **Install and restart** to download the package. After the download, look for **Verifying package signature…** at the top of the window. For an all-users installation, Windows may ask for administrator approval. When updating from 0.5.3 or later, approve the installer prompt to proceed. If you decline, the current version reopens. You can start Itinavis with normal privileges.
 4. After the automatic restart, look for **Itinavis was updated to 0.5.1.** The app checks the running version before showing this message. Choose **Dismiss**. Verify the version in **About Itinavis** and your selection in **Settings > Plugins**. The installation location and profile stay the same.
 
 ![Release notes and the choice to cancel or install and restart](images/update-en.png)
 
 Itinavis compares stable `vX.Y.Z` versions across release branches. Drafts, Preview builds and release candidates are excluded. **About Itinavis** always links to the [project repository](https://github.com/Vitalick/itinavis).
 
-The app checks the primary update server and GitHub in parallel. It picks the newest verified version for your installation. If both have that version, the primary server takes priority. If either source is unavailable, the other can still provide the update.
+The app checks GitHub and the **Alternative source** in parallel. Each connection has a two-second timeout. Signature checks and downloads can take longer. If a source lists the installed version or an older one, the app skips the package check. It picks the newest verified version for your installation. If both have that version, the alternative source takes priority. If either source is unavailable, the other can still provide the update.
 
 - If automatic installation is unavailable, **Update to 0.5.1** opens an explanation. Choose **Open release** to read the instructions for your platform on GitHub, or close the dialog to keep your current version.
 - If the check fails, choose **Check for updates** again or **GitHub releases**. If the download fails, **Open release** takes you to the selected version on GitHub. If the app could not confirm that page, **GitHub releases** opens the full list.

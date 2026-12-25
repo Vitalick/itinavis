@@ -46,8 +46,13 @@ fn signed_json<T: serde::de::DeserializeOwned>(
     url: &str,
     name: &str,
     key: &[u8],
+    report: impl Fn(CheckPhase),
 ) -> Result<T, &'static str> {
     let bytes = http.bytes(url, MAX_JSON)?;
+    report(match name {
+        INDEX => CheckPhase::IndexSignature,
+        _ => CheckPhase::MetadataSignature,
+    });
     let signature = http.bytes(&format!("{url}.sig"), 64)?;
     verify(&bytes[..], name, &signature, key).map_err(|_| CHECK_ERROR)?;
     serde_json::from_slice(&bytes).map_err(|_| CHECK_ERROR)
@@ -57,9 +62,11 @@ pub(super) fn query(
     http: &Http,
     target: Option<&Installation>,
     key: &[u8],
-) -> Result<Candidate, &'static str> {
+    installed: &Version,
+    report: impl Fn(CheckPhase) + Copy,
+) -> Result<Option<Candidate>, &'static str> {
     let target = target.ok_or(CHECK_ERROR)?;
-    let index: Index = signed_json(http, &format!("{BASE}/{INDEX}"), INDEX, key)?;
+    let index: Index = signed_json(http, &format!("{BASE}/{INDEX}"), INDEX, key, report)?;
     if index.schema != 2 {
         return Err(CHECK_ERROR);
     }
@@ -75,8 +82,12 @@ pub(super) fn query(
         }
     }
     let version = releases.pop_last().ok_or(CHECK_ERROR)?;
+    if &version <= installed {
+        return Ok(None);
+    }
+    report(CheckPhase::Metadata);
     let url = Source::Website.url(&version, METADATA);
-    let metadata: Metadata = signed_json(http, &url, METADATA, key)?;
+    let metadata: Metadata = signed_json(http, &url, METADATA, key, report)?;
     if metadata.schema != 1
         || metadata.version != version.to_string()
         || metadata.branch != format!("{}.{}.x", version.major, version.minor)
@@ -92,12 +103,12 @@ pub(super) fn query(
     if matches.next().is_some() {
         return Err(CHECK_ERROR);
     }
-    Ok(Candidate {
+    Ok(Some(Candidate {
         version,
         notes: ReleaseNotes::Website {
             en: metadata.notes.en,
             ru: metadata.notes.ru,
         },
         package: Package::new(asset.size, &asset.sha256),
-    })
+    }))
 }

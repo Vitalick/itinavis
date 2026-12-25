@@ -99,8 +99,9 @@ pub(super) fn read_page(source: impl Read) -> Result<Vec<Release>, &'static str>
 
 pub(super) fn latest(
     target: Option<&Installation>,
+    installed: &Version,
     mut fetch: impl FnMut(usize) -> Result<(Vec<Release>, bool), &'static str>,
-) -> Result<Candidate, &'static str> {
+) -> Result<Option<Candidate>, &'static str> {
     let mut best: Option<(Version, Release)> = None;
     for page in 1..=MAX_PAGES {
         let (releases, more) = fetch(page)?;
@@ -113,20 +114,27 @@ pub(super) fn latest(
         }
         if !more {
             let (version, release) = best.ok_or(CHECK_ERROR)?;
+            if &version <= installed {
+                return Ok(None);
+            }
             let package = target.and_then(|t| release.package(&version, t));
             let notes = ReleaseNotes::GitHub(release.body.unwrap_or_default());
-            return Ok(Candidate {
+            return Ok(Some(Candidate {
                 version,
                 package,
                 notes,
-            });
+            }));
         }
     }
     Err(CHECK_ERROR)
 }
 
-pub(super) fn query(http: &Http, target: Option<&Installation>) -> Result<Candidate, &'static str> {
-    latest(target, |page| {
+pub(super) fn query(
+    http: &Http,
+    target: Option<&Installation>,
+    installed: &Version,
+) -> Result<Option<Candidate>, &'static str> {
+    latest(target, installed, |page| {
         let url =
             format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=100&page={page}");
         let response = http.get(&url)?;

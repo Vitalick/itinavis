@@ -83,11 +83,20 @@ fn feed(site: &str, github: &str) -> Routes {
 // Production clients are HTTPS-only and never read an endpoint from user data.
 fn run(routes: Routes) -> Check {
     serve(routes, |http| {
-        check_sources(http, Some(&target(MSI)), key().public_key().as_ref())
+        check_sources(
+            http,
+            Some(&target(MSI)),
+            key().public_key().as_ref(),
+            |_, _| {},
+        )
     })
 }
 
 fn serve<T>(routes: Routes, test: impl FnOnce(&Http) -> T) -> T {
+    record_requests(routes, test).0
+}
+
+fn record_requests<T>(routes: Routes, test: impl FnOnce(&Http) -> T) -> (T, Vec<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let http = Http {
@@ -97,7 +106,8 @@ fn serve<T>(routes: Routes, test: impl FnOnce(&Http) -> T) -> T {
     };
     let done = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        scope.spawn(|| {
+        let server = scope.spawn(|| {
+            let mut requests = Vec::new();
             for incoming in listener.incoming() {
                 let mut stream = incoming.unwrap();
                 if done.load(Ordering::Acquire) {
@@ -115,6 +125,10 @@ fn serve<T>(routes: Routes, test: impl FnOnce(&Http) -> T) -> T {
                     }
                 }
                 let path = first.split_whitespace().nth(1).unwrap();
+                requests.push(format!(
+                    "{} {path}",
+                    first.split_whitespace().next().unwrap()
+                ));
                 let missing = (404, vec![]);
                 let (code, body) = routes.get(path).unwrap_or(&missing);
                 write!(
@@ -127,19 +141,121 @@ fn serve<T>(routes: Routes, test: impl FnOnce(&Http) -> T) -> T {
                     stream.write_all(body).unwrap();
                 }
             }
+            requests
         });
         let result = test(&http);
         done.store(true, Ordering::Release);
         std::net::TcpStream::connect(address).unwrap();
-        result
+        (result, server.join().unwrap())
     })
+}
+
+#[test]
+fn each_check_reads_both_catalogs_but_skips_current_and_older_assets() {
+    for version in [env!("CARGO_PKG_VERSION"), "0.0.2"] {
+        let (results, mut requests) = record_requests(feed(version, version), |http| {
+            [(); 2].map(|_| {
+                check_sources(
+                    http,
+                    Some(&target(MSI)),
+                    key().public_key().as_ref(),
+                    |_, _| {},
+                )
+            })
+        });
+        assert!(results.iter().all(|result| matches!(result, Ok(None))));
+        let mut expected = vec![
+            format!("GET {INDEX}"),
+            format!("GET {INDEX}.sig"),
+            format!("GET {GITHUB}"),
+        ];
+        expected.extend_from_within(..);
+        expected.sort();
+        requests.sort();
+        assert_eq!(requests, expected);
+    }
+
+    // A forged "up to date" index cannot stand in for a valid result.
+    let mut invalid = feed(env!("CARGO_PKG_VERSION"), "0.0.2");
+    invalid.remove(GITHUB);
+    invalid.insert(format!("{INDEX}.sig"), (200, vec![0; 64]));
+    assert!(run(invalid).is_err());
+}
+
+#[test]
+fn reports_each_sources_progress_and_only_probes_newer_versions() {
+    use CheckPhase::*;
+    for (site, github, source) in [
+        ("42.0.0", "0.0.2", Source::Website),
+        ("0.0.2", "42.0.0", Source::GitHub),
+    ] {
+        let events = std::sync::Mutex::new(Vec::new());
+        let (result, requests) = record_requests(feed(site, github), |http| {
+            check_sources(
+                http,
+                Some(&target(MSI)),
+                key().public_key().as_ref(),
+                |origin, phase| {
+                    events.lock().unwrap().push((origin, phase));
+                },
+            )
+        });
+        assert!(matches!(result, Ok(Some(Offer::Automatic(u))) if u.source == source));
+        let events = events.into_inner().unwrap();
+        for origin in [Source::Website, Source::GitHub] {
+            let phases = events
+                .iter()
+                .filter_map(|&(s, phase)| (s == origin).then_some(phase))
+                .collect::<Vec<_>>();
+            let mut expected = vec![Releases];
+            if origin == Source::Website {
+                expected.push(IndexSignature);
+                if origin == source {
+                    expected.extend([Metadata, MetadataSignature]);
+                }
+            }
+            if origin == source {
+                expected.extend([PackageSignature, Availability, Available]);
+                let path = package(origin, "42.0.0");
+                assert!(requests.contains(&format!("GET {path}.sig")));
+                assert!(requests.contains(&format!("HEAD {path}")));
+            } else {
+                expected.push(Current);
+                assert!(!requests.iter().any(|request| request.contains("0.0.2")));
+            }
+            assert_eq!(phases, expected);
+        }
+    }
+}
+
+#[test]
+fn shows_the_mirror_then_verifies_the_download_before_installation() {
+    use DownloadPhase::*;
+    let update = automatic(feed("42.1.0", "42.1.0"));
+    let mut routes = feed("42.1.0", "42.1.0");
+    routes.remove(&package(Source::Website, "42.1.0"));
+    let phases = std::cell::RefCell::new(Vec::new());
+    let download = serve(routes, |http| {
+        update.download_with(http, key().public_key().as_ref(), |phase| {
+            phases.borrow_mut().push(phase)
+        })
+    });
+    assert!(download.is_ok());
+    assert_eq!(
+        phases.into_inner(),
+        [
+            Fetching(Source::Website),
+            Fetching(Source::GitHub),
+            Verifying
+        ]
+    );
 }
 
 #[test]
 fn download_uses_only_the_chosen_version_and_checks_the_actual_bytes() {
     let download = |update: &Update, routes| {
         serve(routes, |http| {
-            update.download_with(http, key().public_key().as_ref())
+            update.download_with(http, key().public_key().as_ref(), |_| {})
         })
     };
     let update = automatic(feed("42.1.0", "42.1.0"));

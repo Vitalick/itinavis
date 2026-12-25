@@ -14,7 +14,7 @@ use std::{
 
 mod notification;
 mod releases;
-use releases::{Offer, Source, check};
+use releases::{CheckPhase, Offer, Source, check};
 #[cfg(test)]
 mod tests;
 pub(super) use notification::{
@@ -123,7 +123,7 @@ fn client() -> reqwest::Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .https_only(true)
         .user_agent(concat!("Itinavis/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(300))
         .build()
 }
@@ -168,23 +168,35 @@ struct Download {
     directory: tempfile::TempDir,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DownloadPhase {
+    Fetching(Source),
+    Verifying,
+}
+
 impl Update {
-    fn download(&self) -> Result<Download, &'static str> {
+    fn download(&self, report: impl Fn(DownloadPhase)) -> Result<Download, &'static str> {
         let http =
             releases::Http::new(Duration::from_secs(300)).map_err(|_| "update.download_error")?;
-        self.download_with(&http, KEY)
+        self.download_with(&http, KEY, report)
     }
 
-    fn download_with(&self, http: &releases::Http, key: &[u8]) -> Result<Download, &'static str> {
+    fn download_with(
+        &self,
+        http: &releases::Http,
+        key: &[u8],
+        report: impl Fn(DownloadPhase),
+    ) -> Result<Download, &'static str> {
         if !(1..=MAX_PACKAGE).contains(&self.size) {
             return Err("update.download_error");
         }
         let name = asset_name(&self.version, &self.target);
         let fetch = |source: Source| {
+            report(DownloadPhase::Fetching(source));
             let response = http
                 .get(&source.url(&self.version, &name))
                 .map_err(|_| "update.download_error")?;
-            self.stage(response, key)
+            self.stage(response, key, &report)
         };
         match fetch(self.source) {
             Err("update.download_error") if self.mirror => fetch(Source::GitHub),
@@ -192,7 +204,12 @@ impl Update {
         }
     }
 
-    fn stage(&self, source: impl Read, key: &[u8]) -> Result<Download, &'static str> {
+    fn stage(
+        &self,
+        source: impl Read,
+        key: &[u8],
+        report: impl Fn(DownloadPhase),
+    ) -> Result<Download, &'static str> {
         let directory = tempfile::Builder::new()
             .prefix("itinavis-update-")
             .tempdir()
@@ -207,6 +224,7 @@ impl Update {
             return Err("update.download_error");
         }
         let file = File::open(path).map_err(|_| "update.download_error")?;
+        report(DownloadPhase::Verifying);
         verify(&file, &name, &self.signature, key).map_err(|_| "update.invalid")?;
         Ok(Download {
             job: Job {

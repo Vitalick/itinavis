@@ -12,6 +12,20 @@ mod website;
 const CHECK_ERROR: &str = "update.check_error";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum CheckPhase {
+    Releases,
+    IndexSignature,
+    Metadata,
+    MetadataSignature,
+    PackageSignature,
+    Availability,
+    Current,
+    Available,
+    Manual,
+    Failed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Source {
     Website,
     GitHub,
@@ -139,16 +153,16 @@ fn probe(
     target: Option<&Installation>,
     http: &Http,
     key: &[u8],
+    report: impl Fn(CheckPhase),
 ) -> Check {
     let Candidate {
         version,
         package,
         notes,
     } = candidate;
-    let newer = version > Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version");
     // An unverified package may only be viewed on the public releases page.
     let unavailable = |notes| {
-        if source == Source::GitHub && newer {
+        if source == Source::GitHub {
             Ok(Some(Offer::Manual(version.clone(), notes)))
         } else {
             Err(CHECK_ERROR)
@@ -159,23 +173,26 @@ fn probe(
     };
     let name = asset_name(&version, target);
     let url = source.url(&version, &name);
-    let verified = http.bytes(&format!("{url}.sig"), 64).ok().filter(|sig| {
-        verify_hash(&package.sha256, &name, sig, key).is_ok() && http.available(&url, package.size)
-    });
-    let Some(signature) = verified else {
+    report(CheckPhase::PackageSignature);
+    let Ok(signature) = http.bytes(&format!("{url}.sig"), 64) else {
         return unavailable(notes);
     };
-    Ok(newer.then(|| {
-        Offer::Automatic(Update {
-            version,
-            target: target.clone(),
-            size: package.size,
-            signature,
-            source,
-            notes,
-            mirror: false,
-        })
-    }))
+    if verify_hash(&package.sha256, &name, &signature, key).is_err() {
+        return unavailable(notes);
+    }
+    report(CheckPhase::Availability);
+    if !http.available(&url, package.size) {
+        return unavailable(notes);
+    }
+    Ok(Some(Offer::Automatic(Update {
+        version,
+        target: target.clone(),
+        size: package.size,
+        signature,
+        source,
+        notes,
+        mirror: false,
+    })))
 }
 
 fn choose(website: Check, github: Check) -> Check {
@@ -197,27 +214,52 @@ fn choose(website: Check, github: Check) -> Check {
     }
 }
 
-pub(super) fn check(at_startup: bool) -> Check {
+pub(super) fn check(automatic: bool, report: impl Fn(Source, CheckPhase) + Sync) -> Check {
     let target = itinavis_config::installation_exe()
         .ok()
         .and_then(|exe| Native::detect(&exe));
     if let Some(target) = target.as_ref() {
         Native::validate_profile(target, itinavis_config::workspace())?;
-    } else if at_startup {
+    } else if automatic {
         return Err("update.unsupported");
     }
     let http = Http::new(Duration::from_secs(20)).map_err(|_| CHECK_ERROR)?;
-    check_sources(&http, target.as_ref(), KEY)
+    check_sources(&http, target.as_ref(), KEY, report)
 }
 
-fn check_sources(http: &Http, target: Option<&Installation>, key: &[u8]) -> Check {
-    std::thread::scope(|scope| {
-        let site = scope.spawn(|| {
-            website::query(http, target, key)
-                .and_then(|candidate| probe(Source::Website, candidate, target, http, key))
+fn check_sources(
+    http: &Http,
+    target: Option<&Installation>,
+    key: &[u8],
+    report: impl Fn(Source, CheckPhase) + Sync,
+) -> Check {
+    let installed = Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version");
+    let check_source = |source| {
+        let progress = |phase| report(source, phase);
+        progress(CheckPhase::Releases);
+        let candidate = match source {
+            Source::Website => website::query(http, target, key, &installed, progress),
+            Source::GitHub => github::query(http, target, &installed),
+        };
+        let result = match candidate {
+            Ok(Some(release)) => probe(source, release, target, http, key, progress),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        };
+        progress(match &result {
+            Ok(Some(Offer::Automatic(_))) => CheckPhase::Available,
+            Ok(Some(Offer::Manual(..))) => CheckPhase::Manual,
+            Ok(None) => CheckPhase::Current,
+            Err(_) => CheckPhase::Failed,
         });
-        let github = github::query(http, target)
-            .and_then(|candidate| probe(Source::GitHub, candidate, target, http, key));
+        result
+    };
+    if target.is_none() {
+        return check_source(Source::GitHub);
+    }
+    std::thread::scope(|scope| {
+        let site = scope.spawn(|| check_source(Source::Website));
+        let github = check_source(Source::GitHub);
         choose(site.join().unwrap_or(Err(CHECK_ERROR)), github)
     })
 }

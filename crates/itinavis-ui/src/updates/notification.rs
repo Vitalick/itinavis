@@ -13,14 +13,83 @@ use itinavis::label;
 use itinavis_ui_components::Button;
 use std::sync::Arc;
 
+#[cfg(test)]
+mod tests;
+
+const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+
+#[derive(Default)]
+pub(super) struct Checks {
+    website: Option<CheckPhase>,
+    github: Option<CheckPhase>,
+}
+
+impl Checks {
+    fn record(&mut self, source: Source, phase: CheckPhase) {
+        match source {
+            Source::Website => self.website = Some(phase),
+            Source::GitHub => self.github = Some(phase),
+        }
+    }
+
+    fn message(&self) -> String {
+        let mut lines = Vec::new();
+        for (source, phase) in [
+            (Source::GitHub, self.github),
+            (Source::Website, self.website),
+        ] {
+            if let Some(phase) = phase {
+                let key = match phase {
+                    CheckPhase::Releases => "update.checking",
+                    CheckPhase::IndexSignature => "update.index_signature",
+                    CheckPhase::Metadata => "update.metadata",
+                    CheckPhase::MetadataSignature => "update.metadata_signature",
+                    CheckPhase::PackageSignature => "update.package_signature",
+                    CheckPhase::Availability => "update.availability",
+                    CheckPhase::Available => "update.found",
+                    CheckPhase::Current => "update.current",
+                    CheckPhase::Manual => "update.manual_only",
+                    CheckPhase::Failed => "update.source_failed",
+                };
+                lines.push(format!("{} · {}", source.name(), label(key)));
+            }
+        }
+        if lines.is_empty() {
+            label("update.checking")
+        } else {
+            lines.join("\n")
+        }
+    }
+}
+
+impl Source {
+    fn name(self) -> String {
+        match self {
+            Self::Website => label("update.alternate_source"),
+            Self::GitHub => "GitHub".into(),
+        }
+    }
+}
+
+impl DownloadPhase {
+    fn message(self) -> String {
+        match self {
+            Self::Fetching(source) => {
+                format!("{} · {}", source.name(), label("update.downloading"))
+            }
+            Self::Verifying => label("update.package_signature"),
+        }
+    }
+}
+
 // All windows, including an open About dialog, share a single download.
 pub(super) enum UpdateState {
-    Checking,
+    Checking(Checks),
     Current,
     Installed,
     Unavailable(&'static str),
     Available(Arc<Update>),
-    Downloading,
+    Downloading(DownloadPhase),
     Manual(Version, ReleaseNotes),
     Failed {
         version: Option<Version>,
@@ -32,6 +101,10 @@ pub(super) enum UpdateState {
 impl Global for UpdateState {}
 
 impl UpdateState {
+    fn busy(&self) -> bool {
+        matches!(self, Self::Checking(_) | Self::Downloading(_))
+    }
+
     pub(super) fn github_version(&self) -> Option<&Version> {
         match self {
             Self::Manual(version, _)
@@ -62,7 +135,25 @@ fn restart_result(expected: Version) -> UpdateState {
     }
 }
 
+pub(super) fn scheduled_check(cx: &mut App) {
+    match cx.try_global::<UpdateState>() {
+        // A confirmation dialog holds its own reference to the offered version.
+        Some(UpdateState::Available(offer)) if Arc::strong_count(offer) > 1 => return,
+        Some(UpdateState::Installed | UpdateState::Failed { .. }) => return,
+        _ => {}
+    }
+    check_releases(true, cx);
+}
+
 pub(crate) fn check_at_startup(expected: Option<Version>, cx: &mut App) {
+    // The application starts one timer, independent of the number of windows.
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(CHECK_INTERVAL).await;
+            cx.update(scheduled_check);
+        }
+    })
+    .detach();
     if let Ok(version) = std::env::var(FAILURE) {
         set(
             UpdateState::Failed {
@@ -83,25 +174,57 @@ pub(crate) fn check_now(cx: &mut App) {
     check_releases(false, cx);
 }
 
-fn check_releases(at_startup: bool, cx: &mut App) {
-    if matches!(
-        cx.try_global::<UpdateState>(),
-        Some(UpdateState::Checking | UpdateState::Downloading)
-    ) {
-        return;
-    }
-    set(UpdateState::Checking, cx);
-    let task = cx.background_spawn(async move { check(at_startup) });
+// Drain each operation's own events before publishing its final result.
+// Both sources can report from worker threads without touching the UI.
+fn run_with_progress<P: Send + 'static, T: Send + 'static>(
+    cx: &mut App,
+    work: impl FnOnce(&(dyn Fn(P) + Sync)) -> T + Send + 'static,
+    progress: impl Fn(P, &mut App) + 'static,
+    finish: impl FnOnce(T, &mut App) + 'static,
+) {
+    let (tx, rx) = async_channel::unbounded();
+    let task = cx.background_spawn(async move {
+        work(&|event| {
+            let _ = tx.try_send(event);
+        })
+    });
     cx.spawn(async move |cx| {
-        let state = match task.await {
-            Ok(Some(Offer::Automatic(update))) => UpdateState::Available(Arc::new(update)),
-            Ok(Some(Offer::Manual(version, notes))) => UpdateState::Manual(version, notes),
-            Ok(None) => UpdateState::Current,
-            Err(message) => UpdateState::Unavailable(message),
-        };
-        cx.update(|cx| set(state, cx));
+        while let Ok(event) = rx.recv().await {
+            cx.update(|cx| progress(event, cx));
+        }
+        let result = task.await;
+        cx.update(|cx| finish(result, cx));
     })
     .detach();
+}
+
+fn check_releases(automatic: bool, cx: &mut App) {
+    if cx
+        .try_global::<UpdateState>()
+        .is_some_and(UpdateState::busy)
+    {
+        return;
+    }
+    set(UpdateState::Checking(Checks::default()), cx);
+    run_with_progress(
+        cx,
+        move |report| check(automatic, |source, phase| report((source, phase))),
+        |(source, phase), cx| {
+            if let UpdateState::Checking(checks) = cx.global_mut::<UpdateState>() {
+                checks.record(source, phase);
+                cx.refresh_windows();
+            }
+        },
+        |result, cx| {
+            let state = match result {
+                Ok(Some(Offer::Automatic(update))) => UpdateState::Available(Arc::new(update)),
+                Ok(Some(Offer::Manual(version, notes))) => UpdateState::Manual(version, notes),
+                Ok(None) => UpdateState::Current,
+                Err(message) => UpdateState::Unavailable(message),
+            };
+            set(state, cx);
+        },
+    );
 }
 
 fn confirm_update(win: &mut Window, cx: &mut App) {
@@ -154,11 +277,15 @@ fn start_update(confirmed: &Arc<Update>, cx: &mut App) {
     let update = confirmed.clone();
     let version = update.version.clone();
     let has_github_release = update.source == Source::GitHub || update.mirror;
-    set(UpdateState::Downloading, cx);
-    let task = cx.background_spawn(async move { update.download() });
-    cx.spawn(async move |cx| {
-        let download = task.await;
-        cx.update(|cx| {
+    set(
+        UpdateState::Downloading(DownloadPhase::Fetching(update.source)),
+        cx,
+    );
+    run_with_progress(
+        cx,
+        move |report| update.download(report),
+        |phase, cx| set(UpdateState::Downloading(phase), cx),
+        move |download, cx| {
             let result = download.and_then(|download| {
                 if !Workspace::ready_for_update(cx) {
                     return Err("update.busy");
@@ -176,9 +303,8 @@ fn start_update(confirmed: &Arc<Update>, cx: &mut App) {
                     cx,
                 ),
             }
-        });
-    })
-    .detach();
+        },
+    );
 }
 
 fn update_button(id: &'static str, version: &Version) -> Button {
@@ -225,7 +351,7 @@ fn update_tooltip(message: String, notes: &ReleaseNotes) -> String {
 pub(crate) fn has_update_action(cx: &App) -> bool {
     matches!(
         cx.try_global::<UpdateState>(),
-        Some(UpdateState::Available(_) | UpdateState::Manual(..) | UpdateState::Downloading)
+        Some(UpdateState::Available(_) | UpdateState::Manual(..) | UpdateState::Downloading(_))
     )
 }
 
@@ -249,8 +375,8 @@ pub(crate) fn render_update_action(cx: &Context<Workspace>) -> Option<AnyElement
                 )
                 .into_any_element(),
         ),
-        UpdateState::Downloading => Some(
-            LiveRegion::new("update-progress", label("update.updating"))
+        UpdateState::Downloading(phase) => Some(
+            LiveRegion::new("update-progress", phase.message())
                 .text_xs()
                 .whitespace_nowrap()
                 .into_any_element(),
@@ -348,10 +474,10 @@ pub(crate) fn render_about_updates(win: &mut Window, cx: &mut App) -> Div {
         Some(UpdateState::Available(update)) => {
             label("update.available").replace("{version}", &update.version.to_string())
         }
-        Some(UpdateState::Checking) => label("update.checking"),
+        Some(UpdateState::Checking(checks)) => checks.message(),
         Some(UpdateState::Current) => label("update.current"),
         Some(UpdateState::Installed) => installed_message(),
-        Some(UpdateState::Downloading) => label("update.downloading"),
+        Some(UpdateState::Downloading(phase)) => phase.message(),
         Some(UpdateState::Unavailable(key)) => label(key),
         Some(UpdateState::Manual(version, _)) => manual_message(version),
         Some(UpdateState::Failed {
@@ -390,10 +516,7 @@ pub(crate) fn render_about_updates(win: &mut Window, cx: &mut App) -> Div {
                 .child(
                     Button::new("check-updates")
                         .label(label("update.check"))
-                        .disabled(matches!(
-                            state,
-                            Some(UpdateState::Checking | UpdateState::Downloading)
-                        ))
+                        .disabled(state.is_some_and(UpdateState::busy))
                         .on_click(|_, _, cx| check_now(cx)),
                 )
                 .when_some(state, |d, state| match state {

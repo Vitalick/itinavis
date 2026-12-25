@@ -50,6 +50,9 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
     cx.update_window(window, |_, win, cx| win.click("install-update", cx))
         .unwrap();
     cx.run_until_parked();
+    // A scheduled check must not replace the version being confirmed.
+    cx.update(notification::scheduled_check);
+    cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("confirm-update-notes").visible());
@@ -258,11 +261,11 @@ fn invalid_and_truncated_updates_leave_the_launcher_intact() {
     update.target.launcher = dir.path().join("old");
     fs::write(&update.target.launcher, b"old").unwrap();
     assert_eq!(
-        update.stage(&b"package"[..], KEY).err(),
+        update.stage(&b"package"[..], KEY, |_| {}).err(),
         Some("update.invalid")
     );
     assert_eq!(
-        update.stage(&b"abc"[..], KEY).err(),
+        update.stage(&b"abc"[..], KEY, |_| {}).err(),
         Some("update.download_error")
     );
     assert_eq!(fs::read(&update.target.launcher).unwrap(), b"old");

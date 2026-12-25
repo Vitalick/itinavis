@@ -4,6 +4,7 @@ mod sources;
 use serde_json::{Value, json};
 
 const MSI: &str = "x86_64-pc-windows-msvc.msi";
+const BASELINE: Version = Version::new(0, 0, 0);
 
 fn target(suffix: &'static str) -> Installation {
     Installation {
@@ -27,10 +28,10 @@ fn release(number: &str, suffix: &str) -> Value {
 }
 
 fn select(entries: Value, target: Option<Installation>) -> Option<Candidate> {
-    latest(target.as_ref(), |_| {
+    latest(target.as_ref(), &BASELINE, |_| {
         Ok((read_page(entries.to_string().as_bytes())?, false))
     })
-    .ok()
+    .unwrap()
 }
 
 #[test]
@@ -113,7 +114,7 @@ fn selects_by_version_across_pages_independent_of_branches_and_publish_order() {
     let mut newest = release("42.10.0", MSI);
     newest["name"] = json!("Itinavis v42.10.0 (Stable)");
     newest["target_commitish"] = json!("release/42");
-    let result = latest(Some(&target(MSI)), |page| {
+    let result = latest(Some(&target(MSI)), &Version::new(42, 9, 9), |page| {
         let list = match page {
             1 => json!([release("42.9.9", MSI)]),
             2 => json!([newest, release("41.0.5", MSI)]),
@@ -121,7 +122,7 @@ fn selects_by_version_across_pages_independent_of_branches_and_publish_order() {
         };
         Ok((read_page(list.to_string().as_bytes())?, page == 1))
     });
-    assert!(matches!(result, Ok(update) if update.version == Version::new(42,10,0)));
+    assert!(matches!(result, Ok(Some(update)) if update.version == Version::new(42,10,0)));
 }
 
 #[test]
@@ -181,7 +182,7 @@ fn failed_or_truncated_queries_never_report_current_or_install_partial_results()
     assert!(read_page(&b"not json"[..]).is_err());
     assert!(read_page(&b"[{}]"[..]).is_err());
     assert!(read_page(io::repeat(b' ')).is_err());
-    let partial = latest(Some(&target(MSI)), |page| {
+    let partial = latest(Some(&target(MSI)), &BASELINE, |page| {
         if page == 1 {
             Ok((
                 read_page(json!([release("42.9.0", MSI)]).to_string().as_bytes())?,
@@ -192,7 +193,7 @@ fn failed_or_truncated_queries_never_report_current_or_install_partial_results()
         }
     });
     assert!(partial.is_err());
-    assert!(latest(None, |_| Ok((vec![], true))).is_err());
+    assert!(latest(None, &BASELINE, |_| Ok((vec![], true))).is_err());
 }
 
 #[test]
