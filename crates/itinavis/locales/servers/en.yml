@@ -170,6 +170,7 @@ server:
     clear_confirm_button: "Delete all"
     clear_scope: "This removes all saved servers and groups, including filtered items. Keys and open connections are kept."
     clear_selection: "Clear selection"
+    clear_short: "Deselect"
     delete_items: "Delete checked items?"
     delete_subtree: "Delete this group and all its contents?"
     files_only: "Storage profiles support files only"

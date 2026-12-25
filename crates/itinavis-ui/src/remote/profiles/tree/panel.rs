@@ -456,7 +456,12 @@ impl Manager {
                     .child(
                         Button::new("server-clear-selection")
                             .when(narrow, |button| button.px_0p5())
-                            .label(label("server.selection.clear_all"))
+                            .label(label(if narrow {
+                                "server.selection.clear_short"
+                            } else {
+                                "server.selection.clear_all"
+                            }))
+                            .accessibility_label(label("server.selection.clear_all"))
                             .disabled(store.mark_count() == 0)
                             .tooltip(label("server.selection.clear_selection"))
                             .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),

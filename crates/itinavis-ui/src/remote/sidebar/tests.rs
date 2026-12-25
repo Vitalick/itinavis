@@ -125,13 +125,16 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         path: temp.path().into(),
     };
     let path = crate::settings::config_file("terminal-commands.json").unwrap();
-    let mut commands = serde_json::json!({
-        "A":"echo 1", "B":"echo 2", "C":"echo 3", "D":"echo 4", "Tools/Echo":"echo 5"
-    });
-    for i in 0..50 {
-        commands[format!("Z/Command {i:02}")] = "pwd".into();
-    }
-    std::fs::write(&path, serde_json::to_vec(&commands).unwrap()).unwrap();
+    let write_commands = |count: usize| {
+        let mut commands = serde_json::json!({
+            "A":"echo 1", "B":"echo 2", "C":"echo 3", "D":"echo 4", "Tools/Echo":"echo 5"
+        });
+        for i in 5..count {
+            commands[format!("Z/Command {i:02}")] = "pwd".into();
+        }
+        std::fs::write(&path, serde_json::to_vec(&commands).unwrap()).unwrap();
+    };
+    write_commands(5);
     let (window, workspace) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -176,34 +179,38 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         assert!(refresh.right() <= win.find("library-panel").bounds().right());
     })
     .unwrap();
-    click(cx, "snippet-refresh");
-    let toolbar = cx
-        .update_window(window, |_, win, cx| {
-            win.render_frame(cx);
-            assert!(win.try_find("snippet-prev").is_none());
-            assert!(win.try_find("snippet-next").is_none());
-            assert!(win.find("saved-command-0").visible());
-            assert!(win.find("saved-command-4").visible());
-            let toolbar = win.find("snippet-refresh").bounds();
-            win.scroll(
-                "library-content",
-                ScrollDelta::Pixels(point(px(0.), px(-2400.))),
-                cx,
-            );
+    for (count, last) in [(55, "saved-command-54"), (40, "saved-command-39")] {
+        write_commands(count);
+        click(cx, "snippet-refresh");
+        let (toolbar, last_row) = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.try_find("snippet-prev").is_none());
+                assert!(win.try_find("snippet-next").is_none());
+                assert!(win.find("saved-command-0").visible());
+                assert!(win.find("saved-command-4").visible());
+                let toolbar = win.find("snippet-refresh").bounds();
+                win.scroll(
+                    "library-content",
+                    ScrollDelta::Pixels(point(px(0.), px(-2400.))),
+                    cx,
+                );
+                win.render_frame(cx);
+                assert_eq!(win.find("snippet-refresh").bounds(), toolbar);
+                assert!(win.find(last).visible());
+                (toolbar, win.find(last).bounds())
+            })
+            .unwrap();
+        click(cx, last);
+        click(cx, "snippet.back");
+        cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert_eq!(win.find("snippet-refresh").bounds(), toolbar);
-            assert!(win.find("saved-command-54").visible());
-            toolbar
+            assert!(win.find(last).visible());
+            assert_eq!(win.find(last).bounds(), last_row);
         })
         .unwrap();
-    click(cx, "saved-command-54");
-    click(cx, "snippet.back");
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        assert_eq!(win.find("snippet-refresh").bounds(), toolbar);
-        assert!(win.find("saved-command-54").visible());
-    })
-    .unwrap();
+    }
     click(cx, "snippet-refresh");
     click(cx, "command-folder-4-0");
     cx.update_window(window, |_, win, cx| {

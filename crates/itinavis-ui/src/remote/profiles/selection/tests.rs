@@ -363,13 +363,26 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
         );
         let master = win.find("server-toggle-selection").bounds();
         let select = win.find("server-select-all").bounds();
-        let clear = win.find("server-clear-selection").bounds();
+        let clear_button = win.find("server-clear-selection");
+        assert_eq!(
+            clear_button.label(),
+            Some(itinavis::label("server.selection.clear_all").as_str())
+        );
+        let clear = clear_button.bounds();
         let trash = win.find("server-remove-current").bounds();
         assert!(
             (master.center().y - select.center().y).abs() <= px(1.),
             "{master:?} {select:?} {clear:?} {trash:?}"
         );
+        assert!(master.right() <= select.left());
+        assert_eq!(select.right(), clear.left());
         assert!(clear.right() <= trash.left());
+        win.click("server-select-all", cx);
+        win.render_frame(cx);
+        assert_eq!(panel.read(cx).store.read(cx).checked.len(), 3);
+        win.click("server-clear-selection", cx);
+        win.render_frame(cx);
+        assert!(panel.read(cx).store.read(cx).checked.is_empty());
     })
     .unwrap();
     for theme in [ThemeMode::Light, ThemeMode::Dark] {

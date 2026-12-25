@@ -540,7 +540,7 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 1. In **Server list**, expand a folder with saved servers. Rows are compact by default. Turn on **Manage > Show login and address** to see a second line below each server name. Folder rows grow to the same height. Turn the option off to return to compact rows. The setting persists after a restart.
 2. Click **Show selection checkboxes** next to the sort menu. A checkbox appears above the selection column.
-3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. **Clear selection** clears the entire list.
+3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. Click **Clear selection** (**Deselect** in a narrow sidebar) to remove all marks.
 
 **Work with several saved servers**
 
@@ -568,7 +568,7 @@ Use **+** in the server list to add a server. The editor shows just one profile.
 
 Drag the divider to resize the sidebar. A double-click resets its width. The filter switches between all servers, favorites, recent connections and active sessions. **By name** sorts groups and servers within their parent. **Manual** restores the saved order and enables moving servers from the context menu. New groups start collapsed. The sidebar and server picker share selections and restore the order and expanded folders from `ssh-profiles.tree.json`.
 
-- Check groups, including empty ones, or individual servers. **Select all** includes matches in collapsed folders. **Clear selection** removes the marks.
+- Check groups, including empty ones, or individual servers. **Select all** includes matches in collapsed folders. **Clear selection** (**Deselect** in a narrow sidebar) removes the marks.
 - Press **Delete** or use the trash button above the list. It targets the checked items, or the current row if nothing is checked. Review the list before confirming. Removing a whole group includes its nested groups and servers.
 - **Manage > Clear server list** removes all saved servers and groups after confirmation, including those hidden by a filter. Open sessions stay connected and stored keys are kept.
 - **Import > Undo last import** appears while the imported catalog is unchanged. Review the counts before confirming. Sorting or expanding folders leaves this option available.
