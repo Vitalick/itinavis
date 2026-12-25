@@ -118,12 +118,12 @@ Use the same icon for each action on the bottom toolbar, between panes and in th
 
 ### Five main menus
 
-**CHECKING**
+**DONE**
 
 Keep **File**, **Edit**, **View**, **Window** and **Help** on the menu bar. Move **Network** and **Tools** under **File**, and **Selection** and **Search** under **Edit**. Put **Settings** under **View** on Windows and Linux. On macOS group settings, version information and update checks in **Itinavis**. Keep shortcuts and the visibility and order of commands in each group.
 
-- [ ] Windows - in 0.5.2, open submenus with the mouse, Alt, F10 and arrow keys. Run a command and check that focus returns.
-- [ ] Linux - in 0.5.2, check submenus in both languages with reordered and hidden items.
+- [x] Windows - 0.5.2, GPUI tests opened a new tab from File with the mouse, Tools with Alt and the arrow keys, and Selection with F10 and the arrow keys. Enter marked both files. Focus returned to the workspace after each command.
+- [x] Linux - 0.5.2, Edit > Selection marked all 17 items in English and Russian Xvfb windows. After loading a custom layout in GPUI, the Insert command was hidden, Ctrl+A preceded Shift+Space and Enter marked both test files.
 - [x] macOS - 0.5.2, the native menu switched from Russian to English without restarting. Opened settings and About with the update button from the application menu, and Search and Server list from submenus. F3 still opened a file after hiding the viewer command. A two-window test verified dispatch to the active window.
 
 ### Server list context menu

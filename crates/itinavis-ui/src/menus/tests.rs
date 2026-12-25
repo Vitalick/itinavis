@@ -1242,7 +1242,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     }
     cx.simulate_window_resize(window, size(px(1280.), px(800.)));
     cx.run_until_parked();
-    for key in ["f10", "up", "right"] {
+    for key in ["alt", "up", "right"] {
         press(cx, key);
     }
     cx.update_window(window, |_, win, cx| {
@@ -1554,6 +1554,82 @@ async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
 }
 
 #[gpui_kit::test]
+async fn selection_submenu_keeps_custom_order_and_returns_focus(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
+    let temp = tempfile::tempdir().unwrap();
+    for name in ["one.txt", "two.txt"] {
+        std::fs::write(temp.path().join(name), "").unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let mut settings = Settings::read();
+    let index = MENUS.iter().position(|m| m.id == "select-menu").unwrap();
+    let mut rows = settings.bars.menu(index);
+    rows.iter_mut()
+        .find(|r| r.item() == Some(Item::Mark))
+        .unwrap()
+        .hidden = true;
+    let all = rows
+        .iter()
+        .position(|r| r.item() == Some(Item::All))
+        .unwrap();
+    rows.swap(0, all);
+    settings.bars.set_menu(index, rows);
+    settings.save().unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1280.), px(800.)));
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    // Edit ends with Selection and Search. Enter should run the first visible command.
+    for key in ["f10", "right", "up", "up", "right"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("shortcut-Insert").is_none());
+        let all = win.find("shortcut-Ctrl+A").bounds();
+        assert!(win.find("submenu").bounds().contains(&all.center()));
+        assert!(all.top() < win.find("shortcut-Shift+Space").bounds().top());
+        assert!(
+            workspace
+                .read(cx)
+                .active_pane(cx)
+                .selected_items()
+                .is_empty()
+        );
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let w = workspace.read(cx);
+        assert_eq!(w.active_pane(cx).selected_items().len(), 2);
+        assert!(win.try_find("popup-menu").is_none());
+        assert!(w.focus.is_focused(win));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut TestAppContext) {
     crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
@@ -1616,6 +1692,7 @@ async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut
         assert!(win.try_find("popup-menu").is_none());
         let state = w.read(cx);
         assert!(state.menus.popup.is_none());
+        assert!(state.focus.is_focused(win));
         assert_eq!(state.groups.len(), 2);
         assert_eq!(state.groups[&state.group(left)].tabs, [left]);
         assert_eq!(
