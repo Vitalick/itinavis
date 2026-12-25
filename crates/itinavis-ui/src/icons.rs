@@ -9,6 +9,8 @@ use std::{
     collections::HashMap,
 };
 
+mod small;
+
 pub(crate) struct Icons;
 
 const SMALL: &str = "small/";
@@ -67,6 +69,15 @@ impl AssetSource for Icons {
 }
 
 fn small_svg(name: &str, original: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
+    if let Some(path) = name
+        .strip_prefix("icons/")
+        .and_then(|s| s.strip_suffix(".svg"))
+        && let Some(d) = small::path(path)
+    {
+        return Cow::Owned(format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><path d="{d}" fill="none" stroke="black" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+        ).into_bytes());
+    }
     // Pixel-aligned edges and wider gaps for the three adjacent server
     // actions and the terminal tab indicators.
     let drawing = match name {
@@ -88,23 +99,8 @@ fn small_svg(name: &str, original: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
         "icons/keyboard.svg" => {
             r#"<path fill-rule="evenodd" d="M0 1h12v10H0zM1 2v8h10V2zM2 4h2v1H2zM5 4h2v1H5zM8 4h2v1H8zM3 7h6v1H3z"/>"#
         }
-        _ => {
-            // Keep the 24-unit viewBox, give fine strokes a little more
-            // coverage and avoid shrinking rounded corners into grey dots.
-            let Ok(svg) = std::str::from_utf8(&original) else {
-                return original;
-            };
-            let mut svg = svg
-                .replacen("width=\"24", "width=\"12", 1)
-                .replacen("height=\"24", "height=\"12", 1)
-                .replacen("stroke-width=\"2\"", "stroke-width=\"2.5\"", 1)
-                .replace("rx=\"2\"", "rx=\"1\"")
-                .replace("ry=\"2\"", "ry=\"1\"");
-            if !svg.contains("width=") {
-                svg = svg.replacen("<svg ", "<svg width=\"12\" height=\"12\" ", 1);
-            }
-            return Cow::Owned(svg.into_bytes());
-        }
+        // In particular, keep the filled GitHub mark with its native curves.
+        _ => return original,
     };
     Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">{drawing}</svg>"#).into_bytes())
 }
@@ -221,6 +217,9 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    mod sheet;
+
     #[test]
     fn both_icon_sets_cover_the_entire_catalog() {
         let renderer = SvgRenderer::new(std::sync::Arc::new(Icons));
@@ -230,25 +229,23 @@ mod tests {
             let full = AllAssets.load(&path).unwrap().unwrap();
             assert_eq!(Icons.load(&path).unwrap().unwrap(), full);
             let small = Icons.load(&format!("{SMALL}{path}")).unwrap().unwrap();
-            assert!(small != full, "{path}");
+
+            assert!(
+                !String::from_utf8_lossy(&small).contains("crispEdges"),
+                "{path}"
+            );
             let parsed = renderer
                 .parse_svg(&small)
                 .unwrap_or_else(|e| panic!("{path}: {e}"));
-            let pixels = size(DevicePixels(12), DevicePixels(12));
-            let image = renderer
-                .render_parsed(&parsed, SvgSize::Size(pixels))
-                .unwrap();
-            assert_eq!(image.size(0), pixels, "{path}");
-            assert!(
-                image
-                    .as_bytes(0)
-                    .unwrap()
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|p| p[3] > 0),
-                "{path}"
-            );
+            for side in [12, 14, 16] {
+                let pixels = size(DevicePixels(side), DevicePixels(side));
+                let image = renderer
+                    .render_parsed(&parsed, SvgSize::Size(pixels))
+                    .unwrap();
+                assert_eq!(image.size(0), pixels, "{path}");
+                let rgba = image.as_bytes(0).unwrap().as_chunks::<4>().0;
+                assert!(rgba.iter().any(|p| p[3] > 0), "empty {path} at {side}");
+            }
         }
     }
 }

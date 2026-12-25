@@ -33,7 +33,7 @@ Only **Active** follows terminal switches. Keep manual selections, including pan
 
 ### Readable icons at 100% scaling
 
-**CHECKING**
+**DONE**
 
 Review the icons on an HD display at 100% before taking the guide screenshots. Simplify small shapes and align strokes to pixels, as for the server list buttons. Keep the original artwork on high-density displays.
 
@@ -52,7 +52,7 @@ Show what readers can do with two short examples. Give each a task heading, one 
 
 ### GitHub repository description and topics
 
-**IN PROGRESS**
+**DONE**
 
 When revising the README, prepare a short English **Description** and a list of **Topics** for the repository's **About** section. Share them separately in chat for the maintainer to paste into GitHub.
 
