@@ -11,6 +11,8 @@ mod input;
 mod paste;
 #[path = "tests/recipients.rs"]
 mod recipients;
+#[path = "tests/reconnect.rs"]
+mod reconnect;
 #[path = "tests/throughput.rs"]
 mod throughput;
 #[cfg(windows)]

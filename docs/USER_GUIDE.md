@@ -193,6 +193,7 @@ Use a spare shell with no work in progress.
 1. Run `echo final-output` and then `exit 0`. Check that the last output and **Shell exited normally · Exit code 0** remain in the tab.
 2. In another terminal run `exit 7`. Check for **Shell exited with an error · Exit code 7**. If the shell was stopped by a signal, the terminal shows the signal name when available.
 3. If an SSH connection drops, look below the last output for a timeout or server message. When the server supplies no details, the message identifies the closed channel or connection and the missing information.
+4. In a connected SSH tab using a saved profile, press **Ctrl+D** at an empty shell prompt. Wait for the session to end and for **Press Enter to reconnect.** Press **Enter** in the terminal. Check that the shell prompt returns in the same tab. Verify the host key and sign in again if asked. A one-time connection opens the connection dialog.
 
 ### Close confirmations
 

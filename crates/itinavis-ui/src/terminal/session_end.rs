@@ -63,6 +63,49 @@ fn message(reason: Option<&SessionEnd>, local: bool, stream: Option<&str>) -> St
 }
 
 impl Shell {
+    pub(super) fn ssh_reconnect_tab(&self, cx: &Context<Self>) -> Option<PaneId> {
+        if !self.closed || self.locked() || self.local.is_some() || self.stream.is_some() {
+            return None;
+        }
+        let owner = self.owner.upgrade()?;
+        let w = owner.read(cx);
+        let slot = w.files.get(&w.active)?;
+        (slot.terminal_tab
+            && slot.shell.as_ref()?.entity_id() == cx.entity_id()
+            && slot.session.as_ref()?.has_ssh_transport()
+            && slot.attempt.is_none()
+            && slot.resume.is_none()
+            && slot.resume_state.get().is_none()
+            && !slot.pane.read(cx).path_locked())
+        .then_some(w.active)
+    }
+
+    pub(super) fn reconnect_ssh(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.ssh_reconnect_tab(cx) else {
+            return;
+        };
+        if !self.focus.is_focused(win) || win.has_active_dialog(cx) {
+            return;
+        }
+        // The tab action reads this shell to check its lock and channel.
+        // Release the key handler's borrow, then recheck the original target.
+        let owner = self.owner.clone();
+        let shell = cx.entity();
+        win.defer(cx, move |win, cx| {
+            if !shell.read(cx).focus.is_focused(win) || win.has_active_dialog(cx) {
+                return;
+            }
+            let _ = owner.update(cx, |w, cx| {
+                if w.active == tab
+                    && w.files.get(&tab).and_then(|slot| slot.shell.as_ref()) == Some(&shell)
+                    && w.can_reconnect_tab(tab, cx)
+                {
+                    w.reconnect_tab(tab, win, cx);
+                }
+            });
+        });
+    }
+
     pub(super) fn session_end_message(&self) -> String {
         message(
             self.terminal.end_reason(),

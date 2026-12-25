@@ -228,6 +228,16 @@ Group tab actions by purpose and add icons. Highlight terminals receiving live i
 - [ ] Windows and Linux - check single and multiple tab menus and colors during direct input and pause.
 - [ ] macOS - repeat the menu and highlight checks.
 
+### Reconnecting with Enter
+
+**CHECKING**
+
+Keep the tab after an SSH session ends and show a reconnection hint. When the disconnected terminal has focus, Enter reconnects to the same server in that tab. Keep Enter available in fields and dialogs and avoid starting a second attempt.
+
+- [x] Windows - 0.5.3, checked Enter after SSH disconnect, repeated presses, search focus, one-time connections and a closed local shell.
+- [x] Linux - on 0.5.3 under X11, Ctrl+D on a test OpenSSH server showed the hint. Enter reconnected in the same tab and `echo again` returned `again`.
+- [ ] macOS - repeat the SSH disconnect and reconnect checks.
+
 ## 0.5.4 - Settings and tools
 
 ### Finding a settings page

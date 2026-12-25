@@ -808,7 +808,9 @@ impl Shell {
         let control = mods.control && !mods.platform && !mods.alt;
         let shortcut = command || control;
         let clipboard = command || (control && mods.shift);
-        if let Some(zoom) = Zoom::key(key, cx.platform_info().is_mac()) {
+        if self.closed && key.key == "enter" && mods == Modifiers::default() && !event.is_held {
+            self.reconnect_ssh(win, cx);
+        } else if let Some(zoom) = Zoom::key(key, cx.platform_info().is_mac()) {
             self.zoom(zoom, cx);
         } else if shortcut && mods.shift && key.key == "h" {
             self.find_dialog(win, cx);
@@ -1165,6 +1167,15 @@ impl Render for Shell {
                         .overflow_y_scroll()
                         .child(self.session_end_message()),
                 )
+                .when(self.ssh_reconnect_tab(cx).is_some(), |d| {
+                    d.child(
+                        div()
+                            .id("terminal-reconnect-hint")
+                            .test_support()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("terminal.end.reconnect")),
+                    )
+                })
             })
             .when_some(self.error.clone(), |d, e| d.child(e))
             .when(self.alerts.new_output, |d| {
