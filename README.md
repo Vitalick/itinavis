@@ -26,4 +26,4 @@ See [LICENSE](LICENSE) for details.
 
 ## Support development
 
-If you find Itinavis useful, you can [donate any amount](https://app.lava.top/4026101527). Donations are optional and do not include paid services.
+If you find Itinavis useful, you can [donate any amount](https://app.lava.top/vitum). Donations are optional and do not include paid services.
