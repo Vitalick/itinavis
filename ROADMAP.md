@@ -77,7 +77,7 @@ The importer currently copies appearance settings into each connection without s
 
 ### Visible branches in the server tree
 
-**CHECKING**
+**DONE**
 
 In **Server list**, indentation alone makes it hard to tell which folder contains a server. Follow the [tree mockup](docs/images/roadmap/sidebar-trees.webp) for both servers and saved commands.
 
@@ -94,7 +94,17 @@ In **Server list**, indentation alone makes it hard to tell which folder contain
 - [x] Windows - 0.5.2, 51 tests passed. Checked both row heights, checkbox alignment, selection at minimum width and all three launch modes after changing the double-click setting. SFTP opened above SSH. **New**, **Open TOML** and **Refresh** worked. **Back to commands** restored the exact position of the last row with 40 and 55 commands. `packaging/Test-Install.ps1` installed the guide images in both languages.
 - [x] Linux - 0.5.2, Debian 12 with DejaVu Sans. All 50 tests passed in each language. At 14 rem, **Select all** and **Deselect** fit between the master checkbox and trash button. Checked both row heights, the checkbox column and all three connection modes. SFTP opened above SSH. **New**, **Open TOML** and **Refresh** worked. **Back to commands** restored the last row with 40 and 55 commands.
 - [x] macOS - 0.5.2, 29 tests passed, including both row heights, aligned checkboxes and all three connection modes. SFTP opened above SSH. With 55 commands, **Back to commands** restored the last row. In the native window, scrolling and dragging the scrollbar left search and actions in place. Both languages and themes checked.
-- [ ] macOS - rebuild 0.5.2 after the shorter selection label change. Enable checkboxes at minimum width in both languages. Verify that **Select all** and **Deselect** stay between the master checkbox and trash button on one row and change the selection. Widen the sidebar and check that **Clear selection** returns.
+- [x] macOS - 0.5.2 build `b3d20ea`. At 14 rem in English and Russian, both buttons fit between the master checkbox and trash button on one row. They selected all four servers and cleared the selection. Widening the sidebar restored **Clear selection** and **Снять всё** in place of **Deselect** and **Снять**.
+
+### Fast sidebar resizing
+
+**CHECKING**
+
+Use the release position when dragging the edge of the servers and commands sidebar. Even if the system delivers only one move, the sidebar should resize by the full drag distance. Preserve width limits, arrow keys and double-click reset.
+
+- [ ] Windows - in 0.5.2, start at minimum width and quickly widen and narrow the sidebar on both sides. The edge should follow the pointer to its release position within the width limits.
+- [ ] Linux - in 0.5.2, quickly drag the sidebar edge on both sides of the window, including the floating sidebar. The edge should track the pointer.
+- [x] macOS - 0.5.2, a single 96 px move changed the width from 224 to 320 px on either side. Quick drags in the native window resized the sidebar from 14 to 20 rem, back to 14 and then to 19 rem.
 
 ### Server list context menu
 

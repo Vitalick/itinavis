@@ -132,6 +132,11 @@ fn rail_button(
 
 struct ResizeServerList;
 
+struct SidebarResize {
+    focus: FocusHandle,
+    press: std::cell::Cell<Option<(Pixels, Pixels)>>,
+}
+
 impl Render for ResizeServerList {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         Empty
@@ -303,18 +308,43 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let focus = window
-            .use_keyed_state("server-resize-focus", cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+        let state = window.use_keyed_state("server-resize-state", cx, |_, cx| SidebarResize {
+            focus: cx.focus_handle(),
+            press: Default::default(),
+        });
+        let focus = state.read(cx).focus.clone();
         let (edge, direction) = if self.server_view.right {
             (HandleEdge::Leading, -1.)
         } else {
             (HandleEdge::Trailing, 1.)
         };
-        // Use the rendered width belonging to this event's bounds. Multiple
-        // mouse moves can arrive before GPUI draws the next frame.
+        // Keep the grab point fixed even if the handle moves between frames.
         let width = self.panel_width(window);
+        let press = state.clone();
+        let owner = cx.weak_entity();
+        let resize = move |x: Pixels, win: &Window, cx: &mut App| {
+            if let Some((start_x, start_width)) = state.read(cx).press.get() {
+                let requested = start_width + (x - start_x) * direction;
+                let _ = owner.update(cx, |w, cx| {
+                    // A plain click must not save a width constrained by the window.
+                    if requested != w.panel_width(win) {
+                        w.resize_servers(requested, win, cx);
+                    }
+                });
+            }
+        };
+        // A fast drag can start on the only move GPUI receives. The release
+        // may also be farther than the last move, outside the handle.
+        let finish = {
+            let resize = resize.clone();
+            let state = press.clone();
+            move |event: &MouseUpEvent, win: &mut Window, cx: &mut App| {
+                if event.button == MouseButton::Left {
+                    resize(event.position.x, win, cx);
+                    state.read(cx).press.set(None);
+                }
+            }
+        };
         let maximum = f64::from(self.max_server_width(window) / window.rem_size());
         let hint = if self.server_view.commands_visible {
             "snippet.resize"
@@ -359,13 +389,21 @@ impl Workspace {
                     cx.notify();
                 }
             }))
-            .on_drag(ResizeServerList, |_, _, _, cx| cx.new(|_| ResizeServerList))
-            .on_drag_move(cx.listener(
-                move |w, event: &DragMoveEvent<ResizeServerList>, win, cx| {
-                    let delta = event.event.position.x - event.bounds.center().x;
-                    w.resize_servers(width + delta * direction, win, cx);
-                },
-            ))
+            .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                press.read(cx).press.set(Some((event.position.x, width)));
+            })
+            .capture_any_mouse_up(finish.clone())
+            .on_mouse_up_out(MouseButton::Left, finish)
+            .on_drag(ResizeServerList, {
+                let resize = resize.clone();
+                move |_, _, win, cx| {
+                    resize(win.mouse_position().x, win, cx);
+                    cx.new(|_| ResizeServerList)
+                }
+            })
+            .on_drag_move(move |event: &DragMoveEvent<ResizeServerList>, win, cx| {
+                resize(event.event.position.x, win, cx);
+            })
     }
 
     pub(crate) fn with_servers(

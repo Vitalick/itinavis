@@ -83,6 +83,63 @@ async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut Test
         .unwrap();
     }
 
+    // A fast drag can deliver just one move before the button is released.
+    for right in [false, true] {
+        restore(
+            ServerView {
+                right,
+                width: super::MIN_WIDTH,
+                ..saved
+            },
+            cx,
+        );
+        cx.update_window(window, |_, win, cx| {
+            use gpui_kit::{
+                MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+            };
+            win.render_frame(cx);
+            let before = win.find("server-list").bounds().size.width;
+            let edge = win.find("server-resize").bounds();
+            let start = point(edge.left() + px(1.), edge.center().y);
+            let end = point(start.x + px(if right { -96. } else { 96. }), start.y);
+            let button = MouseButton::Left;
+            win.simulate_mouse_move(start, cx);
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button,
+                    position: start,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+            win.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    pressed_button: Some(button),
+                    position: end,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button,
+                    position: end,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("server-list").bounds().size.width,
+                before + px(96.)
+            );
+        })
+        .unwrap();
+    }
+
     // Narrowing the window constrains the displayed width without overwriting
     // the user's preference. Widening restores it with no further interaction.
     restore(ServerView { width: 40, ..saved }, cx);
@@ -94,6 +151,7 @@ async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut Test
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("server-list").bounds().right() < px(560.));
+        win.click("server-resize", cx);
     })
     .unwrap();
     resize_window(1300., cx);
