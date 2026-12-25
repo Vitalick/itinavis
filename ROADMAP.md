@@ -6,166 +6,12 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **CHECKING** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
-
-## 0.5.2 - Server management
-
-**CHECKING**
-
-- [x] Windows - 0.5.2 debug build, 31 plugins ready. The workspace suite with all features passed 1,040 tests and skipped 62. Separate checks passed against OpenSSH and SFTP, and both languages rendered correctly with D3D11.
-- [x] Linux - 0.5.2 debug build, 29 plugins ready. The workspace suite with all features passed 1,011 tests and skipped 40. Separate OpenSSH and SFTP checks passed. In Debian 12 with Xvfb, the menu opened on release and the reset affected only the two selected servers. Mesa 25.0.7 worked with default settings. Mesa 22.3.6 showed a black window with software Vulkan and worked with OpenGL.
-- [x] macOS - 0.5.2 on Apple Silicon, 29 plugins ready. The workspace suite with all features passed 1,026 tests and skipped 39. Across 0.5.2 builds, 14 of those passed separately with an isolated SSH agent, a local OpenSSH and SFTP server, loopback sockets, a sample XML export and a terminal rendering benchmark. All 31 packaging tests passed. Both full and core preview DMGs passed mounting, signature, CLI launch and checksum checks.
-
-### In-place updates on Windows
-
-**CHECKING**
-
-When updating an all-users installation from a working directory containing spaces, Windows Installer returned `1639` (“Invalid command line argument”) before prompting for elevation. The updater passed an empty `MSIINSTALLPERUSER=` argument that consumed part of the working directory. Use `ALLUSERS=1` on its own and let Windows request elevation when needed.
-
-Replace the application files in the existing folder without uninstalling Itinavis first. Preserve the `Software\Itinavis` registry key and show the new version in a single entry in **Installed apps**. Leave shortcuts and pins untouched.
-
-- [x] Windows Sandbox - reproduced error `1639` with the 0.5.1 updater arguments and the 0.5.2 MSI from `C:\Program Files\Itinavis`. The installer log showed the path truncated at the first space.
-- [x] Windows Sandbox - the corrected command updated 0.5.1 to 0.5.2 from the same directory. The installed executable matched the new build. The SSH plugin remained selected. Both desktop and Start menu shortcuts kept their contents, timestamps and icons. MSI changed the ProductCode after copying the files and left one entry in **Installed apps**.
-- [x] Windows Sandbox - explicitly uninstalling 0.5.2 removed both shortcuts and the application registration. A clean installation created both selected shortcuts using the icon embedded in the executable.
-- [x] Windows Sandbox - the `0.5.1-test` build with the updater from `a5ee884` found a locally signed 0.5.2 update both at startup and through **Help > Check for updates**. **Install and restart** downloaded the package and launched Windows Installer with `ALLUSERS=1` from `C:\Program Files\Itinavis`.
-- [x] Windows Sandbox - Windows Installer returned `0` and Itinavis restarted automatically into 0.5.2. The desktop, Start menu and pinned taskbar shortcuts kept their hashes and timestamps. After closing Itinavis, the same taskbar pin launched the verified 0.5.2 executable.
-- [ ] Windows - install 0.5.2 **For all users** and launch it from the Start menu without elevation. When a newer signed build is available, select **Install and restart**. Decline the administrator prompt and check that the old version still runs. Retry, approve the prompt and check that the new version opens. The Sandbox session already had administrator privileges, so no prompt appeared.
-
-### Default username and SSH key for new servers
-
-**DONE**
-
-Let users set a default username and SSH key in the application settings. When they choose **Add server** in **Server list**, prefill the new SSH profile with those values. An override in one profile should apply only to that server. Changing the defaults must leave saved profiles untouched.
-
-- [x] Windows - 0.5.2, UI tests saved both defaults, prefilled a new SSH profile and kept edits local to that profile.
-- [x] Linux - 0.5.2, UI tests saved both defaults, prefilled a new SSH profile and kept edits local to that profile.
-- [x] macOS - 0.5.2, UI tests saved the username and key, prefilled a new SSH profile and verified that editing it left saved servers unchanged.
-
-### Adding a key to the SSH agent after sign-in
-
-**DONE**
-
-On Linux, Windows and macOS, offer to add a key to the local SSH agent after a successful sign-in with that key if the agent is already running. This lets users reuse it for later connections. Declining should leave the current session and the agent's keys unchanged.
-
-**Verification.** On Linux, Windows and macOS, sign in with a key while the agent is running with no keys loaded. Decline the offer and check that the agent stays empty. Accept on the next sign-in and check that the key appears. With the agent stopped, no offer should appear.
-
-- [x] Windows - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
-- [x] Linux - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
-- [x] Windows Sandbox - 0.5.2, tested against an empty Windows OpenSSH service. Declining kept it empty, accepting added one matching key and signing in again reused it after the key file was encrypted.
-- [x] Linux - 0.5.2, repeated the same sign-ins with an isolated OpenSSH `ssh-agent`. Only the accepted key appeared and the next sign-in used it.
-- [x] macOS - 0.5.2, declining left a disposable OpenSSH agent empty. Accepting added only the test key. The next sign-in reused it after the key file was encrypted.
-
-### Terminal profiles when importing sessions from XML
-
-**DONE**
-
-The importer currently copies appearance settings into each connection without saving the named terminal profile for reuse. Preserve how each session gets its appearance and respect the fields selected in **Import settings**.
-
-- If a session uses a named terminal profile, copy it once to **Terminal profiles** under its original name. Assign that copy to every imported server that used the profile and make it available to other servers.
-- Keep manual settings under **Individual overrides** for that server. Do not create or assign a profile just because the values match.
-
-**Verification.** Import two sessions that share a named terminal profile and a third with the same appearance set manually. Check that the first two share one copy under the original name and the third has only manual overrides.
-
-- [x] Windows - 0.5.2, the XML tests linked two sessions to one named profile, kept matching manual values independent and checked field exclusions and name conflicts.
-- [x] Linux - 0.5.2, the XML tests linked two sessions to one named profile, kept matching manual values independent and checked field exclusions and name conflicts.
-- [x] macOS - 0.5.2, the XML import test reloaded two sessions linked to one named profile. Changing its font size from 21 to 18 left the manual setting at 21.
-
-### Visible branches in the server tree
-
-**DONE**
-
-In **Server list**, indentation alone makes it hard to tell which folder contains a server. Follow the [tree mockup](docs/images/roadmap/sidebar-trees.webp) for both servers and saved commands.
-
-- Use consistent indentation, folder icons and disclosure arrows. Draw fine vertical lines with short branches to the children of each folder. End each line at its last visible child. Give servers and commands distinct icons.
-- Update the lines when filtering or collapsing a branch. Keep checkboxes aligned and preserve group selection, keyboard navigation, context menus and the optional username and address line.
-- Use compact rows by default, with the same height for folders and servers. **Show login and address** switches the whole tree between compact and two-line rows. Keep the checkbox display toggle next to the sort menu and the selection checkbox above the column it controls.
-- Keep the same three buttons regardless of the double-click setting. Use a terminal for SSH on the left, a rectangle with a horizontal divider for both tabs in the middle and a folder for SFTP on the right. Show only actions supported by the profile.
-- In **Saved commands**, group **New** and **Open TOML** on the left with an icon for each action. Keep **Refresh** on the right. Scroll all commands in one list below the search field and buttons. Keep the scroll position when returning from the editor.
-
-**Verification.** Expand two nested folders, each with a server of the same name. Search for that name, then collapse one folder. In both themes the remaining server should be easy to trace to its parent, with no stray lines.
-
-- [x] Windows - 0.5.2, 22 sidebar and selection tests passed, including branch endpoints, filtering identical names and collapsing a nested folder in both themes, and reopening a command folder.
-- [x] Linux - 0.5.2, 22 sidebar and selection tests passed, including branch endpoints, filtering identical names and collapsing a nested folder in both themes, and reopening a command folder.
-- [x] Windows - 0.5.2, 51 tests passed. Checked both row heights, checkbox alignment, selection at minimum width and all three launch modes after changing the double-click setting. SFTP opened above SSH. **New**, **Open TOML** and **Refresh** worked. **Back to commands** restored the exact position of the last row with 40 and 55 commands. `packaging/Test-Install.ps1` installed the guide images in both languages.
-- [x] Linux - 0.5.2, Debian 12 with DejaVu Sans. All 50 tests passed in each language. At 14 rem, **Select all** and **Deselect** fit between the master checkbox and trash button. Checked both row heights, the checkbox column and all three connection modes. SFTP opened above SSH. **New**, **Open TOML** and **Refresh** worked. **Back to commands** restored the last row with 40 and 55 commands.
-- [x] macOS - 0.5.2, 29 tests passed, including both row heights, aligned checkboxes and all three connection modes. SFTP opened above SSH. With 55 commands, **Back to commands** restored the last row. In the native window, scrolling and dragging the scrollbar left search and actions in place. Both languages and themes checked.
-- [x] macOS - 0.5.2 build `b3d20ea`. At 14 rem in English and Russian, both buttons fit between the master checkbox and trash button on one row. They selected all four servers and cleared the selection. Widening the sidebar restored **Clear selection** and **Снять всё** in place of **Deselect** and **Снять**.
-
-### Fast sidebar resizing
-
-**DONE**
-
-Use the release position when dragging the edge of the servers and commands sidebar. Even if the system delivers only one move, the sidebar should resize by the full drag distance. Preserve width limits, arrow keys and double-click reset.
-
-- [x] Windows - 0.5.2, a single GPUI move widened pinned and floating sidebars on either side by 96 px from minimum width. Narrowing followed the release position and stopped at the minimum when dragged past it.
-- [x] Linux - 0.5.2, under Xvfb the GPUI test widened both pinned and floating sidebars on either side by 96 px. A 45 px move followed by release at 80 px narrowed them by 80 px. Further dragging stopped at the minimum.
-- [x] macOS - 0.5.2, a single 96 px move changed the width from 224 to 320 px on either side. Quick drags in the native window resized the sidebar from 14 to 20 rem, back to 14 and then to 19 rem.
-
-### Icons on the bottom and vertical toolbars
-
-**DONE**
-
-Use the same icon for each action on the bottom toolbar, between panes and in the pane menu. Place the icon on the left of the command name and the shortcut on the right. Hide all names when one stops fitting. If any shortcut no longer fits, keep only the icons across the row. Always show the name and assigned shortcut on hover, including the reason when an action is unavailable.
-
-- [x] Windows - 0.5.2, GPUI tests in English and Russian covered widths from 336 to 1600 px at 100%, 125%, 150% and 200% scale. D3D11 snapshots at 150% showed all F2-F8 buttons switching layouts together without clipping text. Tooltips included the action and key, plus the reason for disabled commands.
-- [x] Linux - 0.5.2, in English and Russian Xvfb windows, narrowing from 1400 to 560 and 336 px hid titles first, then keys. Both returned when widened. The F2 tooltip requested a single item and enabled F3 showed its title and key.
-- [x] macOS - 0.5.2, from 336 to 1400 px the whole row switched together in both languages, with icons on the left and shortcuts on the right. Checked tooltips for enabled and disabled actions, reordered buttons, a command without a shortcut and matching icons between panes.
-
-### Five main menus
-
-**DONE**
-
-Keep **File**, **Edit**, **View**, **Window** and **Help** on the menu bar. Move **Network** and **Tools** under **File**, and **Selection** and **Search** under **Edit**. Put **Settings** under **View** on Windows and Linux. On macOS group settings, version information and update checks in **Itinavis**. Keep shortcuts and the visibility and order of commands in each group.
-
-- [x] Windows - 0.5.2, GPUI tests opened a new tab from File with the mouse, Tools with Alt and the arrow keys, and Selection with F10 and the arrow keys. Enter marked both files. Focus returned to the workspace after each command.
-- [x] Linux - 0.5.2, Edit > Selection marked all 17 items in English and Russian Xvfb windows. After loading a custom layout in GPUI, the Insert command was hidden, Ctrl+A preceded Shift+Space and Enter marked both test files.
-- [x] macOS - 0.5.2, the native menu switched from Russian to English without restarting. Opened settings and About with the update button from the application menu, and Search and Server list from submenus. F3 still opened a file after hiding the viewer command. A two-window test verified dispatch to the active window.
-
-### Server list context menu
-
-**DONE**
-
-Allow users to select several servers by dragging across rows in the sidebar with the right mouse button held down. Open the context menu on release.
-
-Right-clicking a selected server should open the menu for the entire selection. Right-clicking an unselected server should select just that server. Show the number of selected servers in the menu and keep their order in the folder when opening connections.
-
-Put the connection commands first. Each command should apply to all selected servers that support it.
-
-| Command | Where connections open |
-| --- | --- |
-| Connect in tabs | One SSH terminal tab per server in the current pane. |
-| Open SFTP tabs | One SFTP file tab per server in the current pane. |
-| Connect in a new window | All selected sessions as tabs in one new window. |
-| Connect in a new tab group | All selected sessions as tabs in one new pane alongside the current pane. |
-
-Group the remaining actions by purpose and show only those that apply to the selection.
-
-- **Profiles and folders** - cut, copy, export selected profiles and create a desktop shortcut where supported.
-- **Reset appearance** - restore the default terminal appearance for one or more selected servers in a single action.
-- **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
-
-- [x] Windows - 0.5.2, dragging with the right button opened the menu on release. Tests checked SSH and SFTP tab order, a single new window or pane, search, refresh, copying, moving, export and the arguments read back from a `.lnk` file.
-- [x] Linux - 0.5.2, the same menu and selection tests passed. A `.desktop` file kept the workspace path and profile ID. Starting with `--server 42` opened the matching SSH tab.
-- [x] macOS - 0.5.2, dragging with the secondary button opened the menu on release. The menu showed two servers and no desktop shortcut. UI tests checked SSH and SFTP tab order, one window or pane, copying, moving and the contents of the exported file.
-
-### Resetting terminal appearance for several servers
-
-**DONE**
-
-A server can keep using a large font after the user reduces the default font size. It may be unclear why this happens. The font size set manually or in the assigned terminal profile takes precedence. Today the user has to open each server’s settings separately and choose **Inherit appearance**.
-
-In **Server list**, let users select the affected servers, right-click any of them and choose **Reset appearance**. Clear the terminal profile assignment and manual appearance overrides for the entire selection. Keep the saved terminal profiles, unselected servers and all other connection settings unchanged.
-
-**Verification.** Set a large font manually on five servers and through a shared terminal profile on two more. Reset all five and one of the two that share the profile. Open new sessions and check that the six selected servers use the default font and follow subsequent changes to its size. The seventh should still use the large font from the shared profile.
-
-- [x] Windows - 0.5.2, after saving and reloading seven servers, all six reset profiles followed the global font size from 14 to 18. The seventh stayed at 31. The shared design and connection settings were unchanged.
-- [x] Linux - 0.5.2, after saving and reloading seven servers, all six reset profiles followed the global font size from 14 to 18. The seventh stayed at 31. The shared design and connection settings were unchanged.
-- [x] macOS - 0.5.2, after saving and reloading seven servers, six followed the default font size from 14 to 18. The seventh stayed at 31. The shared profile and connection settings were unchanged.
 
 ## 0.5.3 - Terminal controls
 
@@ -420,6 +266,14 @@ Inside **Docker**, let users open an item as a folder, navigate up and down the 
 Explore opening a terminal in the selected running Docker container directly from the file pane, both locally and over SSH. If the container has no shell, keep file browsing available.
 
 ## Possible issues
+
+### Administrator prompt during Windows updates
+
+**CHECKING**
+
+In Windows Sandbox, the corrected updater ran in `C:\Program Files\Itinavis` without error `1639`. The update from 0.5.1 to 0.5.2 preserved the SSH plugin, shortcuts and taskbar pin. Windows skipped the prompt because Itinavis was already running as administrator.
+
+- [ ] Windows - install 0.5.2 **For all users** and launch it from the Start menu without elevation. When a newer signed build is available, select **Install and restart**. Decline the administrator prompt and check that the old version still runs. Retry, approve the prompt and check that the new version opens.
 
 ### Signature checks before publication
 
