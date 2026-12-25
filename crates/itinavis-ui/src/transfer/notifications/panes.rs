@@ -175,6 +175,85 @@ async fn f5_in_duplicate_local_panes_asks_before_creating_a_copy(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+async fn same_folder_copy_only_replaces_the_named_copy_after_confirmation(cx: &mut TestAppContext) {
+    let source = tempfile::tempdir().unwrap();
+    let folder = Location {
+        path: source.path().into(),
+        source: Arc::new(itinavis_files::LocalFiles),
+    };
+    let original = source.path().join("original.txt");
+    let copy = source.path().join("copy.txt");
+    fs::write(&original, b"source data").unwrap();
+    fs::write(&copy, b"earlier copy").unwrap();
+    let (window, w) = workspace(cx, &folder).await;
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        w.update(cx, |w, cx| {
+            w.settings.buttons = true;
+            let peer = w.split_leaf(0, Axis::Columns);
+            w.add_files(peer, folder.clone(), win, cx);
+            w.select_tab(0, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (index, replace) in [false, true].into_iter().enumerate() {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.within(("body", 0usize))
+                .click(Arc::<Path>::from(original.as_path()), cx);
+            if replace {
+                win.press("f5", cx);
+            } else {
+                win.within("function-keys").click("common.copy", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find("tx-name").value(), Some("original.txt"));
+            win.click("tx-name", cx);
+            win.press("secondary-a", cx);
+            win.input("copy.txt", cx);
+            win.render_frame(cx);
+            assert_eq!(win.find("tx-name").value(), Some("copy.txt"));
+            win.click("ok", cx);
+        })
+        .unwrap();
+        wait_for(cx, &w, |w| {
+            w.transfers
+                .jobs
+                .get(index)
+                .is_some_and(|job| job.last_question.is_some())
+        });
+        assert_eq!(fs::read(&copy).unwrap(), b"earlier copy");
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("transfer.conflict.replace").visible());
+            win.click(
+                if replace {
+                    "transfer.conflict.replace"
+                } else {
+                    "transfer.queue.cancel_job"
+                },
+                cx,
+            );
+        })
+        .unwrap();
+        super::finish(cx, &w);
+        let expected: &[u8] = if replace {
+            b"source data"
+        } else {
+            b"earlier copy"
+        };
+        assert_eq!(fs::read(&copy).unwrap(), expected);
+        assert_eq!(fs::read(&original).unwrap(), b"source data");
+        assert_eq!(fs::read_dir(source.path()).unwrap().count(), 2);
+    }
+}
+
+#[gpui_kit::test]
 async fn footer_duplicates_a_folder_and_file_without_renaming_children(cx: &mut TestAppContext) {
     let source = tempfile::tempdir().unwrap();
     let root = source.path();

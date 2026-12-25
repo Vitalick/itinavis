@@ -248,12 +248,12 @@ Keep the tab after an SSH session ends and show a reconnection hint. When the di
 
 ### Copying in the same folder
 
-**CHECKING**
+**DONE**
 
 When two panes show the same local folder, allow **F5** and the **Copy** button in the bottom bar. In **Ask** mode, offer to keep both items, name the copy, skip or cancel when names match. Allow replacement only for different files. Prefer a different writable folder when available and keep moves onto the same item blocked.
 
 - [x] macOS - 0.5.3, the bottom button created a numbered copy after **Keep both**. F5 allowed replacing the separate copy. Its contents matched the original. Tests covered four layouts, custom names, cancellation and copying a folder and a file.
-- [ ] Windows and Linux - show the same local folder in two panes. Use **F5** and the bottom button to keep both files, choose another name, replace the separate copy and cancel. Check the contents and verify that the original is unchanged.
+- [x] Windows and Linux - 0.5.3 UI tests used F5 and the bottom button with both panes in one folder. Kept both files and created a named copy. Cancellation preserved the old copy, confirmation replaced only the copy, and the original stayed byte-for-byte identical.
 
 ## 0.5.4 - Settings and tools
 
