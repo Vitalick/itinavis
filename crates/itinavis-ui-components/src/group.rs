@@ -1,7 +1,7 @@
 use crate::Button;
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, StyleRefinement,
-    Styled, Window, div, prelude::FluentBuilder,
+    Styled, Window, div, prelude::FluentBuilder, px,
 };
 use gpui_kit::{
     base::LogicalStyledExt,
@@ -76,6 +76,33 @@ impl Styled for ButtonGroup {
         &mut self.style
     }
 }
+
+#[derive(IntoElement)]
+struct JoinedButton(Button);
+
+impl RenderOnce for JoinedButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (button, edge) = self.0.resolve(window, cx);
+        // The left neighbour owns the single divider. Repaint it in the
+        // active colour without moving the label or resizing the hit box.
+        div()
+            .relative()
+            .flex()
+            .min_w_0()
+            .child(button)
+            .when_some(edge, |d, color| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(-1.))
+                        .top_0()
+                        .bottom_0()
+                        .w(px(1.))
+                        .bg(color),
+                )
+            })
+    }
+}
 impl RenderOnce for ButtonGroup {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let n = self.buttons.len();
@@ -89,14 +116,19 @@ impl RenderOnce for ButtonGroup {
             .children(self.buttons.into_iter().enumerate().map(|(i, b)| {
                 let selected = b.is_selected();
                 let position = if rtl { n - 1 - i } else { i };
-                b.toggled(selected)
+                let button = b
+                    .toggled(selected)
                     .when_some(self.size, |b, size| b.with_size(size))
                     .when_some(self.variant, |b, v| b.with_variant(v))
                     .when(self.disabled, |b| b.disabled(true))
                     .when(self.compact, |b| b.compact())
                     .when(self.outline, |b| b.outline())
-                    .when(position > 0, |b| b.rounded_l_none().border_l_0())
-                    .when(position + 1 < n, |b| b.rounded_r_none())
+                    .when(position + 1 < n, |b| b.rounded_r_none());
+                if position > 0 {
+                    JoinedButton(button.rounded_l_none().border_l_0()).into_any_element()
+                } else {
+                    button.into_any_element()
+                }
             }))
     }
 }

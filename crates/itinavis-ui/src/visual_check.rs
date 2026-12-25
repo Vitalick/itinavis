@@ -154,14 +154,27 @@ fn server_menu_ru() {
     workspace_snapshots(Sample::Servers("ru"));
 }
 
+#[test]
+#[ignore = "Run alone on a Windows desktop with D3D11"]
+fn saved_commands_en() {
+    workspace_snapshots(Sample::SavedCommands("en"));
+}
+
+#[test]
+#[ignore = "Run alone on a Windows desktop with D3D11"]
+fn saved_commands_ru() {
+    workspace_snapshots(Sample::SavedCommands("ru"));
+}
+
 #[derive(Clone, Copy)]
 enum Sample {
     Workspace,
     Plugins,
     Servers(&'static str),
+    SavedCommands(&'static str),
 }
 
-fn server_samples() {
+fn server_samples(language: &str) {
     use crate::settings::{config_file, write_json};
     use serde_json::json;
     let servers = [
@@ -195,7 +208,12 @@ fn server_samples() {
     write_json(
         &config_file("terminal-commands.json").unwrap(),
         &json!({
-            "Git/Status":"git status","Git/History":"git log","System/Memory":"free -h"
+            "Git/Status": {
+                "body": "git -C \"{{value}}\" status\ngit -C \"{{value}}\" diff --stat",
+                "prompt": if language == "ru" { "Путь к папке" } else { "Folder path" }
+            },
+            "Git/History":"git log",
+            "System/Memory":"free -h"
         }),
     )
     .unwrap();
@@ -203,15 +221,17 @@ fn server_samples() {
 
 fn workspace_snapshots(sample: Sample) {
     let (send, receive) = mpsc::channel::<Result<(), String>>();
-    application().with_assets(assets::AllAssets).run(move |cx| {
+    application().with_assets(crate::icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
+        crate::icons::init(cx);
         bind_keys(cx);
         cx.set_reduce_motion(true);
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
-            Sample::Servers(language) => {
-                server_samples();
+            Sample::Servers(language) | Sample::SavedCommands(language) => {
+                server_samples(language);
+                settings.command = true;
                 language
             }
             _ => "ru",
@@ -231,7 +251,7 @@ fn workspace_snapshots(sample: Sample) {
             ))),
             ..Default::default()
         };
-        let english = matches!(sample,Sample::Servers("en"));
+        let english = matches!(sample,Sample::Servers("en") | Sample::SavedCommands("en"));
         let opened = gpui_kit::open_window(options, cx, move |win, cx| {
             let source = Arc::new(Examples);
             let folder = |path: &str| Location {
@@ -271,6 +291,11 @@ fn workspace_snapshots(sample: Sample) {
                         .update(cx, |p, cx| p.set_server_name(server.into(), cx));
                 }
                 w.select_tab(0, win, cx);
+                if matches!(sample, Sample::SavedCommands(_)) {
+                    let slot = w.files.get_mut(&0).unwrap();
+                    let folder = slot.pane.read(cx).folder().clone();
+                    slot.session = Some(crate::remote::Live::for_test("Demo", folder));
+                }
             });
             w
         });
@@ -279,7 +304,7 @@ fn workspace_snapshots(sample: Sample) {
                 let (window, workspace) = opened.await.map_err(|e| e.to_string())?;
                 // Hidden windows don't receive the initial Windows size
                 // notification until a resize creates the D3D render target.
-                let height = if matches!(sample, Sample::Servers(_)) { 1000. } else { 860. };
+                let height = if matches!(sample, Sample::Servers(_) | Sample::SavedCommands(_)) { 1000. } else { 860. };
                 cx.update_window(window, |_, win, _| win.resize(size(px(1400.), px(height))))
                     .map_err(|e| e.to_string())?;
                 let mut ready = false;
@@ -311,8 +336,8 @@ fn workspace_snapshots(sample: Sample) {
                     });
                 });
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-                if let Sample::Servers(language) = sample {
-                    return server_snapshots(cx, window, &workspace, &output, language).await;
+                if let Sample::Servers(language) | Sample::SavedCommands(language) = sample {
+                    return server_snapshots(cx, window, &workspace, &output, language, matches!(sample, Sample::SavedCommands(_))).await;
                 }
                 if matches!(sample, Sample::Plugins) {
                     cx.update_window(window, |_, win, cx| {
@@ -619,6 +644,7 @@ async fn server_snapshots(
     workspace: &gpui_kit::Entity<Workspace>,
     output: &Path,
     language: &str,
+    saved_commands: bool,
 ) -> Result<(), String> {
     cx.update_window(window, |_,win,cx|{
                         workspace.update(cx,|w,cx|{
@@ -636,7 +662,7 @@ async fn server_snapshots(
             .update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 win.try_find(("server", 13usize)).is_some()
-                    && win.try_find("saved-command-2").is_some()
+                    && win.try_find("saved-command-System/Memory").is_some()
             })
             .map_err(|e| e.to_string())?
         {
@@ -648,30 +674,56 @@ async fn server_snapshots(
             Appearance::Dark.apply(win, cx);
         }
         win.render_frame(cx);
-        win.click("server-check-mode", cx);
+        if !saved_commands {
+            let original = win.scale_factor();
+            for scale in [1., 1.25, 1.5, 2.] {
+                win.set_scale_factor(scale);
+                win.render_frame(cx);
+                let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+                for (id, name) in [
+                    (11usize, "server-ssh"),
+                    (12, "server-both"),
+                    (13, "server-files"),
+                ] {
+                    use image::GenericImageView;
+                    let rect = win.find(("server-ssh", id)).bounds();
+                    let last = win.find(("server-files", id)).bounds();
+                    let pos = win.find((name, id)).bounds().center();
+                    win.simulate_mouse_move(pos, cx);
+                    win.render_frame(cx);
+                    win.render_frame(cx);
+                    let shot = win.render_to_image().unwrap();
+                    shot.view(
+                        edge(rect.left()) - 4,
+                        edge(rect.top()) - 4,
+                        edge(last.right() - rect.left()) + 8,
+                        edge(rect.size.height) + 8,
+                    )
+                    .to_image()
+                    .save(output.join(format!(
+                        "debug/buttons-{language}-{}-{id}.png",
+                        (scale * 100.) as u32
+                    )))
+                    .unwrap();
+                }
+            }
+            win.set_scale_factor(original);
+            win.render_frame(cx);
+            win.click("server-check-mode", cx);
+            win.render_frame(cx);
+            win.click(("check-server", 11usize), cx);
+            win.click(("check-server", 12usize), cx);
+            win.render_frame(cx);
+            win.right_click(("server-files", 12usize), cx);
+            return;
+        }
+        win.click("saved-command-Git/Status", cx);
         win.render_frame(cx);
-        win.click(("check-server", 11usize), cx);
-        win.click(("check-server", 12usize), cx);
+        win.click("snippet.value", cx);
+        win.input("./project", cx);
         win.render_frame(cx);
-        use image::GenericImageView;
-        let panel = win.find("library-panel").bounds();
-        let scale = win.scale_factor();
-        let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
-        win.render_to_image()
-            .map_err(|e| e.to_string())?
-            .view(
-                edge(panel.left()),
-                edge(panel.top()),
-                edge(panel.size.width),
-                edge(panel.size.height),
-            )
-            .to_image()
-            .save(output.join(format!("debug/saved-commands-{language}.png")))
-            .map_err(|e| e.to_string())?;
-        win.right_click(("server-files", 12usize), cx);
-        Ok::<_, String>(())
     })
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| e.to_string())?;
     for _ in 0..5 {
         cx.background_executor()
             .timer(Duration::from_millis(50))
@@ -681,9 +733,28 @@ async fn server_snapshots(
     }
     cx.update_window(window, |_, win, _| {
         use image::GenericImageView;
+        if saved_commands {
+            let panel = win.find("library-panel").bounds();
+            assert!(win.find("snippet.insert").bounds().bottom() <= panel.bottom());
+            assert_ne!(win.find("snippet.insert").disabled(), Some(true));
+            let scale = win.scale_factor();
+            let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+            return win
+                .render_to_image()
+                .map_err(|e| e.to_string())?
+                .view(
+                    edge(panel.left()),
+                    edge(panel.top()),
+                    edge(panel.size.width),
+                    edge(panel.size.height),
+                )
+                .to_image()
+                .save(output.join(format!("debug/saved-commands-{language}.png")))
+                .map_err(|e| e.to_string());
+        }
         let menu = win.find("popup-menu").bounds();
         let panel = win.find("server-list").bounds();
-        let commands = win.find("saved-command-2").bounds();
+        let commands = win.find("saved-command-System/Memory").bounds();
         win.within("popup-menu")
             .find_by_label(&itinavis::label("server.actions.reset"));
         let image = win.render_to_image().map_err(|e| e.to_string())?;

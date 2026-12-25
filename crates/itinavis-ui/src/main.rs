@@ -6,6 +6,7 @@ mod bookmarks;
 mod commands;
 mod controls;
 mod editor;
+mod icons;
 mod launch;
 mod linked;
 #[cfg(target_os = "macos")]
@@ -1110,6 +1111,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        icons::use_window_scale(window, cx);
         if cx.platform_info().is_mac() {
             self.sync_native_menu(window, cx);
         }
@@ -1527,8 +1529,9 @@ fn main() {
     });
     let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
     itinavis_plugins::registry();
-    application().with_assets(assets::AllAssets).run(move |cx| {
+    application().with_assets(icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
+        icons::init(cx);
         bind_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

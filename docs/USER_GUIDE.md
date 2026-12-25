@@ -709,24 +709,30 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 [Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
-**Edit a saved command in an empty window**
+**Create or edit a saved command**
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
-2. Close the last tab. Click **Saved commands** below **Server list** on the left. In a narrow sidebar, the panel title shortens to **Commands**. Click either button again to hide just its list.
-3. Select a command or click **New**. The editor takes the place of the list. Edit the name and command, then click **Save**. Use a name like `Tools/Network/Ping` to put the command in nested folders. Click the folder arrows to show or hide their contents. Confirm if you are replacing an existing entry.
-4. If the sidebar closed, open **Saved commands** again. Click **Back to commands** to return to the same search and scroll position. Select the command to verify the saved text.
-5. Click **Back to commands**. Scroll through the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. Click **Refresh** on the right to reload the saved commands and return to the top.
+2. Click **Saved commands** below **Server list** on the left. This works even after you close the last tab. In a narrow sidebar, the title shortens to **Commands**. Open both lists to stack them vertically. Pin either list or both to keep them in view.
+3. Click **New** or select a command and click the pencil (**Edit command**) beside its name below the tree. In **Folder/Name**, enter a name like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
+4. In **Command**, enter one or more lines. For example, enter `git -C "{{value}}" status` and `git -C "{{value}}" diff --stat` on separate lines. Adding `{{value}}` reveals **Parameter prompt (optional)**. Enter `Folder path` or leave the prompt blank to use the standard field.
+5. Click **Save** and confirm any replacement. Check the name, lines and prompt below the tree. **Back to commands** leaves the editor without saving. Templates are stored in plain text in the workspace. Keep secrets out of them.
 
-![Saved commands with New and Open TOML on the left and Refresh on the right](images/saved-commands-en.png)
+![Git/Status selected above a two-line preview, a Folder path field and Insert into draft](images/saved-commands-en.png)
+
+**Find a command and insert it into a draft**
+
+1. Open a folder or terminal with an editable command field. Turn off **Direct input** if it is active.
+2. In **Saved commands**, expand a folder with its arrow or use **Search by name or text**. A search for `Status` shows the folder of each match, even in collapsed folders. Select `Git/Status` and clear the search. Check that the same command is selected in its folder.
+3. Scroll through the preview below the tree. For a template with `{{value}}`, enter the value once, for example `./project`. It replaces every occurrence literally.
+4. Click **Insert into draft**. Check the text, indentation, line breaks and recipients before sending. Insertion alone leaves the command unsent.
+
+Scroll the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. **Refresh** reloads saved commands and returns to the top. Click a sidebar button again to hide just its list.
 
 **Review commands from a TOML file**
 
 1. In **Saved commands**, click **Open TOML** next to **New** and select a copy of `sessions.toml` that contains commands.
-2. Look for entries marked **TOML**. Open one and review its text. The saved commands stay unchanged until you click **Save**.
-
-**Insert into draft** becomes available when a folder or terminal has an editable command field.
-
-Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
+2. Select a temporary entry marked **TOML** and review the preview. Opening the file leaves saved commands unchanged.
+3. To keep this command, click **Edit command**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 

@@ -1199,7 +1199,11 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
     keys(
         cx,
-        &["#commands-library", "#saved-command-0", "#snippet.insert"],
+        &[
+            "#commands-library",
+            "#saved-command-Tools/Echo",
+            "#snippet.insert",
+        ],
     );
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));

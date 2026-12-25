@@ -244,7 +244,10 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         assert!(refresh.right() <= win.find("library-panel").bounds().right());
     })
     .unwrap();
-    for (count, last) in [(55, "saved-command-54"), (40, "saved-command-39")] {
+    for (count, last) in [
+        (55, "saved-command-Z/Command 54"),
+        (40, "saved-command-Z/Command 39"),
+    ] {
         write_commands(count);
         click(cx, "snippet-refresh");
         let (toolbar, last_row) = cx
@@ -252,8 +255,8 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
                 win.render_frame(cx);
                 assert!(win.try_find("snippet-prev").is_none());
                 assert!(win.try_find("snippet-next").is_none());
-                assert!(win.find("saved-command-0").visible());
-                assert!(win.find("saved-command-4").visible());
+                assert!(win.find("saved-command-A").visible());
+                assert!(win.find("saved-command-Tools/Echo").visible());
                 let toolbar = win.find("snippet-refresh").bounds();
                 win.scroll(
                     "library-content",
@@ -277,26 +280,30 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         .unwrap();
     }
     click(cx, "snippet-refresh");
-    click(cx, "command-folder-4-0");
+    click(cx, "saved-folder-Tools");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.try_find("saved-command-4").is_none());
+        assert!(win.try_find("saved-command-Tools/Echo").is_none());
     })
     .unwrap();
-    click(cx, "command-folder-4-0");
-    click(cx, "saved-command-4");
+    click(cx, "saved-folder-Tools");
+    click(cx, "saved-command-Tools/Echo");
     let check = |cx: &mut TestAppContext, empty: bool| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert_eq!(workspace.read(cx).files.is_empty(), empty);
             assert!(win.try_find("server-list").is_none());
             assert!(win.find("library-panel").visible());
-            assert_ne!(win.find("editor.save").disabled(), Some(true));
+            assert_ne!(win.find("snippet.edit").disabled(), Some(true));
+            assert!(win.find("saved-command-Tools/Echo").visible());
+            assert!(win.find("snippet.preview").visible());
+            assert!(win.try_find("editor.save").is_none());
             assert_eq!(win.find("snippet.insert").disabled() == Some(true), empty);
         })
         .unwrap();
     };
     check(cx, true);
+    click(cx, "snippet.edit");
     cx.update_window(window, |_, win, cx| {
         let select_all = if cx.platform_info().is_mac() {
             "cmd-a"
@@ -317,9 +324,9 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     let layout = |cx: &mut TestAppContext, editing| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert_eq!(win.try_find("snippet.back").is_some(), editing);
-            assert_eq!(win.try_find("snippet.insert").is_some(), editing);
-            assert_eq!(win.try_find("saved-command-4").is_none(), editing);
+            assert_eq!(win.try_find("editor.save").is_some(), editing);
+            assert_eq!(win.try_find("snippet.insert").is_none(), editing);
+            assert_eq!(win.try_find("saved-command-Tools/Echo").is_none(), editing);
             let w = workspace.read(cx);
             (
                 win.find("library-panel").bounds(),
@@ -328,12 +335,13 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         })
         .unwrap()
     };
-    let before = layout(cx, true);
+    let before = layout(cx, false);
     for (button, editing) in [
+        ("snippet.edit", true),
         ("snippet.back", false),
         ("snippet.new", true),
         ("snippet.back", false),
-        ("saved-command-4", true),
+        ("saved-command-Tools/Echo", false),
     ] {
         click(cx, button);
         assert_eq!(layout(cx, editing), before);
@@ -348,7 +356,7 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     let import = temp.path().join("sessions.toml");
     std::fs::write(
         &import,
-        "name='Test'\n[[commands]]\nname='Location'\nbody='pwd'",
+        "name='Test'\n[[commands]]\nname='Location'\nbody='pwd'\n[[commands]]\nname='A'\nbody='echo imported'",
     )
     .unwrap();
     click(cx, "snippet.import");
@@ -358,7 +366,7 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         win.render_frame(cx);
         assert!(
             win.within("library-panel")
-                .find_by_label("Location")
+                .find_by_label("TOML · Location")
                 .visible()
         );
     })
@@ -367,6 +375,20 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         crate::settings::read_json::<serde_json::Value>(&path).unwrap(),
         saved
     );
+    click(cx, "imported-command-A");
+    click(cx, "snippet.edit");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("delete").disabled(), Some(true));
+    })
+    .unwrap();
+    click(cx, "snippet.back");
+    click(cx, "imported-command-Location");
+    click(cx, "snippet.edit");
+    click(cx, "editor.save");
+    let updated: serde_json::Value = crate::settings::read_json(&path).unwrap();
+    assert_eq!(updated["Location"], "pwd");
+    assert_eq!(updated["A"], saved["A"]);
     click(cx, "commands-library");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);

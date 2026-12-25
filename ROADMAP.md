@@ -27,6 +27,7 @@ Fix how Itinavis launches the installer so Windows displays a UAC prompt when el
 
 - [x] Windows Sandbox - the `0.5.1-test` build with the corrected updater from `a5ee884` updated to 0.5.2 from `C:\Program Files\Itinavis` without error `1639`. The SSH plugin, shortcuts and taskbar pin were preserved. Itinavis was already running as administrator, so the UAC prompt could not be tested.
 - [x] Windows Sandbox - reproduced `1639` on 0.5.1. Running the test 0.5.3 MSI directly in quiet mode preserved `C:\Program Files\Itinavis`, machine scope, both shortcuts and the SSH plugin.
+- [x] Windows Sandbox - installed the 0.5.2 and 0.5.3 test MSIs in sequence as SYSTEM with `ALLUSERS=1`. Exit code 0, same machine installation folder, shortcut hashes and SSH plugin.
 - [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
 - [x] Windows - 19 updater tests passed on 0.5.3, including spaces and Cyrillic in paths, installation scope and package signatures.
 - [ ] Windows - from an unelevated all-users installation of 0.5.3, decline and then accept UAC for a newer signed release. Expect 0.5.3 to reopen after cancellation and the new version to start with normal privileges after approval.
@@ -82,7 +83,7 @@ Use the name of the shell launched for each local terminal as its default tab ti
 **Verification.** On macOS or Linux, launch Itinavis with `SHELL=/bin/zsh` or `SHELL=/bin/bash` pointing to an installed shell. With no saved shell preference, open a local terminal and restore the tab after restarting Itinavis. The tab should show `zsh` or `bash` both times.
 
 - [x] Windows - 0.5.3 tests covered shell names, duplicate numbering and custom tab names.
-- [x] Linux - with `SHELL=/bin/bash` on 0.5.3 the shell selection and restoration test returned `bash` both times.
+- [x] Linux - on 0.5.3 under X11 with `SHELL=/bin/bash` and no saved choice the tab showed `bash` both at launch and after restarting the application.
 - [ ] macOS - launch and restore with `SHELL=/bin/zsh` and no saved choice. Expect `zsh` as the title.
 
 ### Show the Windows shell name before launch
@@ -121,15 +122,18 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 ### Saved commands sidebar design
 
-**IN PROGRESS**
+**CHECKING**
 
 **Saved commands** currently shows four entries per page. Folder names are part of each label, and the editor opens in place of the list. Start with the [folder tree and separate preview](docs/images/roadmap/sidebar-trees.webp). Keep one row per command so a long script leaves room to browse other names.
 
 Before implementation, try the layout with **Server list** pinned above it, a multiline command and a parameter prompt. Keep editing inside **Saved commands** without changing the workspace width. Keep the selected command and its folder visible while reading the command.
 
+- [x] Windows and Linux - 0.5.3 UI tests covered a long command, parameter and editor in the narrow sidebar below pinned servers. Checked both localized screenshots on Windows.
+- [ ] macOS - pin both panels and check the title, preview, parameter and editor in a narrow sidebar.
+
 ### Finding and using saved commands
 
-**IN PROGRESS**
+**CHECKING**
 
 - Implement the chosen layout. Show the folder structure of existing names such as `Git/Status`. Keep commands without a folder easy to find. Search names and command text across folders and show the folder for each match.
 - Keep creating and editing templates separate from using them. Show the full command below the tree with line breaks, indentation and scrolling. Keep the parameter field near **Insert into draft** when needed. Preserve the text and line breaks in the draft and leave it unsent.
@@ -137,23 +141,35 @@ Before implementation, try the layout with **Server list** pinned above it, a mu
 
 **Verification.** In a narrow sidebar, find two commands named `Status` in different folders. Choose the multiline one, insert it into a draft and compare every line with the preview. Clear the search and check that the same command is still selected in its folder.
 
+- [x] Windows and Linux - 0.5.3 tests found both `Status` commands, checked draft lines and indentation, restored selection and saved individual temporary TOML commands.
+- [ ] macOS - repeat the duplicate-name search and insertion, check selection and save one TOML entry.
+
 ### Prompts for saved command parameters
 
-**IN PROGRESS**
+**CHECKING**
 
 Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
 
+- [x] Windows and Linux - 0.5.3 tests covered saving and changing prompts, literal substitution and reading existing templates.
+- [ ] macOS - edit a prompt, reopen the command and check insertion with a parameter and with an old template.
+
 ### Icons on low-density displays
 
-**IN PROGRESS**
+**CHECKING**
 
 Provide a small-size variant for each icon. At 100% scale the terminal, two panes and folder in the server list should be easy to distinguish. Preserve detail on high-density displays.
 
+- [x] Windows and Linux - rendered all 1,830 small icons at 12×12 px in 0.5.3. On Windows checked the three buttons in light and dark themes at 100%, 125%, 150% and 200%.
+- [ ] macOS - compare all three server actions at 1× and 2×.
+
 ### Grouped button borders
 
-**IN PROGRESS**
+**CHECKING**
 
 Highlight the entire outline on hover, press and selection, including the left side of the middle and right buttons. Keep button dimensions and thin dividers.
+
+- [x] Windows and Linux - 0.5.3 tests checked the left divider and stable dimensions across scale changes. On Windows checked screenshots of all three hover positions in both themes.
+- [ ] macOS - check both edges on hover, press and selection of the middle and right buttons.
 
 ## 0.5.4 - Settings and tools
 

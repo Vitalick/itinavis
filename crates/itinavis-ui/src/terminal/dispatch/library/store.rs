@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -6,8 +6,54 @@ use std::{
     path::Path,
 };
 
-pub(super) type Entries = BTreeMap<String, String>;
+pub(super) type Entries = BTreeMap<String, Command>;
 const LIMIT: u64 = 4 * 1024 * 1024;
+pub(super) const PARAMETER: &str = "{{value}}";
+
+// Keep the original JSON string for every template without a custom prompt.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Command {
+    Plain(String),
+    Prompted { body: String, prompt: String },
+}
+
+impl Command {
+    pub(super) fn new(body: String, prompt: &str) -> Self {
+        let prompt = prompt.trim();
+        if !prompt.is_empty() && body.contains(PARAMETER) {
+            Self::Prompted {
+                body,
+                prompt: prompt.to_owned(),
+            }
+        } else {
+            Self::Plain(body)
+        }
+    }
+
+    pub(super) fn body(&self) -> &str {
+        match self {
+            Self::Plain(body) | Self::Prompted { body, .. } => body,
+        }
+    }
+
+    pub(super) fn prompt(&self) -> Option<&str> {
+        match self {
+            Self::Plain(_) => None,
+            Self::Prompted { prompt, .. } => Some(prompt),
+        }
+    }
+
+    pub(super) fn valid(&self, name: &str) -> bool {
+        valid(name, self.body())
+            && self.prompt().is_none_or(|prompt| {
+                self.body().contains(PARAMETER)
+                    && !prompt.trim().is_empty()
+                    && prompt.len() <= 256
+                    && !prompt.contains(char::is_control)
+            })
+    }
+}
 
 fn read_file(path: &Path) -> io::Result<zeroize::Zeroizing<String>> {
     let mut text = zeroize::Zeroizing::new(String::new());
@@ -39,7 +85,7 @@ pub(super) fn load(path: &Path) -> io::Result<Entries> {
         Ok(text) => {
             let entries: Entries =
                 serde_json::from_str(&text).map_err(|_| io::ErrorKind::InvalidData)?;
-            if entries.len() > 2000 || entries.iter().any(|(n, b)| !valid(n, b)) {
+            if entries.len() > 2000 || entries.iter().any(|(n, command)| !command.valid(n)) {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             Ok(entries)
@@ -50,7 +96,7 @@ pub(super) fn load(path: &Path) -> io::Result<Entries> {
 }
 
 pub(super) fn update(path: &Path, expected: &Entries, entries: &Entries) -> io::Result<()> {
-    if entries.len() > 2000 || entries.iter().any(|(n, b)| !valid(n, b)) {
+    if entries.len() > 2000 || entries.iter().any(|(n, command)| !command.valid(n)) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let bytes = serde_json::to_vec_pretty(entries)?;
@@ -93,7 +139,7 @@ impl Folder {
             if command.name.contains('/')
                 || !valid(&path, &command.body)
                 || out.len() >= 2000
-                || out.insert(path, command.body).is_some()
+                || out.insert(path, Command::Plain(command.body)).is_some()
             {
                 return Err(io::ErrorKind::InvalidData.into());
             }
@@ -127,6 +173,38 @@ pub(super) fn legacy(path: &Path) -> io::Result<Entries> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompts_round_trip_without_rewriting_plain_templates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("commands.json");
+        fs::write(
+            &path,
+            r#"{"Echo":"echo {{value}}","Git/Status":"git status"}"#,
+        )
+        .unwrap();
+        let original = load(&path).unwrap();
+        assert_eq!(original["Echo"].prompt(), None);
+        let mut next = original.clone();
+        let body = "cd \"{{value}}\"\n\n  git status\n";
+        next.insert(
+            "Tools/Git".into(),
+            Command::new(body.into(), "Путь к папке"),
+        );
+        update(&path, &original, &next).unwrap();
+        let stored = load(&path).unwrap();
+        assert_eq!(stored, next);
+        assert_eq!(stored["Tools/Git"].prompt(), Some("Путь к папке"));
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["Git/Status"], "git status");
+        assert_eq!(json["Echo"], "echo {{value}}");
+        assert_eq!(json["Tools/Git"]["body"], body);
+        assert_eq!(Command::new(body.into(), "  ").prompt(), None);
+        assert_eq!(Command::new("pwd".into(), "Unused").prompt(), None);
+        assert!(!Command::new(body.into(), "a\nb").valid("Git"));
+        assert!(!Command::new(body.into(), &"a".repeat(257)).valid("Git"));
+    }
+
     #[test]
     fn legacy_commands_are_inert_until_individually_saved() {
         let dir = tempfile::tempdir().unwrap();

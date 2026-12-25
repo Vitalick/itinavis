@@ -1,10 +1,36 @@
 //! Command library. The side panel edits a draft and never sends it.
 use super::*;
 use gpui_kit::component::{Selectable as _, input::Textarea, scroll::ScrollableElement};
+#[cfg(test)]
+mod interaction_tests;
+mod preview;
 mod store;
+mod tree;
 use crate::sidebar_tree;
 use std::collections::BTreeSet;
-use store::Entries;
+use store::{Command, Entries, PARAMETER};
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct CommandKey {
+    name: String,
+    imported: bool,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum CommandEditor {
+    New,
+    Edit,
+}
+
+impl CommandKey {
+    fn caption(&self, name: &str) -> String {
+        if self.imported {
+            format!("TOML · {name}")
+        } else {
+            name.to_owned()
+        }
+    }
+}
 
 pub(crate) struct Library {
     owner: WeakEntity<Workspace>,
@@ -12,12 +38,15 @@ pub(crate) struct Library {
     saved: Entries,
     imported: Entries,
     filter: Entity<InputState>,
+    selected: Option<CommandKey>,
+    preview: Entity<TextareaState>,
     name: Entity<InputState>,
     text: Entity<TextareaState>,
+    prompt: Entity<InputState>,
     variable: Entity<InputState>,
     scroll: UniformListScrollHandle,
-    collapsed: BTreeSet<(bool, String)>,
-    editing: bool,
+    collapsed: BTreeSet<CommandKey>,
+    editor: Option<CommandEditor>,
     busy: bool,
     status: Option<&'static str>,
 }
@@ -37,7 +66,7 @@ impl Workspace {
             self.ensure_library(win, cx);
             if let Some(view) = &self.command_library {
                 let library = view.read(cx);
-                let focus = if library.editing {
+                let focus = if library.editor.is_some() {
                     library.name.focus_handle(cx)
                 } else {
                     library.filter.focus_handle(cx)
@@ -99,17 +128,17 @@ impl Dispatch {
 }
 
 fn expand(body: &str, value: &str) -> Option<String> {
-    let count = body.matches("{{value}}").count();
+    let count = body.matches(PARAMETER).count();
     if count == 0 {
         return Some(body.to_owned());
     }
     if value.is_empty()
         || value.contains(char::is_control)
-        || body.len() - count * 9 + count.checked_mul(value.len())? > 65536
+        || body.len() - count * PARAMETER.len() + count.checked_mul(value.len())? > 65536
     {
         return None;
     }
-    Some(body.replace("{{value}}", value))
+    Some(body.replace(PARAMETER, value))
 }
 
 impl Library {
@@ -118,13 +147,16 @@ impl Library {
         cx.subscribe(&filter, |s, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 s.scroll = UniformListScrollHandle::new();
-                s.collapsed.clear();
+                s.reveal_selection(cx);
                 cx.notify();
             }
         })
         .detach();
         let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.example")));
         let text = cx.new(|cx| TextareaState::new(win, cx).auto_grow(2, 6));
+        let prompt =
+            cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.prompt_example")));
+        let preview = cx.new(|cx| TextareaState::new(win, cx).soft_wrap(false));
         let variable = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.param")));
         for field in [&name, &variable] {
             cx.subscribe(field, |_, _, event: &InputEvent, cx| {
@@ -147,13 +179,16 @@ impl Library {
             filter,
             saved: Entries::new(),
             imported: Entries::new(),
+            selected: None,
+            preview,
             scroll: UniformListScrollHandle::new(),
             collapsed: BTreeSet::new(),
-            editing: false,
+            editor: None,
             busy: true,
             status: None,
             name,
             text,
+            prompt,
             variable,
         }
     }
@@ -172,6 +207,7 @@ impl Library {
                 match loaded {
                     Ok((path, saved)) => {
                         s.scroll = UniformListScrollHandle::new();
+                        s.selected = None;
                         s.status = None;
                         s.path = Some(path);
                         s.saved = saved;
@@ -187,29 +223,54 @@ impl Library {
         .detach();
     }
 
-    fn new_command(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.editing = true;
-        self.name.update(cx, |input, cx| {
-            input.set_value("", win, cx);
-            input.focus(win, cx);
-        });
+    fn edit_command(&mut self, editor: CommandEditor, win: &mut Window, cx: &mut Context<Self>) {
+        let (name, body, prompt) = if editor == CommandEditor::New {
+            ("", "", "")
+        } else if let Some((key, command)) = self.selection() {
+            (
+                key.name.as_str(),
+                command.body(),
+                command.prompt().unwrap_or_default(),
+            )
+        } else {
+            return;
+        };
+        self.name
+            .update(cx, |s, cx| s.set_value(name.to_owned(), win, cx));
         self.text
-            .update(cx, |input, cx| input.set_value("", win, cx));
-        self.variable
-            .update(cx, |input, cx| input.set_value("", win, cx));
+            .update(cx, |s, cx| s.set_value(body.to_owned(), win, cx));
+        self.prompt
+            .update(cx, |s, cx| s.set_value(prompt.to_owned(), win, cx));
+        let focus = if editor == CommandEditor::New {
+            self.name.focus_handle(cx)
+        } else {
+            self.text.focus_handle(cx)
+        };
+        win.focus(&focus, cx);
+        self.editor = Some(editor);
         self.status = None;
         cx.notify();
     }
 
-    fn choose(&mut self, name: String, import: bool, win: &mut Window, cx: &mut Context<Self>) {
-        let map = if import { &self.imported } else { &self.saved };
-        let Some(body) = map.get(&name) else { return };
-        self.editing = true;
-        self.name.update(cx, |s, cx| s.set_value(name, win, cx));
-        win.focus(&self.text.focus_handle(cx), cx);
-        self.text
-            .update(cx, |s, cx| s.set_value(body.clone(), win, cx));
+    fn selection(&self) -> Option<(&CommandKey, &Command)> {
+        let key = self.selected.as_ref()?;
+        let map = if key.imported {
+            &self.imported
+        } else {
+            &self.saved
+        };
+        Some((key, map.get(&key.name)?))
+    }
+
+    fn choose(&mut self, key: CommandKey, win: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(key);
+        let Some((_, command)) = self.selection() else {
+            return;
+        };
+        self.preview
+            .update(cx, |s, cx| s.set_value(command.body().to_owned(), win, cx));
         self.variable.update(cx, |s, cx| s.set_value("", win, cx));
+        self.reveal_selection(cx);
         self.status = None;
         cx.notify();
     }
@@ -239,6 +300,7 @@ impl Library {
                 match result {
                     Some(Ok(list)) => {
                         s.imported = list;
+                        s.selected = None;
                         s.scroll = UniformListScrollHandle::new();
                         s.status = Some("snippet.imported")
                     }
@@ -253,11 +315,14 @@ impl Library {
 
     fn modify(&mut self, remove: bool, win: &mut Window, cx: &mut Context<Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
-        let body = self.text.read(cx).value().to_string();
+        let command = Command::new(
+            self.text.read(cx).value().to_string(),
+            &self.prompt.read(cx).value(),
+        );
         if self.busy {
             return;
         }
-        if remove && !self.saved.contains_key(&name) || !remove && !store::valid(&name, &body) {
+        if remove && !self.can_delete(&name) || !remove && !command.valid(&name) {
             self.status = Some("snippet.invalid");
             cx.notify();
             return;
@@ -267,16 +332,21 @@ impl Library {
             next.remove(&name);
             true
         } else {
-            next.insert(name.clone(), body).is_some()
+            next.insert(name.clone(), command).is_some()
         };
+        let selection = (!remove).then(|| CommandKey {
+            name: name.clone(),
+            imported: false,
+        });
         if !confirm {
-            self.commit(next, remove, cx);
+            self.commit(next, selection, win, cx);
             return;
         }
         let weak = cx.weak_entity();
         win.open_alert_dialog(cx, move |d, _, _| {
             let weak = weak.clone();
             let next = next.clone();
+            let selection = selection.clone();
             d.confirm()
                 .title(label(if remove {
                     "common.delete"
@@ -285,14 +355,30 @@ impl Library {
                 }))
                 .child(name.clone())
                 .footer(commands::buttons("common.apply"))
-                .on_ok(move |_, _, cx| {
-                    let _ = weak.update(cx, |s, cx| s.commit(next.clone(), remove, cx));
+                .on_ok(move |_, win, cx| {
+                    let _ = weak.update(cx, |s, cx| {
+                        s.commit(next.clone(), selection.clone(), win, cx)
+                    });
                     true
                 })
         });
     }
 
-    fn commit(&mut self, next: Entries, remove: bool, cx: &mut Context<Self>) {
+    fn can_delete(&self, name: &str) -> bool {
+        self.editor == Some(CommandEditor::Edit)
+            && self
+                .selected
+                .as_ref()
+                .is_some_and(|key| !key.imported && key.name == name)
+    }
+
+    fn commit(
+        &mut self,
+        next: Entries,
+        selection: Option<CommandKey>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(path) = self.path.clone() else {
             self.status = Some("snippet.error");
             cx.notify();
@@ -303,16 +389,27 @@ impl Library {
         let before = self.saved.clone();
         let job =
             cx.background_spawn(async move { store::update(&path, &before, &next).map(|_| next) });
-        cx.spawn(async move |owner, cx| {
+        cx.spawn_in(win, async move |owner, cx| {
             let result = job.await;
-            let _ = owner.update(cx, |s, cx| {
+            let _ = owner.update_in(cx, |s, win, cx| {
                 s.busy = false;
                 s.status = Some(match result {
                     Ok(saved) => {
-                        if remove {
-                            s.editing = false;
-                        }
+                        s.editor = None;
                         s.saved = saved;
+                        s.selected = None;
+                        if let Some(key) = selection {
+                            if !s.saved[&key.name].matches(&key.name, &s.query(cx)) {
+                                s.filter
+                                    .update(cx, |input, cx| input.set_value("", win, cx));
+                            }
+                            s.choose(key, win, cx);
+                        }
+                        if s.owner.upgrade().is_some_and(|owner| {
+                            owner.read(cx).server_focus.contains_focused(win, cx)
+                        }) {
+                            win.focus(&s.filter.focus_handle(cx), cx);
+                        }
                         "editor.versions.saved"
                     }
                     Err(_) => "snippet.error",
@@ -325,9 +422,10 @@ impl Library {
 
     fn insert(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
         let val = self.variable.read(cx).value();
-        let Some(text) =
-            expand(&self.text.read(cx).value(), &val).filter(|s| store::valid("draft", s))
-        else {
+        let Some((_, command)) = self.selection() else {
+            return;
+        };
+        let Some(text) = expand(command.body(), &val).filter(|s| store::valid("draft", s)) else {
             self.status = Some("snippet.invalid");
             cx.notify();
             return;
@@ -346,226 +444,9 @@ impl Library {
     }
 }
 
-struct CommandRow {
-    index: usize,
-    depth: usize,
-    legacy: bool,
-    name: String,
-    kind: CommandRowKind,
-}
-
-enum CommandRowKind {
-    Folder { expanded: bool },
-    Command,
-}
-
 impl Library {
-    fn command_rows(&self, query: &str) -> Vec<CommandRow> {
-        let entries = [(true, &self.imported), (false, &self.saved)]
-            .into_iter()
-            .flat_map(|(legacy, map)| map.iter().map(move |(n, b)| (legacy, n, b)))
-            .filter(|(_, name, body)| {
-                query.is_empty()
-                    || name.to_lowercase().contains(query)
-                    || body.to_lowercase().contains(query)
-            });
-        let mut rows = vec![];
-        let mut folders = BTreeSet::new();
-        'commands: for (index, (legacy, name, _)) in entries.enumerate() {
-            let mut depth = 0;
-            for (end, _) in name.match_indices('/') {
-                let key = (legacy, name[..end].to_owned());
-                let expanded = !self.collapsed.contains(&key);
-                if folders.insert((legacy, &name[..end])) {
-                    rows.push(CommandRow {
-                        index,
-                        depth,
-                        legacy,
-                        name: key.1,
-                        kind: CommandRowKind::Folder { expanded },
-                    });
-                }
-                if !expanded {
-                    continue 'commands;
-                }
-                depth += 1;
-            }
-            rows.push(CommandRow {
-                index,
-                depth,
-                legacy,
-                name: name.clone(),
-                kind: CommandRowKind::Command,
-            });
-        }
-        rows
-    }
-
-    fn command_row(
-        &self,
-        row: &CommandRow,
-        branch: &sidebar_tree::Branch,
-        cx: &Context<Self>,
-    ) -> Div {
-        let index = row.index;
-        let depth = row.depth;
-        let legacy = row.legacy;
-        let title = row.name.rsplit('/').next().unwrap();
-        let button = match row.kind {
-            CommandRowKind::Folder { expanded } => {
-                let key = (legacy, row.name.clone());
-                Button::new(SharedString::from(format!(
-                    "command-folder-{index}-{depth}"
-                )))
-                .aria_expanded(expanded)
-                .child(sidebar_tree::folder(expanded, cx))
-                .child(div().flex_1().min_w_0().truncate().child(title.to_owned()))
-                .on_click(cx.listener(move |s, _, _, cx| {
-                    if !s.collapsed.remove(&key) {
-                        s.collapsed.insert(key.clone());
-                    }
-                    cx.notify();
-                }))
-            }
-            CommandRowKind::Command => {
-                let name = row.name.clone();
-                let caption = if legacy {
-                    format!("TOML · {title}")
-                } else {
-                    title.to_owned()
-                };
-                Button::new(SharedString::from(format!("saved-command-{index}")))
-                    .selected(self.name.read(cx).value().as_str() == name)
-                    .child(sidebar_tree::leaf(true, cx))
-                    .child(div().flex_1().min_w_0().truncate().child(caption))
-                    .disabled(self.busy)
-                    .on_click(
-                        cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),
-                    )
-            }
-        };
-        div()
-            .relative()
-            .pl(branch.indent())
-            .child(branch.guides(cx))
-            .child(
-                button
-                    .small()
-                    .ghost()
-                    .w_full()
-                    .px_0()
-                    .accessibility_label(row.name.clone()),
-            )
-    }
-
-    fn command_list(&self, cx: &Context<Self>) -> Div {
-        let query = self.filter.read(cx).value().trim().to_lowercase();
-        let rows = self.command_rows(&query);
-        let list = div()
-            .id("library-content")
-            .test_support()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .p_1()
-            .bg(cx.theme().table)
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().table_row_border);
-        let list = if rows.is_empty() {
-            list.child(
-                div()
-                    .p_1()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label(if self.busy {
-                        "status.loading"
-                    } else if query.is_empty() {
-                        "snippet.empty"
-                    } else {
-                        "editor.search.no_matches"
-                    })),
-            )
-        } else {
-            // Compute branch endings across the entire tree, then render only visible rows.
-            let branches = sidebar_tree::branches(rows.iter().map(|row| row.depth));
-            list.child(
-                uniform_list(
-                    "command-rows",
-                    rows.len(),
-                    cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|i| s.command_row(&rows[i], &branches[i], cx))
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.scroll)
-                .size_full(),
-            )
-            .vertical_scrollbar(&self.scroll)
-        };
-        let actions = itinavis_ui_components::ButtonGroup::new("snippet-actions")
-            .xsmall()
-            .compact()
-            .disabled(self.busy)
-            .child(
-                Button::new("snippet.new")
-                    .icon(crate::assets::IconName::Plus)
-                    .label(label("snippet.new"))
-                    .on_click(cx.listener(|s, _, win, cx| s.new_command(win, cx))),
-            )
-            .child(
-                Button::new("snippet.import")
-                    .icon(crate::assets::IconName::FileInput)
-                    .label(label("snippet.import"))
-                    .on_click(cx.listener(Self::import)),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap_1()
-            .child(
-                Input::new(&self.filter)
-                    .small()
-                    .cleanable(true)
-                    .aria_label(label("snippet.search")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .items_center()
-                    .justify_between()
-                    .child(actions)
-                    .child(
-                        Button::new("snippet-refresh")
-                            .xsmall()
-                            .ghost()
-                            .icon(crate::assets::IconName::RefreshCw)
-                            .accessibility_label(label("common.refresh"))
-                            .tooltip(label("common.refresh"))
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.busy = true;
-                                Self::reload(cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(list)
-    }
-
     fn command_editor(&self, cx: &Context<Self>) -> Div {
-        let owner = self.owner.upgrade();
-        let help = match owner.as_ref().map(|w| w.read(cx)) {
-            Some(w) if !w.settings.command => "menu.requires.command",
-            Some(w) if w.command_insert_target(cx).is_some() => "snippet.help",
-            _ => "snippet.no_target",
-        };
-        let parameterized = self.text.read(cx).value().contains("{{value}}");
+        let parameterized = self.text.read(cx).value().contains(PARAMETER);
         div()
             .flex()
             .flex_col()
@@ -578,6 +459,8 @@ impl Library {
             )
             .child(
                 Input::new(&self.name)
+                    .id("snippet.name")
+                    .disabled(self.busy)
                     .small()
                     .aria_label(label("snippet.name")),
             )
@@ -589,22 +472,28 @@ impl Library {
             )
             .child(
                 Textarea::new(&self.text)
+                    .disabled(self.busy)
                     .small()
                     .aria_label(label("command.title")),
             )
             .when(parameterized, |d| {
+                d.child(div().text_xs().child(label("snippet.prompt")))
+                    .child(
+                        Input::new(&self.prompt)
+                            .id("snippet.prompt")
+                            .disabled(self.busy)
+                            .small()
+                            .aria_label(label("snippet.prompt")),
+                    )
+            })
+            .when(!parameterized, |d| {
                 d.child(
-                    Input::new(&self.variable)
-                        .small()
-                        .aria_label(label("snippet.param")),
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label("snippet.help")),
                 )
             })
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label(help)),
-            )
             .child(
                 div()
                     .text_xs()
@@ -614,17 +503,8 @@ impl Library {
     }
 
     fn editor_actions(&self, cx: &Context<Self>) -> Div {
-        let has_target = self
-            .owner
-            .upgrade()
-            .as_ref()
-            .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
         let name = self.name.read(cx).value();
         let body = self.text.read(cx).value();
-        let parameterized = body.contains("{{value}}");
-        let can_insert = has_target
-            && !body.trim().is_empty()
-            && (!parameterized || !self.variable.read(cx).value().is_empty());
         div()
             .border_t_1()
             .border_color(cx.theme().border)
@@ -636,6 +516,7 @@ impl Library {
             .flex_wrap()
             .child(
                 Button::new("editor.save")
+                    .primary()
                     .small()
                     .label(label("editor.save"))
                     .disabled(self.busy || name.trim().is_empty() || body.trim().is_empty())
@@ -648,16 +529,8 @@ impl Library {
                     .icon(crate::assets::IconName::Trash)
                     .tooltip(label("common.delete"))
                     .accessibility_label(label("common.delete"))
-                    .disabled(self.busy || !self.saved.contains_key(name.trim()))
+                    .disabled(self.busy || !self.can_delete(name.trim()))
                     .on_click(cx.listener(|s, _, win, cx| s.modify(true, win, cx))),
-            )
-            .child(
-                Button::new("snippet.insert")
-                    .small()
-                    .label(label("snippet.insert"))
-                    .disabled(self.busy || !can_insert)
-                    .primary()
-                    .on_click(cx.listener(Self::insert)),
             )
     }
 }
@@ -691,14 +564,15 @@ impl Render for Library {
                     .flex()
                     .gap_1()
                     .items_center()
-                    .when(self.editing, |header| {
+                    .when(self.editor.is_some(), |header| {
                         header.child(
                             Button::new("snippet.back")
+                                .disabled(self.busy)
                                 .small()
                                 .ghost()
                                 .label(label("snippet.back"))
                                 .on_click(cx.listener(|s, _, win, cx| {
-                                    s.editing = false;
+                                    s.editor = None;
                                     s.status = None;
                                     win.focus(&s.filter.focus_handle(cx), cx);
                                     cx.notify();
@@ -711,7 +585,7 @@ impl Render for Library {
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(!self.editing, |d| {
+                            .when(self.editor.is_none(), |d| {
                                 d.child(label(if narrow {
                                     "snippet.library_short"
                                 } else {
@@ -748,7 +622,7 @@ impl Render for Library {
                     ),
             )
             .map(|panel| {
-                if self.editing {
+                if self.editor.is_some() {
                     panel.child(
                         div()
                             .flex_1()
@@ -762,7 +636,7 @@ impl Render for Library {
                 }
             })
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
-            .when(self.editing, |d| d.child(self.editor_actions(cx)))
+            .when(self.editor.is_some(), |d| d.child(self.editor_actions(cx)))
     }
 }
 

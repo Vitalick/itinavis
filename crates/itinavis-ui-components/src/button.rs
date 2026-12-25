@@ -344,7 +344,15 @@ impl RenderOnce for Button {
 }
 impl Button {
     /// Notification actions require the concrete Kit type.
-    pub fn into_kit(mut self, window: &mut Window, cx: &mut App) -> KitButton {
+    pub fn into_kit(self, window: &mut Window, cx: &mut App) -> KitButton {
+        self.resolve(window, cx).0
+    }
+
+    pub(crate) fn resolve(
+        mut self,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (KitButton, Option<Hsla>) {
         // The native tooltip has its own slot. Kit's managed trigger would
         // compete with the hover animation for the same on_hover listener.
         if let Some(text) = self.tooltip.take() {
@@ -359,11 +367,14 @@ impl Button {
                 ButtonVariant::Text | ButtonVariant::Link | ButtonVariant::Custom(_)
             )
         {
-            return self
-                .inner
-                .with_variant(self.variant)
-                .when(self.outline, |b| b.outline());
+            return (
+                self.inner
+                    .with_variant(self.variant)
+                    .when(self.outline, |b| b.outline()),
+                None,
+            );
         }
+        let selected = self.is_selected() || self.is_open();
         let [rest, hover, press] = self.surfaces(cx);
         let (state, [over, down]) = Pointer::attach(self.id, window, cx);
         let frame = if self.loading {
@@ -406,6 +417,10 @@ impl Button {
                 }
             });
         }
-        inner
+        let highlighted = selected || (!self.loading && (over > 0. || down > 0.));
+        (
+            inner,
+            (highlighted && (normal || self.outline)).then_some(frame.edge),
+        )
     }
 }
