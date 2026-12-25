@@ -6,6 +6,8 @@ English | [Русский](README.ru.md)
 
 # Itinavis
 
+[![Latest release](https://img.shields.io/github/v/release/Vitalick/itinavis?label=release&color=5962ed)](https://github.com/Vitalick/itinavis/releases/latest) [![License GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-14766f)](LICENSE)
+
 **Local and remote files and terminals in one window**<br>
 Windows · macOS · Linux
 

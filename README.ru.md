@@ -6,6 +6,8 @@
 
 # Itinavis
 
+[![Последний релиз](https://img.shields.io/github/v/release/Vitalick/itinavis?label=релиз&color=5962ed)](https://github.com/Vitalick/itinavis/releases/latest) [![Лицензия GPL-3.0-only](https://img.shields.io/badge/лицензия-GPL--3.0--only-14766f)](LICENSE)
+
 **Локальные и удалённые файлы и терминалы в одном окне**<br>
 Windows · macOS · Linux
 
