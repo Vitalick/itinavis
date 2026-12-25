@@ -50,6 +50,7 @@ pub(super) async fn check(
                 win.click("command-targets", cx);
                 win.click("send-series", cx);
                 win.click(("destination", 1usize), cx);
+                win.click(("destination", 0usize), cx);
                 win.simulate_mouse_move(point(px(0.), px(0.)), cx);
                 win.render_frame(cx);
             }

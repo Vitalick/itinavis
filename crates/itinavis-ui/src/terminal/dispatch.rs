@@ -21,6 +21,8 @@ pub(crate) struct Dispatch {
     // The session owning the draft can stay put when a pane move changes focus.
     current: Option<PaneId>,
     targets: Vec<Recipient>,
+    // A manually checked active terminal is independent of the Active preset.
+    use_active_recipient: bool,
     input: Entity<TextareaState>,
     error: Option<String>,
     manual: bool,
@@ -62,10 +64,39 @@ impl Dispatch {
             return;
         }
         self.error = None;
+        self.use_active_recipient = false;
         for t in &mut self.targets {
             t.checked = select(t);
         }
         cx.notify();
+    }
+
+    fn choose_active(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.sending() {
+            return;
+        }
+        self.choose(|r| r.id == id, cx);
+        self.use_active_recipient = true;
+    }
+
+    fn set_recipients(
+        &mut self,
+        matches: impl Fn(&Recipient) -> bool,
+        checked: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // The first manual pick replaces the default. Subsequent picks are additive.
+        let extend = !self.use_active_recipient;
+        self.choose(
+            |r| {
+                if matches(r) {
+                    checked
+                } else {
+                    extend && r.checked
+                }
+            },
+            cx,
+        );
     }
 
     fn selected(&self) -> impl Iterator<Item = &Recipient> {

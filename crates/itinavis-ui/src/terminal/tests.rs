@@ -1443,6 +1443,7 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
             "{popup:?} {x:?}"
         );
         win.click(("destination", 2usize), cx);
+        win.click(("destination", 1usize), cx);
         win.click("direct", cx);
     });
     act(cx, &|win, cx| {

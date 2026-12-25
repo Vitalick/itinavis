@@ -3,10 +3,10 @@ use gpui_kit::component::{Icon, menu::PopupMenu};
 
 /// Keep the session identity as well as the tab number while a menu is open.
 #[derive(PartialEq)]
-pub(super) struct TabTerminals(BTreeMap<PaneId, (EntityId, u64)>);
+struct TabTerminals(BTreeMap<PaneId, (EntityId, u64)>);
 
 impl TabTerminals {
-    pub(super) fn contains(&self, r: &Recipient) -> bool {
+    fn contains(&self, r: &Recipient) -> bool {
         self.0.get(&r.id) == Some(&(r.shell.entity_id(), r.epoch))
     }
 }
@@ -14,34 +14,23 @@ impl TabTerminals {
 #[derive(Clone, Copy)]
 enum TabScope {
     Pane(PaneId),
-    Marked(Option<PaneId>),
+    Marked(PaneId),
 }
 
 impl Workspace {
-    pub(super) fn marked_terminals(&self, cx: &App) -> Option<TabTerminals> {
-        self.tab_terminals(TabScope::Marked(None), cx)
-    }
-
     fn tab_terminals(&self, scope: TabScope, cx: &App) -> Option<TabTerminals> {
         if !self.settings.command || self.dispatch_blocked(cx) {
             return None;
         }
         let mut selected = BTreeMap::new();
-        let group = match scope {
-            TabScope::Pane(id) => Some(id),
-            TabScope::Marked(group) => group,
-        };
-        for (&panel, tabs) in &self.groups {
-            if group.is_some_and(|id| id != panel) {
+        let (TabScope::Pane(group) | TabScope::Marked(group)) = scope;
+        let tabs = self.groups.get(&group)?;
+        for &id in &tabs.tabs {
+            if matches!(scope, TabScope::Marked(_)) && !tabs.marked.contains(&id) {
                 continue;
             }
-            for &id in &tabs.tabs {
-                if matches!(scope, TabScope::Marked(_)) && !tabs.marked.contains(&id) {
-                    continue;
-                }
-                if let Some(shell) = self.command_session(id, cx) {
-                    selected.insert(id, (shell.entity_id(), shell.read(cx).epoch));
-                }
+            if let Some(shell) = self.command_session(id, cx) {
+                selected.insert(id, (shell.entity_id(), shell.read(cx).epoch));
             }
         }
         (!selected.is_empty()).then_some(TabTerminals(selected))
@@ -62,7 +51,7 @@ impl Workspace {
         menu: PopupMenu,
         cx: &Context<Self>,
     ) -> PopupMenu {
-        self.tab_recipient_menu(TabScope::Marked(Some(group)), menu, cx)
+        self.tab_recipient_menu(TabScope::Marked(group), menu, cx)
     }
 
     fn tab_recipient_menu(
@@ -234,23 +223,15 @@ impl Workspace {
         form.update(cx, |bar, cx| {
             bar.sync_targets(targets);
             bar.picker = false;
-            bar.choose(
-                |r| {
-                    if existing {
-                        r.checked ^ (r.id == id)
-                    } else {
-                        r.id == id
-                    }
-                },
-                cx,
-            );
+            let checked = !existing || !bar.selected().any(|r| r.id == id);
+            bar.set_recipients(|r| r.id == id, checked, cx);
         });
     }
 }
 
 impl Dispatch {
     pub(super) fn choose_pane(&mut self, group: PaneId, checked: bool, cx: &mut Context<Self>) {
-        self.choose(|r| if r.group == group { checked } else { r.checked }, cx);
+        self.set_recipients(|r| r.group == group, checked, cx);
     }
 
     pub(super) fn live(&self, win: &Window) -> bool {

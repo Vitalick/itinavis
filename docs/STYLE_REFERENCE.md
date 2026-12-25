@@ -42,7 +42,7 @@ Use the [application palette](../crates/itinavis-ui/src/settings/palette.rs) for
 
 Group related actions and keep frequently used controls in stable positions. Use familiar icons for actions such as saving and searching. Add short labels for ambiguous actions, accessible names for icon buttons and shortcuts in tooltips. Show enabled modes with a mark or shape in addition to color.
 
-Give segmented controls and input fields the same fill, border, rounded corners and soft shadow as a standard button. Draw one shadow around the joined buttons. Reserve space for the checkmark so changing a choice keeps the labels in place. Keep keyboard focus distinct from selection.
+Give segmented controls and input fields the same fill, border, rounded corners and soft shadow as a standard button. Draw one shadow around the joined buttons. In a two-way switch, show the selected button pressed without a checkmark. Slightly mute the other label while keeping it brighter than disabled text. Keep keyboard focus distinct from selection.
 
 Use platform shortcut labels in buttons, menus, tooltips and instructions. On macOS, show Return as **↩**, including **⌘↩** and **⇧↩**. On Windows and Linux, use **Enter**, **Ctrl+Enter** and **Shift+Enter**.
 

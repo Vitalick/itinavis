@@ -260,7 +260,10 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     tabs.act(cx, |win, cx| win.double_click("saved-command-Host", cx));
     assert_eq!(rx[0].try_recv().unwrap(), b"hostname\r");
     empty();
-    tabs.act(cx, |win, cx| win.click(("tab-recipient", 2usize), cx));
+    tabs.act(cx, |win, cx| {
+        win.click(("tab-recipient", 2usize), cx);
+        win.click(("tab-recipient", 0usize), cx);
+    });
     tabs.assert_draft_targets(cx, &[0, 2]);
     tabs.act(cx, |win, cx| win.double_click("saved-command-Who", cx));
     tabs.act(cx, |win, cx| {
@@ -378,7 +381,10 @@ async fn template_requires_a_fresh_value_and_confirmation_for_two_terminals(
         assert_eq!(win.find("snippet.prompt").value(), Some("Project"));
         win.click("cancel", cx);
     });
-    tabs.act(cx, |win, cx| win.click(("tab-recipient", 2usize), cx));
+    tabs.act(cx, |win, cx| {
+        win.click(("tab-recipient", 2usize), cx);
+        win.click(("tab-recipient", 0usize), cx);
+    });
     tabs.assert_draft_targets(cx, &[0, 2]);
     let empty = || assert!(tabs.receivers.iter().all(Receiver::is_empty));
     for value in ["cancel-value", "cancel-run", "final"] {
@@ -432,7 +438,10 @@ async fn saved_command_cannot_use_a_reconnected_recipient_after_the_prompt(
     crate::settings::write_json(&path, &serde_json::json!({"Test":"pwd"})).unwrap();
     crate::settings::write_json(&path.with_extension("pinned.json"), &["Test"]).unwrap();
     let tabs = Terminals::open(cx).await;
-    tabs.act(cx, |win, cx| win.click(("tab-recipient", 1usize), cx));
+    tabs.act(cx, |win, cx| {
+        win.click(("tab-recipient", 1usize), cx);
+        win.click(("tab-recipient", 0usize), cx);
+    });
     tabs.act(cx, |win, cx| win.click("pinned-command-Test", cx));
     tabs.act(cx, |win, cx| {
         assert!(win.has_active_dialog(cx));
@@ -634,13 +643,8 @@ async fn recipient_panes_keep_their_sessions_and_draft_through_drag_and_close(
         );
         let popup = win.find("command-recipients").bounds();
         let top = win.find("active").bounds().top();
-        for id in [
-            "active",
-            "marked-recipients",
-            "visible",
-            "all",
-            "command-clear",
-        ] {
+        assert!(win.try_find("marked-recipients").is_none());
+        for id in ["active", "visible", "all", "command-clear"] {
             let button = win.find(id);
             assert!(button.visible() && button.label().is_some(), "{id}");
             let b = button.bounds();
@@ -839,6 +843,54 @@ async fn send_options_are_independent_and_reselecting_keeps_the_mode(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn manual_picks_replace_active_and_active_resets_the_audience(cx: &mut TestAppContext) {
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |win, cx| {
+        win.click("command-targets", cx);
+        assert!(win.try_find("marked-recipients").is_none());
+        assert_eq!(win.find("active").checked(), Some(true));
+        assert_eq!(win.find(("destination", 0usize)).checked(), Some(true));
+        win.click(("destination", 1usize), cx);
+        assert_eq!(win.find("active").checked(), Some(false));
+        assert_eq!(win.find(("destination", 0usize)).checked(), Some(false));
+        win.click(("destination", 2usize), cx);
+        win.click("send-simultaneous", cx);
+        win.press("escape", cx);
+    });
+    tabs.assert_draft_targets(cx, &[1, 2]);
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.input("pwd", cx);
+        win.press("enter", cx);
+    });
+    assert!(tabs.receivers[0].is_empty());
+    for id in [1, 2] {
+        assert_eq!(tabs.receivers[id].try_recv().unwrap(), b"pwd\r");
+    }
+    tabs.act(cx, |win, cx| {
+        win.click("command-targets", cx);
+        assert_eq!(win.find("active").checked(), Some(false));
+        win.click("command-clear", cx);
+        assert_eq!(win.find(("group", 0usize)).checked(), Some(false));
+        win.click(("destination", 0usize), cx);
+        assert_eq!(win.find("active").checked(), Some(false));
+        win.click("all", cx);
+        assert_eq!(win.find(("group", 0usize)).checked(), Some(true));
+        win.click("active", cx);
+        assert_eq!(win.find("active").checked(), Some(true));
+        win.press("escape", cx);
+    });
+    tabs.assert_draft_targets(cx, &[0]);
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.input("date", cx);
+        win.press("enter", cx);
+    });
+    assert_eq!(tabs.receivers[0].try_recv().unwrap(), b"date\r");
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+}
+
+#[gpui_kit::test]
 async fn recipient_picker_allows_keyboard_selection_without_sending(cx: &mut TestAppContext) {
     let tabs = Terminals::open(cx).await;
     tabs.act(cx, |win, cx| {
@@ -859,7 +911,7 @@ async fn recipient_picker_allows_keyboard_selection_without_sending(cx: &mut Tes
         win.press("escape", cx);
         assert!(win.try_find("selected-recipients").is_none());
     });
-    tabs.assert_draft_targets(cx, &[0, 1]);
+    tabs.assert_draft_targets(cx, &[1]);
     assert!(tabs.receivers.iter().all(Receiver::is_empty));
 }
 
@@ -874,17 +926,19 @@ async fn pane_and_marked_recipient_actions_use_distinct_scopes(cx: &mut TestAppC
     });
     let right = cx.update(|cx| tabs.workspace.read(cx).group(2));
     tabs.send_here(cx, ("grip", right));
-    tabs.assert_draft_targets(cx, &[0, 2]);
+    tabs.assert_draft_targets(cx, &[2]);
     tabs.act(cx, |win, cx| {
         win.click_with_modifiers(("tab", 1usize), Modifiers::shift(), cx);
         win.click_with_modifiers(("tab", 2usize), Modifiers::shift(), cx);
     });
-    tabs.assert_draft_targets(cx, &[0, 2]);
+    tabs.assert_draft_targets(cx, &[2]);
     tabs.send_here(cx, ("tab", 1));
     tabs.assert_draft_targets(cx, &[0, 1]);
     tabs.act(cx, |win, cx| {
         win.click("command-targets", cx);
-        win.click("marked-recipients", cx);
+        assert!(win.try_find("marked-recipients").is_none());
+        assert_eq!(win.find(("group", right)).checked(), Some(false));
+        win.click(("group", right), cx);
         assert_eq!(win.find(("group", right)).checked(), Some(true));
         win.click(("destination", 0usize), cx);
         assert_eq!(win.find(("group", 0usize)).indeterminate(), Some(true));
@@ -930,11 +984,14 @@ async fn compact_recipient_dots_and_full_icons_toggle_the_same_underlined_sessio
                     assert_eq!(button.contains(&badge.center()), compact);
                 }
             }
-            assert!(win.find(("recipient-underline", 0usize)).visible());
             assert!(win.try_find(("recipient-underline", 2usize)).is_none());
             if compact {
                 win.click(("tab-recipient", 1usize), cx);
             }
+            assert_eq!(
+                win.try_find(("recipient-underline", 0usize)).is_some(),
+                !selected
+            );
             assert_eq!(
                 win.try_find(("recipient-underline", 1usize)).is_some(),
                 selected
@@ -981,6 +1038,7 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
         assert!(win.try_find("selected-recipients").is_none());
         assert!(win.try_find("command-series").is_none());
         win.click(("tab-recipient", 1usize), cx);
+        win.click(("tab-recipient", 0usize), cx);
     });
     tabs.act(cx, |win, cx| {
         assert_eq!(workspace.read(cx).active, 0);

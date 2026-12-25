@@ -11,13 +11,12 @@ command:
 
   dispatch:
     active: "Active"
-    all: "All"
+    all: "Select all"
     armed: "Broadcast on"
     add: "Add to recipients"
     remove: "Will receive the command. Remove from recipients"
     stop_receiving: "Receiving input. Remove from recipients"
     send_here: "Send commands here"
-    marked: "Selected tabs"
     direct_on: "Direct input · on"
     direct_off: "Direct input · off"
     direct_wait: "Direct input · paused"
@@ -31,7 +30,7 @@ command:
     direct_paused: "Click to resume direct input"
     dispatch: "Send to terminals"
     recipient_note: "Commands go to all selected recipients."
-    none: "Clear selection"
+    none: "Clear all"
     recipients: "Recipients"
     run_command: "Send command"
     selected: "Will send to"

@@ -38,24 +38,27 @@ impl Dispatch {
     }
 
     fn send_options(&self, cx: &Context<Self>) -> Div {
-        let option = |id: &'static str, title: String, selected: bool| {
-            Button::new(id).label(title).selected(selected).child(
-                gpui_kit::component::Icon::new(IconName::Check)
-                    .xsmall()
-                    .when(!selected, |icon| icon.invisible()),
-            )
-        };
+        let muted = cx.theme().muted_foreground;
         let shortcut = |id: &'static str, title: &'static str, modified| {
-            option(id, itinavis::shortcut(title), self.switch_enter == modified)
+            let selected = self.switch_enter == modified;
+            Button::new(id)
+                .label(itinavis::shortcut(title))
                 .min_w(rems(3.))
+                .selected(selected)
+                .when(!selected, |b| b.text_color(muted))
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.switch_enter = modified;
                     cx.notify();
                 }))
         };
         let stagger = self.stagger_commands(cx);
+        let sending = self.sending();
         let delivery = |id: &'static str, key: &str, sequential| {
-            option(id, label(key), stagger == sequential)
+            let selected = stagger == sequential;
+            Button::new(id)
+                .label(label(key))
+                .selected(selected)
+                .when(!selected && !sending, |b| b.text_color(muted))
                 .tooltip(label("command.dispatch.series_hint"))
                 .on_click(cx.listener(move |s, _, _, cx| {
                     if !s.sending() && s.stagger_commands(cx) != sequential {
@@ -102,7 +105,7 @@ impl Dispatch {
             .child(setting(
                 "command.dispatch.delivery",
                 ButtonGroup::new("delivery")
-                    .disabled(self.sending())
+                    .disabled(sending)
                     .child(delivery(
                         "send-simultaneous",
                         "command.dispatch.simultaneous",
@@ -118,51 +121,59 @@ impl Dispatch {
         let active = owner
             .as_ref()
             .and_then(|w| w.read(cx).current_recipient(cx));
-        let marked = owner.as_ref().and_then(|w| w.read(cx).marked_terminals(cx));
-        let show_labels = win.viewport_size().width > win.rem_size() * 27.;
-        let action = |id: &'static str, key: &str, icon: Icon| {
+        let width = win.viewport_size().width / win.rem_size();
+        let action = |id: &'static str, key: &str, icon: Icon, show_label: bool| {
             let title = label(key);
             Button::new(id)
                 .icon(icon)
                 .accessibility_label(title.clone())
+                .when(show_label, |b| b.label(title.clone()))
                 .tooltip(title)
         };
         ButtonGroup::new("recipient-actions")
             .small()
             .compact()
             .child(
-                action("active", "command.dispatch.active", Icon::MonitorDot)
-                    .when(show_labels, |b| b.label(label("command.dispatch.active")))
-                    .disabled(active.is_none())
-                    .on_click(
-                        cx.listener(move |s, _, _, cx| s.choose(|r| Some(r.id) == active, cx)),
-                    ),
-            )
-            .child(
                 action(
-                    "marked-recipients",
-                    "command.dispatch.marked",
-                    Icon::ListChecks,
+                    "active",
+                    "command.dispatch.active",
+                    Icon::MonitorDot,
+                    width >= 28.,
                 )
-                .when(show_labels, |b| b.label(label("command.dispatch.marked")))
-                .disabled(marked.is_none())
+                .selected(active.is_some() && self.use_active_recipient)
+                .disabled(active.is_none())
                 .on_click(cx.listener(move |s, _, _, cx| {
-                    if let Some(marked) = &marked {
-                        s.choose(|r| marked.contains(r), cx)
+                    if let Some(id) = active {
+                        s.choose_active(id, cx);
                     }
                 })),
             )
             .child(
-                action("visible", "command.dispatch.visible", Icon::Eye)
-                    .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
+                action(
+                    "visible",
+                    "command.dispatch.visible",
+                    Icon::Eye,
+                    width >= 33.,
+                )
+                .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
             )
             .child(
-                action("all", "command.dispatch.all", Icon::CheckCheck)
-                    .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
+                action(
+                    "all",
+                    "command.dispatch.all",
+                    Icon::CheckCheck,
+                    width >= 24.,
+                )
+                .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
             )
             .child(
-                action("command-clear", "command.dispatch.none", Icon::Eraser)
-                    .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
+                action(
+                    "command-clear",
+                    "command.dispatch.none",
+                    Icon::Eraser,
+                    width >= 24.,
+                )
+                .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
             )
     }
 
@@ -174,7 +185,7 @@ impl Dispatch {
     }
 
     fn set_recipient(&mut self, id: PaneId, checked: bool, cx: &mut Context<Self>) {
-        self.choose(|r| if r.id == id { checked } else { r.checked }, cx);
+        self.set_recipients(|r| r.id == id, checked, cx);
     }
 
     fn recipient_tree(&self, cx: &Context<Self>) -> impl IntoElement {

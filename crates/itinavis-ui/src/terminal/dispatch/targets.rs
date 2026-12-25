@@ -182,6 +182,7 @@ impl Workspace {
                 active: self.active,
                 pane_order,
                 current,
+                use_active_recipient: current.is_some(),
                 targets,
                 input,
                 manual,
@@ -306,6 +307,7 @@ impl Workspace {
                     form.update(cx, |s, cx| {
                         s.sync_targets(targets);
                         s.pane_order = pane_order;
+                        s.use_active_recipient &= s.active == self.active;
                         s.active = self.active;
                         s.current = current;
                         s.manual |= !terminal;
@@ -325,6 +327,7 @@ impl Workspace {
                 let targets = self.recipients(Some(self.active), cx);
                 form.update(cx, |s, cx| {
                     s.sync_targets(targets);
+                    s.use_active_recipient = false;
                     s.active = self.active;
                     s.current = Some(self.active);
                     s.input = input;
@@ -354,6 +357,7 @@ impl Dispatch {
                     && old.epoch == target.epoch
             });
         }
+        self.use_active_recipient &= targets.iter().any(|r| r.checked);
         self.targets = targets;
     }
 
