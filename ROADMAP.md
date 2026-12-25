@@ -21,12 +21,16 @@ On macOS, the Itinavis shell prompt shows a boxed question mark instead of the G
 
 **Verification.** Open the same Git directory in Itinavis and macOS Terminal with the same shell settings, prompt theme and font. Compare the icon before `master` and the prompt separators. In local and SSH terminals, check `AB`, `A🙂B` and `A👩‍💻B` at different font sizes. Compare the copied text with the original.
 
-### Fewer buttons in local and SSH terminals
+### Fewer buttons in all tabs, panes and dialogs
 
-- Remove **New tab** and **Expand terminal** from the toolbar inside each terminal. Keep **+** on the tab strip and **File > New tab**. Leave the file navigation controls in place.
+In every layout, remove **New tab** and the expand/restore toggle wherever they appear on toolbars inside tabs, panes and dialogs.
+
+- In local and SSH terminals, remove **New tab** and **Expand terminal** / **Show both**. Leave the file navigation controls in place.
+- In **Size map**, **Find files** and **Batch rename**, remove **Fill window** / **Restore size**. Check the other tools for these buttons as well.
+- Keep **+** on the tab strip and **File > New tab**. Preserve keyboard shortcuts and the ability to expand a pane and restore its previous size.
 - To give a terminal its own window, drag its tab outside the window or choose **Move to new window** from the tab menu. Move the running session with its scrollback intact, without restarting the shell or reconnecting over SSH.
 
-**Verification.** With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
+**Verification.** In a split layout, expand **Size map** and restore the previous layout without interrupting the folder scan. With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
 
 ### One active pane indicator for files and terminals
 
