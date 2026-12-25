@@ -1,12 +1,15 @@
 English | [Русский](ROADMAP.ru.md)
 
+- [x] Windows - in 0.5.5 at 100%, copied `website.zip` over SFTP and compared its contents. Sent `hostname` to two SSH servers and checked both replies, recipient markers and direct input states in English and Russian.
+- [x] Windows and Linux - verified the staged documentation, localized links and animations in the packaging tests. The Linux build uses a separate AppImage layout.
+
 # Itinavis roadmap
 
 For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI style reference](docs/STYLE_REFERENCE.md) explains how to use the mockups while preserving existing features.
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Documentation and screenshots | [0.5.5](#055---documentation-and-screenshots) **IN PROGRESS** |
+| 0.5.x | Documentation and screenshots | [0.5.5](#055---documentation-and-screenshots) **DONE** |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,11 +18,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.5 - Documentation and screenshots
 
-**IN PROGRESS**
+**DONE**
 
 ### GitHub repository in About Itinavis
 
-**CHECKING**
+**DONE**
 
 Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itinavis) link to **About Itinavis**, separate from the update controls. Open the project home page in the browser.
 
@@ -39,7 +42,7 @@ Review the icons on an HD display at 100% before taking the guide screenshots. S
 
 ### README - a first look at Itinavis
 
-**IN PROGRESS**
+**DONE**
 
 Put the app icon at the top and show both tasks with short animations. Keep a still image for each task in the guide.
 
@@ -61,7 +64,7 @@ When revising the README, prepare a short English **Description** and a list of 
 
 ### User guide - how to complete a task
 
-**IN PROGRESS**
+**DONE**
 
 - Rework the long sections of the existing [user guide](docs/USER_GUIDE.md). Start with a short walkthrough for first-time users and a table of contents organized by task. Split larger topics such as file management, connections, transfers and terminals into separate files under `docs/` as needed. Link each section back to the contents.
 - Start each walkthrough with the expected outcome and prerequisites. Give one action per numbered step, using the exact button and menu labels. Finish by explaining how to check the result. Put less common options and detailed settings in separate subsections.

@@ -109,10 +109,28 @@ class PackageTests(unittest.TestCase):
         for doc in build.DOCUMENTS:
             if doc.endswith((".md", ".png")):
                 self.assertEqual((root / doc).read_bytes(), (build.ROOT / doc).read_bytes(), doc)
-        for guide in ("USER_GUIDE.md", "USER_GUIDE.ru.md"):
-            text = (root / "docs" / guide).read_text("utf-8")
-            for image in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text):
-                self.assertTrue((root / "docs" / image).is_file(), f"{guide} references missing {image}")
+        for language, suffix in (("en", ".md"), ("ru", ".ru.md")):
+            guide = "docs/USER_GUIDE" + suffix
+            text = (root / guide).read_text("utf-8")
+            readme = (root / ("README" + suffix)).read_text("utf-8")
+            images = re.findall(r'\bsrc(?:set)?="([^"]+)"', readme)
+            self.assertEqual(sum("-demo-" in s for s in images), 2)
+            images.extend("docs/" + s for s in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text))
+            for image in images:
+                self.assertTrue((root / image).is_file(), image)
+                if image != "docs/images/itinavis.png":
+                    self.assertTrue(image.endswith(f"-{language}.png"), image)
+                if "-demo-" in image:
+                    self.assertIn(b"acTL", (root / image).read_bytes()[:128], image)
+
+            headings = re.findall(r"^#+ (.+)$", text, re.MULTILINE)
+            anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+            sections = re.findall(r"\]\(#([^)]+)\)", text)
+            for link, section in re.findall(r"\]\((docs/USER_GUIDE[^#)]+)#([^)]+)\)", readme):
+                self.assertEqual(link, guide)
+                sections.append(section)
+            for section in sections:
+                self.assertIn(section, anchors, f"{guide}#{section}")
 
     def test_core_archive(self):
         self.stage(core=True)

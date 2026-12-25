@@ -4,6 +4,27 @@ English | [Русский](USER_GUIDE.ru.md)
 
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
+## First run - copy a local file
+
+Make a copy without changing the original. Start Itinavis with a local folder open. Choose a test file and a different writable folder that does not contain a file with the same name. The steps use the default shortcuts.
+
+1. Open the folder containing the file.
+2. Press **Ctrl+Shift+T** (**⌥⌘T** on Mac) to add a pane if you have only one.
+3. Open the destination folder in the other pane.
+4. Press **Tab** to return to the source.
+5. Select the file.
+6. Press **F5**.
+7. Check the destination in the copy dialog.
+8. Press **Enter**.
+
+The file should appear in both panes with the same size. If the destination looks wrong, cancel with **Esc** before confirming.
+
+## Tasks
+
+- [Copy a file to a server](#copy-a-file-to-a-server) · [Save an SSH profile](#save-an-ssh-profile) · [Open a server](#open-a-server-with-one-click)
+- [Run a command on several servers](#run-a-command-on-several-servers) · [Choose recipients](#choose-recipients) · [Use direct input](#use-direct-input) · [Return to one terminal](#return-to-one-terminal)
+- [Find files](#search-for-files) · [Rename several files](#rename-several-files) · [Preview a file](#preview-a-file) · [Map disk usage](#map-disk-usage)
+- [Open the project on GitHub](#open-the-project-on-github) · [Copy a local file](#first-run---copy-a-local-file)
 - [Install on Windows](#install-on-windows) · [Update Itinavis](#update-itinavis)
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
 - [Terminal profiles](#terminal-profiles) · [Terminal font and style](#terminal-font-and-style) · [Terminal encodings](#terminal-encodings) · [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
@@ -12,11 +33,13 @@ English | [Русский](USER_GUIDE.ru.md)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [SSH agent and Git on Windows](#ssh-agent-and-git-on-windows) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
 
-To copy between folders, press **Ctrl+Shift+T** (**⌥⌘T** on macOS) to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
+[↑ Tasks](#tasks)
 
 ## Profiles, portable use and installation
 
 The [plugin guide](../PLUGINS.md) covers installation, dependencies and the two SDKs. The core package includes local files and shells, search, transfers, editing and a text and hex viewer with syntax highlighting. The full package also includes network, viewer and tool modules in `plugins/`. In **Settings > Plugins**, review the loaded providers and enable or disable them for the next launch. Run `itinavis-cli plugins` to see the same information as JSON.
+
+[↑ Tasks](#tasks)
 
 ### Install on Windows
 
@@ -31,6 +54,10 @@ The [plugin guide](../PLUGINS.md) covers installation, dependencies and the two 
 
 ![Custom installation with separate Start menu and desktop shortcuts](images/installer-en.png)
 
+*Choose Start menu and desktop shortcuts independently.*
+
+[↑ Tasks](#tasks)
+
 ### Portable and Unix packages
 
 - **Windows portable** - extract `portable.zip` to a writable folder and open `Itinavis.exe`. Keep both copies of `vcruntime140.dll` in place. No separate Visual C++ installation is required. Keep the adjacent `app` folder with the plugins and `itinavis-cli.exe`. The first launch creates a `data` folder. Keep it when updating.
@@ -41,6 +68,8 @@ The portable ZIP selects its own profile automatically. When running from an ord
 
 On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **Ctrl+Q** or **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings, **⌘M** to minimize the window and **⌘Q** to quit Itinavis. You can cancel quitting if a window has unsaved edits, live sessions or active transfers. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
 
+[↑ Tasks](#tasks)
+
 ### Open the project on GitHub
 
 To find the installed version and visit the project, start Itinavis with a browser available.
@@ -50,11 +79,19 @@ To find the installed version and visit the project, start Itinavis with a brows
 
 Your browser opens [Vitalick/itinavis](https://github.com/Vitalick/itinavis). The link is available even during an update check.
 
+![About Itinavis with the GitHub link and update button](images/update-check-en.png)
+
+*The GitHub link is above the divider. **Check for updates** is below it.*
+
+[↑ Tasks](#tasks)
+
 ### Update Itinavis
 
 Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup and every four hours while the app stays open. Background checks pause while you confirm or download an update. After restarting, choose **Dismiss** on the update result to resume checks.
 
-**Portable profiles on Mac**
+[↑ Tasks](#tasks)
+
+### Portable profiles on Mac
 
 The default profile is already outside the app. These steps apply only if you use `--portable`.
 
@@ -62,11 +99,11 @@ The default profile is already outside the app. These steps apply only if you us
 2. If the old profile is still in `Contents/MacOS/data`, the first portable launch makes and verifies a backup in `Itinavis Backup-…/data` beside the app, then moves the original profile to `Itinavis Data`. Check your tabs and **Settings > Plugins** before updating. To restore a backup, quit the app, rename the current data folder and copy the backed-up `data` folder to `Itinavis Data`.
 3. If both profiles exist or the backup fails, Itinavis keeps the embedded profile and pauses updates. Quit the app, move the other folder aside or check write access and disk space, then retry. Before replacing an older app manually in Finder, use **Show Package Contents** and move any embedded profile outside the app first. For a custom profile, select its new location with `--workspace`.
 
-**To check for and install an update**
+[↑ Tasks](#tasks)
+
+### To check for and install an update
 
 1. On Windows and Linux, choose **Help > Check for updates**. On macOS, choose **Itinavis > Check for updates**. **About Itinavis** shows the installed version and progress for each source. To fetch the release list again, click **Check for updates** in this dialog. If you have the latest version, it says **No updates available.**
-
-   ![Checking package availability on GitHub and verifying the release metadata signature from the alternative source](images/update-check-en.png)
 
    The next steps show a test update from 0.5.0 to 0.5.1.
 
@@ -75,6 +112,8 @@ The default profile is already outside the app. These steps apply only if you us
 4. After the automatic restart, look for **Itinavis was updated to 0.5.1.** The app checks the running version before showing this message. Choose **Dismiss**. Verify the version in **About Itinavis** and your selection in **Settings > Plugins**. The installation location and profile stay the same.
 
 ![Release notes and the choice to cancel or install and restart](images/update-en.png)
+
+*Check the target version before restarting.*
 
 Itinavis compares stable `vX.Y.Z` versions across release branches. Drafts, Preview builds and release candidates are excluded.
 
@@ -85,14 +124,42 @@ The app checks GitHub and the **Alternative source** in parallel. Each connectio
 - If verification fails, the current installation stays in place. Do not run the downloaded file. Check for updates again later.
 - If Windows Installer reports “Invalid command line argument” when updating from 0.5.0 or 0.5.1, save your work and close Itinavis. Download the new x64 MSI from [Itinavis releases](https://github.com/Vitalick/itinavis/releases) and [open it directly](#install-on-windows). Leave the current version installed. Launch Itinavis from your usual shortcut and check **Help > About Itinavis**.
 
+[↑ Tasks](#tasks)
+
 ## Connect a storage service
 
-1. Press **Ctrl+N**, click **+** in the server list and choose **S3** as the connection type. Enter `s3://example-archive/reports/2026/` or a bucket and prefix separately. Enter the signing region, for example `eu-central-1`. Leave the endpoint empty for AWS. For another trusted service enter its HTTPS endpoint and use path-style addressing if required.
-2. Choose environment credentials, a named credentials file profile, temporary manual keys with an optional session token, or public read-only access. Check the endpoint before sending signed requests. Test the connection and open it in a tab. To browse without permission to list all buckets, enter the bucket directly.
-3. Use **F5** for transfers. On S3, prefixes act as directories. A move can copy, verify and then delete. This sequence can leave both objects after interruption. Provider support for conditional writes, history, tags and restore varies. Select a file and open the versions command to inspect available revisions.
-4. For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the direct HTTPS link. FTP and FTPS open for reading. Use `ftps://` for explicit TLS or `ftpsi://` for implicit TLS. Plain FTP exposes passwords and contents on the network. For other storage types choose a preconfigured rclone remote. Its panel is read only and requires a separate rclone installation.
+### Open an S3 prefix
+
+Open a bucket as a file pane. You need the S3 plugin, the signing region, the service address and permission to list the prefix.
+
+1. Press **Ctrl+N** (**⌥⌘S** on Mac).
+2. Click **+** in the server list.
+3. Choose **S3**.
+4. Enter `s3://example-archive/reports/2026/` or specify the bucket and prefix separately.
+5. Set the signing region, for example `eu-central-1`.
+6. Leave the endpoint empty for AWS or enter your provider's trusted HTTPS endpoint.
+7. Choose environment credentials, a named credentials file profile, temporary keys with an optional session token, or public read-only access.
+8. Check the endpoint before sending signed requests.
+9. Click **Test connection**.
+10. Open the connection in a tab.
+
+The prefix should appear as a directory. If listing all buckets is forbidden, name the bucket directly. Some providers require path-style addressing.
+
+[↑ Tasks](#tasks)
+
+### Copy and inspect S3 objects
+
+Use **F5** for transfers. On S3, prefixes act as directories. A move can copy, verify and then delete. This sequence can leave both objects after interruption. Provider support for conditional writes, history, tags and restore varies. Select a file and open the versions command to inspect available revisions.
 
 A server-side S3 copy needs permission to read source tags and complete a multipart upload. The destination condition is checked on completion, including for a small object. If a service ignores conditional DELETE, another client can change an object between the last check and removal. For shared buckets, enable versioning and check the copy before deleting the original.
+
+[↑ Tasks](#tasks)
+
+### Other storage services
+
+For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the direct HTTPS link. FTP and FTPS open for reading. Use `ftps://` for explicit TLS or `ftpsi://` for implicit TLS. Plain FTP exposes passwords and contents on the network. For other storage types choose a preconfigured rclone remote. Its panel is read only and requires a separate rclone installation.
+
+[↑ Tasks](#tasks)
 
 ## Editing and comparison
 
@@ -106,6 +173,8 @@ Use **Find regex** to jump to the next match. **Replace all by regex** inserts t
 
 Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **File > Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
 
+[↑ Tasks](#tasks)
+
 ## Credentials and migration
 
 For a jump host, select an active SSH tab and open the server list. Click **+** or right-click a saved server and choose **Edit profile**. In the account settings for the next connection, check **Use this SSH connection as a jump host for this login**. Itinavis verifies each server separately. The route applies to this login only.
@@ -114,40 +183,140 @@ Use **Choose key file** in a profile or quick connection to browse for a private
 
 To migrate a previous profile tree, open **View > Settings > Import settings** and choose **Import sessions.toml…**, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
 
+[↑ Tasks](#tasks)
+
 ## Terminals, windows and analysis
 
-Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a command such as `Get-Location` in PowerShell. Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
+### Open a local terminal
+
+Run a local shell in the current folder. You need a file pane and an installed shell.
+
+1. Open a local folder.
+2. Press **Ctrl+Alt+P**.
+3. Choose an installed shell.
+4. Run a command that prints the working directory, such as `Get-Location` in PowerShell or `pwd` in Bash.
+
+Check that the result matches the folder.
+
+Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
+
+[↑ Tasks](#tasks)
+
+### Move between windows and lock a terminal
 
 The main window remembers its display, position, size and maximized or full-screen state independently of tab restoration. If that display is disconnected, the window opens on an available display. On macOS, the system menu bar shows commands for the active Itinavis window. The title bar keeps the action buttons on the right. In full screen, move the pointer to the top of the display to reveal the macOS window controls. On Windows and Linux, the menus stay in the window.
 
 **Ctrl+Alt+N** opens an empty window ready to receive tabs. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work.
 
-The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** (**⇧↩** on Mac) or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal, **Enter** sends the draft to the checked recipients without a confirmation prompt. Underlined titles mark recipients. On compact tabs the colored dot shows status. Green means ready, yellow means waiting, red indicates an error or disconnection and blue indicates unread output.
+[↑ Tasks](#tasks)
 
-**Choose who receives commands**
+### Prepare a draft
 
-**Active** follows the selected terminal. Choosing individual sessions, a pane, **Visible** or **Select all** turns off **Active** and fixes the selection at that moment. Switching between terminals keeps your manual selection and shared draft. Switching input modes, the send key or the delivery order preserves the recipients. The icon and status dot work like the rest of the tab. Use **Recipients** or a context menu to change the selection.
+The command bar sits above the function keys. Press **Shift+Enter** (**⇧↩** on Mac) or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls.
 
-Open several connected terminals with the command bar visible. In draft mode, type `hostname` in the field and leave it unsent.
+In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact.
 
-1. Hold **Ctrl** (**⌘** on Mac) while clicking tab titles, or select a range with **Shift**. Selection alone leaves recipients unchanged.
-2. Right-click a selected tab and choose **Send commands here**. Check the underlines on the selected terminal tabs in that pane. The draft stays in the field. The command also leaves paused direct input paused.
-3. Open **Recipients** to choose individual terminals across panes. **Visible** selects the terminals currently shown in the panes. **Select all** checks every available terminal in this window. **Clear all** removes all checks. File tabs and disconnected or locked terminals are skipped.
-4. To choose a whole pane, click **Clear all** in **Recipients**, then right-click the number to the left of the pane's tabs and choose **Send commands here**. This checks the pane just like its checkbox. Skip **Clear all** to keep recipients in other panes.
-5. Reopen **Recipients**. Check the total at the top and the selected count in each pane heading. Each folder represents a pane. Click its arrow to collapse it without changing the selection. Its checkbox selects or clears the entire pane. A dash means only some terminals are selected. Hover over a shortened name to see it in full.
-6. Press **Esc**. Drag a numbered handle to the center of another pane to swap them. Numbers run left to right, row by row, starting at 1 in each window. Check that the numbers in **Recipients** match the handles and the same terminals are still checked. The draft stays unsent.
+In a terminal, the selected send key (**Enter** by default) sends the draft to the checked recipients without a confirmation prompt. Underlined titles mark recipients. On compact tabs the colored dot shows status. Green means ready, yellow means waiting, red indicates an error or disconnection and blue indicates unread output.
 
-To pick individual recipients and check the delivery modes, follow these steps.
+[↑ Tasks](#tasks)
 
-1. Open three connected terminals in one window and switch to the first tab with an empty draft. Click **Recipients** or press **Ctrl+Shift+M** (**⇧⌘M** on Mac). Right-clicking the bar opens the same menu. By default **Active** is pressed and only the first terminal is checked. Check the second terminal. The first check and the **Active** highlight disappear. Check the first terminal too and verify the **2 terminals** heading. Click **Active** whenever you want to send only to the current terminal again.
-2. Under **Send with**, choose **Enter** or **Ctrl+Enter** (**↩** or **⌘↩** on Mac). Under **Delivery order**, choose **All at once** or **One at a time · 150 ms**. The selected button in each group looks pressed. The delay applies only between deliveries of a complete command. Press **Esc**. After restarting, reopen **Recipients** to check that the delivery order was saved.
-3. Click **Direct input · off**. Any existing draft goes to the recipients immediately without Enter. When **Direct input · on** and the caret are visible, every keystroke goes straight to the marked terminals. The field stays empty.
-4. Open **Recipients**, uncheck the second terminal and check the third. Click the shared field. Check the underlines on the first and third tabs. Wide tabs also show keyboard icons. Type `hostname` without Enter. Only those two shells should echo it.
-5. Click inside a terminal to type there alone. **Direct input · paused** indicates that shared input is suspended. Click the shared field to resume, then press **Esc**. The draft stays empty and the recipients remain selected. Text already sent stays in each shell.
+### Run a command on several servers
 
-![Two selected bash sessions with underlined titles. Enter and sequential delivery at 150 ms intervals are selected](images/recipients-en.png)
+Get each server's name with a single command. You need two connected SSH terminals, the command bar visible and **Direct input · off**. For this example [open a terminal](#open-a-server-with-one-click) in each of two panes. Leave only these two terminals visible. Both hosts must support `hostname`.
+
+1. Click **Recipients** to the left of the command field or press **Ctrl+Shift+M** (**⇧⌘M** on Mac).
+2. Click **Visible**.
+3. Check that the **2 terminals** list contains exactly the intended hosts.
+4. Under **Send with**, choose **Enter**.
+5. Under **Delivery order**, choose **All at once**.
+
+![Recipients button and picker with Web and Build checked in different panes](images/recipients-en.png)
+
+*The lower left button opens this list. Each pane has one checked terminal. **Active** is no longer pressed.*
+
+6. Press **Esc** to close the picker.
+7. Type `hostname` in the shared command field.
+8. Check the underlines on the destination tabs before sending.
+9. Press **Enter**.
+
+![SSH terminals with independent hostname output and the shared input below](images/hostname-en.png)
+
+*Web reports `web-01` on the left. Build reports `build-02` on the right. The draft clears after sending.*
+
+[↑ Tasks](#tasks)
+
+### Choose recipients
+
+Only **Active** follows a change of terminal. Choosing a session, a pane, **Visible** or **Select all** turns it off. This fixes the selection at that moment in both input modes. Switching terminals keeps the manual selection and shared draft. Tab icons and compact status dots activate the tab like its title.
+
+To choose specific sessions in one pane, start with connected terminals. You can leave a command in the draft.
+
+1. Select the tabs with **Ctrl** (**⌘** on Mac) or a range with **Shift**.
+2. Right-click a selected tab.
+3. Choose **Send commands here**.
+
+Check the underlines. Merely highlighting tabs leaves recipients unchanged. The menu command preserves an unsent draft and leaves paused input paused.
+
+| To select | Action |
+| --- | --- |
+| Individual terminals across panes | Open **Recipients** and check the names. The first manual check replaces **Active**. |
+| A pane | Check the pane in the picker or right-click its number and choose **Send commands here**. Use **Clear all** first to exclude other panes. |
+| Every available terminal in the window | Click **Select all**. File tabs, locked and disconnected terminals are skipped. |
+| No terminals | Click **Clear all**. |
+
+Right-clicking the bar also opens the picker. Each pane shows the selected count. A dash means some terminals are selected. Collapse a pane with its arrow or hover over a shortened name to see it in full. Drag a numbered handle to another pane's center to swap them. Numbers follow layout order, starting at 1 per window. The same terminals stay checked.
+
+**Send with** offers **Enter** and **Ctrl+Enter** (**↩** and **⌘↩** on Mac). **One at a time · 150 ms** spaces out complete commands. The order is saved across restarts. Changing the send key, delay or input mode keeps the same recipients.
+
+[↑ Tasks](#tasks)
+
+### Use direct input
+
+Send each keystroke to the checked terminals. Check the recipients and start with an empty draft. **Enabling direct input sends any existing draft immediately, without Enter.**
+
+1. Click **Direct input · off**.
+2. Check for **Direct input · on**, a caret in the shared field and keyboard icons on wide recipient tabs.
+3. Type `hostname` without pressing **Enter**.
+
+![Direct input with a caret and keyboard icons on both underlined tabs](images/direct-en.png)
+
+*When the shared field has focus, both marked shells receive the characters. The field stays empty.*
+
+4. Click inside one terminal.
+
+![Direct input paused with both recipients retained](images/paused-en.png)
+
+*The label **Direct input · paused** means only the focused terminal receives your typing. The recipient count stays at two.*
+
+5. Click the shared field to resume direct input.
+6. Press **Enter** to run the example on both hosts.
+7. Press **Esc** in the shared field to leave direct input.
+
+Check for **Direct input · off**. The checks remain. Leaving direct input cannot recall text already sent to a shell.
+
+[↑ Tasks](#tasks)
+
+### Return to one terminal
+
+To make the shared bar follow a single terminal again, start with direct input off.
+
+1. Activate the desired terminal.
+2. Open **Recipients**.
+3. Click **Active**.
+
+![Active pressed and only Build checked](images/active-en.png)
+
+*Only Build is checked. Switch to Web and verify that the underline moves to Web.*
+
+[↑ Tasks](#tasks)
+
+### Use the bar in file tabs
 
 In file tabs, click the path or right-click the bar to open its menu. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
+
+[↑ Tasks](#tasks)
+
+### Inspect folder sizes
 
 Open detailed analysis from a folder preview. A new tab beside the folder shows a live breakdown above the size map. Drag the divider to resize them. While scanning, each percentage is a share of the bytes counted so far. Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
@@ -170,6 +339,8 @@ When you enter a remote folder, its path appears immediately. A spinner replaces
 
 Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted view. In formatted Markdown, table columns follow the alignment in the source. Wide tables scroll horizontally and repeat their header after filtering or paging. Click a row to jump to the source. Markdown plugin settings can start on the outline and show line numbers.
 
+[↑ Tasks](#tasks)
+
 ### Terminal profiles
 
 Open **Settings**. Under **Application**, choose **Terminal > Terminal profiles**.
@@ -182,9 +353,13 @@ Open **Settings**. Under **Application**, choose **Terminal > Terminal profiles*
 
 ![Terminal profiles with the preview, background, text and ANSI colors](images/terminal-profiles-en.png)
 
+*The preview reflects the background and ANSI colors of the selected profile.*
+
 Use **••• > Export…** to save the current design as an Itinavis JSON file. On another computer choose **••• > Import…**, select the file and give the copy a unique name. Images and fonts are not embedded. On macOS **Copy with formatting** adds text styles and colors for applications that accept HTML. Plain text remains available.
 
 To style one SSH connection, open its **Profile** tab, choose **Terminal profiles**, edit and click **Apply**, then **Save**. **Inherit appearance** clears this connection’s overrides. Use **Individual overrides** for a single field or a saved color scheme. The same controls in **Default settings** apply to servers that inherit their appearance. Compare two connections to verify which one changed.
+
+[↑ Tasks](#tasks)
 
 ### Terminal font and style
 
@@ -198,6 +373,10 @@ Install any additional fixed-width fonts on this computer before opening the pro
 
 ![Installed fonts with a search field and a sample in each family](images/font-picker-en.png)
 
+*Compare the same sample across the installed families.*
+
+[↑ Tasks](#tasks)
+
 ### Terminal encodings
 
 Check the character encoding used by the shell or device. A new profile starts with UTF-8.
@@ -207,6 +386,10 @@ Check the character encoding used by the shell or device. A new profile starts w
 3. To change only the active tab, right-click the terminal and open **Encodings**. Check newly printed text and type a few familiar characters. Existing output stays unchanged. If a character cannot be represented, the terminal rejects that input. Recording and hex inspection preserve the original bytes.
 
 ![Selecting encodings for the terminal menu](images/terminal-encodings-en.png)
+
+*Checked encodings appear in the terminal menu.*
+
+[↑ Tasks](#tasks)
 
 ### Terminal font size
 
@@ -219,6 +402,8 @@ Start a local terminal and, if available, open an SSH terminal alongside it.
 
 ![Font size set to 16 pixels with Italic enabled and spacing controls below](images/font-en.png)
 
+*The sample uses 16 px italic text. Adjust the spacing below.*
+
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
 | Increase | `Ctrl++` or `Ctrl+=` | `⌘+` or `⌘=` |
@@ -228,6 +413,8 @@ Start a local terminal and, if available, open an SSH terminal alongside it.
 
 After a long listing such as `history` in Zsh, decrease the font size to see earlier lines above the prompt. Long lines wrap when you increase the size and rejoin when you reset it. If you are reading scrollback, the terminal keeps your place. The shortcuts send no input to the shell. On macOS **⌘0** still selects a tab.
 
+[↑ Tasks](#tasks)
+
 ### Why a terminal ended
 
 Use a spare shell with no work in progress.
@@ -236,6 +423,8 @@ Use a spare shell with no work in progress.
 2. In another terminal run `exit 7`. Check for **Shell exited with an error · Exit code 7**. If the shell was stopped by a signal, the terminal shows the signal name when available.
 3. If an SSH connection drops, look below the last output for a timeout or server message. When the server supplies no details, the message identifies the closed channel or connection and the missing information.
 4. In a connected SSH tab using a saved profile, press **Ctrl+D** at an empty shell prompt. Wait for the session to end and for **Press Enter to reconnect.** Press **Enter** in the terminal. Check that the shell prompt returns in the same tab. Verify the host key and sign in again if asked. A one-time connection opens the connection dialog.
+
+[↑ Tasks](#tasks)
 
 ### Close confirmations
 
@@ -247,7 +436,11 @@ Open two Itinavis windows with active sessions to check the difference between c
 
 ![Closing and multi-terminal command confirmations](images/confirm-en.png)
 
+*Review the prompts for closing sessions and running saved commands separately.*
+
 Closing several tabs has its own confirmation. Pinned tabs and locked terminals retain their protections. Itinavis still warns about unsaved edits and unfinished transfers.
+
+[↑ Tasks](#tasks)
 
 ### Terminal input and scrolling
 
@@ -273,19 +466,33 @@ To adjust how quickly you scroll through previous output, use a terminal with sc
 
 Programs that handle mouse input receive wheel events directly. On the alternate screen, programs with mouse input off receive **↑** or **↓** instead. Back at the prompt, scrolling moves through history without changing the command.
 
+[↑ Tasks](#tasks)
+
 ## Set up the workspace
 
 Itinavis generates a subtle gradient for the entire window at startup. The pattern adapts to window size and display scale and stays in place during navigation and pane resizing. You can override the file list background. The selected tab rises and brightens. A thin violet line marks the current tab in the focused pane. By default, tabs share the available width equally. Unavailable commands on the bottom bar have muted labels. Hover to see what the command needs.
 
+[↑ Tasks](#tasks)
+
+### Switch drives
+
 Drive tiles keep their order when you switch drives. The closed drive selector shows an icon and a short identifier such as `C` on Windows, `disk4s1` on macOS or `/sda1` on Linux. On macOS, the open list and tooltip pair the identifier with the volume name and mount path, for example `disk4s1 Untitled · /Volumes/Untitled` or `disk3s3s1 Macintosh HD · /`. If the device is unknown, it uses the last part of the mount path. Remote shortcuts show `/`. The space indicator shows only the free and total capacity. Open the list to see full names. The root folder button takes you to the top of the drive. The up arrow goes up one level. Click a parent folder in the path to open it or click the current folder to edit the path.
 
 A new profile starts with one local folder. Windows places the address bar above a separate row of commands. On Linux, **Places** puts the path and actions on one line next to a sidebar with system folders and mounted volumes. On macOS, the path is below the listing. Choose **View > File browser style** to change the current tab. **Set default appearance** changes the default for file panes. Choose **Use default** to remove a tab override. The style and the way files are arranged are independent.
+
+[↑ Tasks](#tasks)
+
+### Choose file icons
 
 Open **Settings > File panes > Icons** to choose system icons (the default), icons by file type, a standard set or hidden icons. The selection checkmark stays visible in every mode. Adjust list and tile sizes separately. The preview shows the size in pixels at the current display scale. You can turn markers for shortcuts, hidden items and system files on or off.
 
 In system mode, choose whether to read individual program and shortcut icons on each kind of drive. This is enabled on local drives by default. Network and removable drives use type icons unless you opt in. SFTP and cloud panes use file extensions without downloading files. Refresh the folder to reload changed file associations immediately. Otherwise the cache rechecks them on the next redraw after a minute.
 
 With **All panes** selected, enter extensions such as `png, jpg, jpeg` and click **Choose icon**, or use **Choose folder** to pick an exact folder and then its icon. Use PNG or ICO up to 4 MiB and 2048 × 2048 pixels. The first matching rule wins. Use the arrows to reorder rules. The rules apply to local file system entries in system and file type modes. The **File panes** export includes a 64 × 64 copy of each icon. Folder paths must match on the destination computer. Reset this section for all panes to remove the rules and restore the defaults.
+
+[↑ Tasks](#tasks)
+
+### Choose the startup folder
 
 Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. A folder passed on the command line overrides the first folder. Existing profiles keep their settings.
 
@@ -300,6 +507,10 @@ Window size, position, display and maximized or full-screen state are remembered
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
 
+[↑ Tasks](#tasks)
+
+### Find a menu command
+
 **File** includes **Network** and **Tools**. **Edit** groups F2 through F8, **Selection** and **Search**. Use **View** for file layouts and **Window** for tabs, panes and workspaces. Open **Help > Keyboard shortcuts** (F1) to check the bindings.
 
 1. To open settings on Windows or Linux, choose **View > Settings > All settings…**. On macOS, use **Itinavis > All settings…**. The **Itinavis** menu also contains **About Itinavis**, **Check for updates** and **Quit Itinavis**.
@@ -312,12 +523,18 @@ The magnifying glass at the top right of the window opens **Find files**. Click 
 
 The optional top toolbar takes up space only when you add buttons to it. The server list is on the left. Use **F3** for the viewer and **Ctrl+Q** for quick preview.
 
-**Bottom toolbar**
+[↑ Tasks](#tasks)
+
+### Bottom toolbar
 
 1. Open a folder and select a file. If the bottom bar is hidden, enable **Show function keys** in **Settings > Toolbars**.
 2. Narrow the window and watch **New folder F7**. When the longest label no longer fits, all buttons show icons and shortcuts. Narrow the window further to see just the icons. Widen it again to bring back the shortcuts and names.
 3. Hover over the folder with a plus sign. The tooltip shows **New folder** and **F7** at every width. For an unavailable action, it also explains why.
 4. To change the buttons, go to **Settings > Toolbars > Buttons and order** and choose **Bottom**. Use **Add command**, the arrows to reorder buttons or **×** to remove a button. Click **OK**. The order changes without reassigning shortcuts.
+
+[↑ Tasks](#tasks)
+
+### Choose status fields
 
 Under **Settings > Navigation**, choose status fields for all panes or the current pane. Counts and totals for marked items are separate from details of the item under the cursor.
 
@@ -325,19 +542,29 @@ Under **Settings > Navigation**, choose status fields for all panes or the curre
 
 SSH terminals and SFTP files have separate tabs. Use **+** to open a compact menu by the button. The new tab opens in the same pane. **File > New tab** opens the same choices as a submenu for the last active pane. **This computer** shows usage bars when the total and free space are known. Drag a tab to an edge to split the pane. From SFTP, Ctrl+Down focuses the linked shell or opens one if needed.
 
+[↑ Tasks](#tasks)
+
+### Find a setting
+
 Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose **Current pane** or **All panes** where available and preview the result. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
+[↑ Tasks](#tasks)
+
 ## File panes
 
-**Reopen closed folders**
+### Reopen closed folders
 
 1. Close one or more local folder tabs in the same window.
 2. Select the pane where you want them back. If the window is empty, stay on the start screen.
 3. Choose **Window > Reopen closed folder** or press **⇧⌘T** on macOS and **Ctrl+Alt+T** on Windows or Linux. Repeat to reopen earlier folders.
 
 The last folder you closed opens first. Each folder gets a tab in the same pane. Once the history is empty, the shortcut leaves the layout unchanged.
+
+[↑ Tasks](#tasks)
+
+### Open files and folders
 
 **Ctrl+Enter** on Windows and Linux or **⌘↩** on macOS uses the same action as **Open** in the context menu. On macOS, **Enter** browses a local `.app` folder. On Linux, **Enter** opens a type 2 `.AppImage` as a read-only SquashFS archive without running it. Double-click or use **Open** to launch the application. An AppImage needs execute permission.
 
@@ -351,13 +578,19 @@ Press **Ctrl+B** to list files in this folder and its subfolders together. The r
 
 **Alt+Enter** opens properties. Copy the path or URI, check the owner and group when available, or change the Windows read-only attribute or Unix permissions where supported. To navigate matching subfolders in two panes, open the two roots and enable **Link folder navigation**. The second pane stays in place if its folder is missing.
 
+[↑ Tasks](#tasks)
+
+### Navigate crowded tab strips
+
 Tabs fit their titles while space allows, then shrink and show an ellipsis. When tabs or drive tiles extend beyond the pane, you can scroll either strip without switching tabs or drives.
 
 1. Move the pointer over the strip and scroll with the wheel or trackpad. A shadow marks each edge with more items beyond it.
 2. Point at the thin scrollbar to widen it and drag the thumb. At the end of the strip, the shadow on that side disappears.
 3. Click the visible part of a tab to activate it. You can also drag it to reorder it or drop files there to review a copy to that folder.
 
-**Rename a tab**
+[↑ Tasks](#tasks)
+
+### Rename a tab
 
 1. Double-click the tab title. If you have assigned a different double-click action, right-click the tab and choose **Rename tab…**.
 2. Enter a name and click **Apply**. Only the tab label changes. To restore the automatic name, repeat with an empty field.
@@ -377,14 +610,20 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 
 ![The compact bash (1) tab expands to show its icon and green LOCAL badge during a drag](images/tab-drag-en.png)
 
-**Move tabs between windows**
+*The expanded tab shows which session you are moving.*
+
+[↑ Tasks](#tasks)
+
+### Move tabs between windows
 
 1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
 2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
 3. Release outside to keep the new window. Drag its only tab to move the window. When the pointer enters another Itinavis window, the moving window disappears and a floating tab shows the drop location. Move back outside to see the window again. Drop the tab on the destination strip, in a pane or in an empty window opened with **Ctrl+Alt+N** (**⌘N** on macOS).
 4. Check that the same folder or terminal is active at the destination. Moving the last tab into another window closes the emptied window, including the original main window. Unsaved editor work stays accessible. The last window stays open.
 
-**Choose a default local shell**
+[↑ Tasks](#tasks)
+
+### Choose a default local shell
 
 1. In a local folder, press **Ctrl+Alt+P**. Under **Shell or program**, choose an installed shell, for example **CMD** or **Windows PowerShell** on Windows.
 2. Select **In a tab**, check **Remember the shell and emulation**, then click **Start**.
@@ -392,19 +631,25 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 
 On Linux and macOS, with no saved preference, Itinavis uses the executable name from `$SHELL` when available. For example, `/bin/zsh` gives the tab the title `zsh` when it opens and after session restoration.
 
-**Move a running terminal to its own window**
+[↑ Tasks](#tasks)
+
+### Move a running terminal to its own window
 
 1. Click inside a terminal. The line along the outer edge of the current tab marks the active pane in both terminal and file views. With tabs hidden, look for the line on the pane header. When the command bar has focus, its caret shows where typing goes.
 2. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the terminal. With the strip hidden, **Ctrl+Shift+T** still opens the content menu. On Windows and Linux, press and release **Alt** and choose **File > New tab** with the arrow keys to open a tab in the current pane. Press **Esc** to dismiss the menu and repeat the expand shortcut to restore the panes.
 3. With at least two tabs, drag the terminal outside the window. You can also right-click it and choose **Move to new window**. Scroll back in the new window to check earlier output. The same shell or SSH session stays connected.
 
-**Find the tools for a pane**
+[↑ Tasks](#tasks)
+
+### Find the tools for a pane
 
 1. In **Settings > Toolbars**, enable **Show vertical toolbar** and click **OK**.
 2. With two panes side by side, use the buttons between them. In other layouts, click the arrow **Tabs and pane actions** in the pane you want to use.
 3. Check that the actions appear in the order configured under **Side**. The pane menu and both toolbars use the same action icons. The server and command buttons stay at the left edge.
 
-**Resize four panes**
+[↑ Tasks](#tasks)
+
+### Resize four panes
 
 1. Start with one pane. Choose **Window > Split side by side**, then **Local files**. Click inside each pane in turn and choose **Window > Split top and bottom**, then **Local files** or the local shell (**Local terminal** on Linux and macOS).
 2. Point at either half of a horizontal or vertical divider. The entire connected line lights up. Drag the left edge of the bottom-right pane to the left, or its top edge up, to resize all four panes.
@@ -412,6 +657,12 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 4. Drag either segment close to the other. They snap into line, even if you released the mouse and started a new drag. Once aligned, the whole line lights up again on hover. Double-click a divider to give adjacent panes equal space.
 
 ![The highlighted divider will resize only the two panes on the right](images/workspace-en.png)
+
+*The highlighted divider affects the two panes on the right.*
+
+[↑ Tasks](#tasks)
+
+### Restore a workspace
 
 Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
@@ -421,17 +672,33 @@ The badge shows the source of the tab, such as **LOCAL**, **SSH** or **SFTP**. A
 
 Use the circular arrow on a disconnected tab to reconnect. The tab keeps its title and position. A saved connection uses its profile and reopens the last regular SFTP directory when available. Reconnecting does not restore sudo access.
 
+[↑ Tasks](#tasks)
+
+### Request administrator access on Windows
+
 If Windows denies access when you open a local folder or a file in the built-in viewer or editor, you can restart Itinavis as administrator. Save any edits and wait for pending operations first. Approve the Windows prompt to restore your file tabs and retry the item. Terminals and remote sessions disconnect during the restart. Cancelling leaves the current application open. If a drive itself becomes unavailable, the panel switches to the first accessible drive.
 
 The **Administrator** label stays in the title bar of every elevated window, including new windows and instances started as administrator. Commands and plugins also run with these rights. The rights last until you close the application. To return to standard rights, close all elevated windows and start Itinavis normally.
+
+[↑ Tasks](#tasks)
+
+### Check free space
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 
 **This computer** shows all drives, the **Recycle Bin** on Windows or **Trash** on macOS and Linux, user folders and available pinned locations in the current local pane. Select a label style under **Settings > Drives**. Personal names and icons in the drive overview leave the system volume label intact. To edit the address in place, click the last path segment or press Ctrl+L. Enter opens the path and Esc cancels.
 
+[↑ Tasks](#tasks)
+
+### Adjust list columns
+
 **File columns.** The detailed list distributes spare space among columns that still have their default widths. The name gets the largest share. Setting a different width fixes that column in pixels. Restoring its default width lets it adjust again. Click a heading to sort, then click again to reverse. Name sorting uses the entire filename, including its extension. Equal values in other columns are ordered by ascending filename after all explicit keys. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
 
 **View > Names in columns** (Ctrl+F1) fills each column from top to bottom. Columns fit their longest name and keep the detailed list's sort headings, including **Type**. Left and Right scroll across the visible edges, including when the last column is incomplete. **Detailed list** (Ctrl+F2) brings back size, date and other columns. The folder-level navigation mode is separate.
+
+[↑ Tasks](#tasks)
+
+### File pane shortcuts
 
 | Control | Action |
 | --- | --- |
@@ -469,13 +736,19 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Delete selected items. [Check how confirmation works](#permanent-deletion). |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
+[↑ Tasks](#tasks)
+
+### Open the system menu on Windows
+
 **System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. File, folder and drive menus follow the light or dark theme in Itinavis.
 
 1. On Windows or Linux, under mouse settings, select **File and folder context menu > System menu**.
 2. Mark files in a local folder and right-click one of them. In selection mode, hold the button until the menu appears.
 3. Check that the commands apply to the entire selection. On Linux, **Show in file manager** and **Properties** appear above the Itinavis commands.
 
-**Context menus on macOS**
+[↑ Tasks](#tasks)
+
+### Context menus on macOS
 
 1. Open **Settings > File panes > Mouse and keys > File, folder and drive context menu**. The default **Itinavis menu** needs no additional permissions. This choice is independent of the file pane layout.
 2. Right-click a local file. In the Itinavis menu, **Properties** opens the Itinavis dialog. To use the macOS menu once for the selected files, folder or drive, choose **Open System Menu**.
@@ -485,6 +758,10 @@ Click a drive button or use the selector for more drives. The active drive shows
 6. Choose **Share…** to see services near the point where you opened the menu. Press **Esc** to cancel without sending.
 7. For one file, **Open With** lists compatible apps. **Get Info** can prompt for permission to control Finder. Choose **Show in Finder** to use Finder-only extensions.
 
+[↑ Tasks](#tasks)
+
+### Rename several files
+
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
 **Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to see more columns. Press it again to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
@@ -492,6 +769,10 @@ Search, size maps and batch rename open beside the source folder in the same tab
 - The name and extension masks start at `[N]` and `[E]`. Try `[YMD]_[C]_[N-4-]` for the modification date, a counter and the last four characters of the stem. Sort the preview to change the counter order.
 - Use `a|b` and `x|y` to replace two strings together. In regular expressions, use `$1` for the first capture. **Replace whole name** uses just the substituted match. **F2** opens saved presets. **Name list** loads one name per line or sends the list to a text editor that waits until you close the file.
 - Review conflicts and click **Rename**. The tab keeps a log and supports **Undo** until you close it. Operations require a provider that can rename without overwriting existing names. A failed operation attempts to restore the original names. If restoration fails, copy the log before closing the tab.
+
+[↑ Tasks](#tasks)
+
+### Search for files
 
 **File search.** Press **Ctrl+F** or **Alt+F7** in a folder to open a separate search tab. **Partial match** is on by default for search and file filters. Typing `report` matches `annual-report.txt`. Turn it off to match the entire name and supply wildcards yourself. For example, `*.txt` then matches `report.txt` and skips `report.txt.bak`. In regular expression mode, the pattern is used as entered. Try `^report[0-9]+[.]txt$`.
 
@@ -506,6 +787,10 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 **SFTP.** Recursive search runs `find` over SSH, applies the depth limit on the server and descends only into selected folders when searching a selection. One SFTP listing suffices for a name search in the current folder. For plain UTF-8 text, Itinavis runs `grep` in batches on files that pass the filters. It reads files over SFTP when the server cannot give a reliable answer or the query needs local decoding, Unicode word boundaries or regular expressions. The status shows the active command, why Itinavis switched to SFTP, and how many files needed a separate content check.
 
+[↑ Tasks](#tasks)
+
+### Work with search results
+
 **Results and background tasks.** Stop a search to keep partial results. Sort or filter the results and use **Show in pane** to place a copy of the visible rows above the file list. Right-click a result to copy paths or remove the row without deleting its file. Opening a result clears the pane's name filter.
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
@@ -514,17 +799,29 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
-**Select files with a rectangle**
+[↑ Tasks](#tasks)
+
+### Select files with a rectangle
 
 1. Open a folder with several items. Press the left mouse button in empty space below the list or between tiles. In the gallery, use the thumbnail strip.
 2. Drag across the items you want. Shrink the rectangle to remove items. Hold **Ctrl** (**⌘** on macOS) when starting to keep earlier marks.
 3. Release the button. The rectangle disappears and the marks remain. Starting on an item drags files instead.
 
+[↑ Tasks](#tasks)
+
+### Display and filter names
+
 **File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Edit**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options. On Windows, names beginning with a dot and badges for hidden and system items have independent controls. Use **Edit > Selection** to mark or unmark by mask or invert marks.
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
+[↑ Tasks](#tasks)
+
+### Run a local command
+
 **Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall history in a single-line draft. In multiline drafts they move the cursor. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Press Ctrl+Down to focus it. Use the clock button to copy the folder path, recall a command without running it or clear this tab’s command history.
+
+[↑ Tasks](#tasks)
 
 ### Drive context menu
 
@@ -539,11 +836,15 @@ Right-click the drive selector to open the current drive’s menu. On Windows, *
 
 On Linux, **Open in file manager** opens the selected volume, **Copy path** copies its mount point and **Properties** requires a file manager that supports FileManager1. If the system refuses to unmount a volume, Itinavis shows the reason and keeps the volume in the list.
 
-**Eject a drive or disk image on macOS**
+[↑ Tasks](#tasks)
+
+### Eject a drive or disk image on macOS
 
 1. Connect an external drive or open a DMG. Select the **Finder** or **Places** layout and open a folder on another drive.
 2. Under **Locations**, click **Eject** to the right of the volume name. The button appears only for volumes that macOS allows you to eject.
 3. Check that the volume disappears and the original folder stays open. If macOS reports that the drive is busy, close files that use it and try again.
+
+[↑ Tasks](#tasks)
 
 ### Open the system trash
 
@@ -555,7 +856,32 @@ Use a local file pane. Remote drive lists only show locations on the server.
 
 On macOS, Finder may need permission to receive commands from Itinavis. On Linux, the desktop file manager must support `trash:///`.
 
+[↑ Tasks](#tasks)
+
 ## Transfers
+
+### Copy a file to a server
+
+Upload a local file and check its destination without leaving Itinavis. You need a [saved profile](#save-an-ssh-profile) with SFTP enabled and write access to the destination. Use a test file with a unique name. The example uses the **Web** profile and a folder called `releases`.
+
+1. Open the local folder in the left pane.
+2. Switch to the right pane, adding it with **Ctrl+Shift+T** (**⌥⌘T** on Mac) if needed.
+3. Open **Server list** with **Ctrl+N** (**⌥⌘S** on Mac).
+4. Click the folder icon to the right of **Web** to open SFTP.
+5. Open the target folder on the server.
+6. Select the local file, here `website.zip`.
+7. Press **F5**.
+8. Check the server and folder in the copy dialog.
+9. Press **Enter** to start the transfer.
+10. Press **Ctrl+J** to open **Operations**.
+
+![Local file selected on the left with the destination and transfer progress on the right](images/copy-en.png)
+
+*The check mark identifies the file. The progress bar is below **To · Web · /srv/en/releases**.*
+
+Close **Operations** with **×**. Check that the right pane contains `website.zip` with the same size as the local file. For a small file the transfer may already have finished when you open **Operations**.
+
+[↑ Tasks](#tasks)
 
 ### Copy between panes
 
@@ -565,11 +891,15 @@ On macOS, Finder may need permission to receive commands from Itinavis. On Linux
 4. Check the destination. For a single item you can edit **Copy name** now. Press **Enter** to copy or **Esc** to cancel.
 5. When names match and **Ask each time** is selected, choose **Keep both** to create `report (2).txt` alongside `report.txt`, type a different name and click **Use this name**, or choose **Skip**. **Replace file** is available for two distinct files. Check the name and contents of the copy in the destination folder.
 
+[↑ Tasks](#tasks)
+
 ### Copy local files through the clipboard
 
 1. Select a local file or mark several files. Press **Ctrl+C** on Windows or **⌘C** on macOS. To use the menu, right-click a selected file and choose **Copy**. If the right button marks files, hold it down or press **Shift+F10** on a marked file. **Copy path** copies text only.
 2. Open another writable folder in Itinavis, File Explorer or Finder. Press **Ctrl+V** on Windows or **⌘V** on macOS. You can also right-click an empty area and choose **Paste** if the menu offers it.
 3. If Itinavis asks for confirmation, check the destination and press **Enter**. Verify that every selected file appears in the destination.
+
+[↑ Tasks](#tasks)
 
 ### Drag local files out of Itinavis
 
@@ -580,11 +910,15 @@ On macOS, Finder may need permission to receive commands from Itinavis. On Linux
 
 On Windows and macOS, dragging back onto the original pane or tab and releasing ends the gesture without a copy prompt. A different destination tab or a subfolder still opens the usual copy review. Dragging from File Explorer or Finder into Itinavis offers a copy even if both show the same folder.
 
+[↑ Tasks](#tasks)
+
 ### Other transfer options
 
 Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.
 
-**Resolve a background conflict**
+[↑ Tasks](#tasks)
+
+### Resolve a background conflict
 
 1. When copying to a folder that already contains a file with the same name, choose **Ask each time** and start the copy.
 2. If you switch to another application before the conflict, Itinavis asks the desktop to signal the waiting window. Your typing stays in the other application. The signal depends on system settings and desktop support.
@@ -593,6 +927,10 @@ Drag a file or folder to another file pane or directly onto a file tab, includin
 You can also drop files on a folder row in the same pane or drag them in from File Explorer. Pasting into a file list targets its open folder. When files come from several folders, confirm each source folder separately. For remote files, keep the source tab connected until you paste.
 
 On compatible SSH servers, Itinavis asks the server to copy the data using the SFTP `copy-data` extension. File contents stay on the server during the copy. This works across separate connections regardless of their display names when the endpoint, verified host key, login, route and filesystem context match. Elevated sessions, incompatible servers and resumed transfers use the client data path. Optional content verification reads both files through the client.
+
+[↑ Tasks](#tasks)
+
+### Reorder jobs and limit transfer speed
 
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
 
@@ -603,6 +941,8 @@ In **Ctrl+J**, set a job’s priority and move waiting jobs within the same prio
 Local and SFTP files use temporary names. S3 uses conditional requests. A move can rename a file on the same filesystem or copy and verify it before removing the source. Skipped files remain in place. If source removal fails, retry that step or keep both copies. On SFTP, replacement uses a temporary backup name and is not atomic. A lost connection can leave a `.itinavis-*.bak` file on the server. Interrupted local copies can resume after checking the partial file. Other transfers restart the interrupted file.
 
 Cancelling leaves completed changes in place. After an interruption **Ctrl+J** offers eligible local copies for review. Moves and deletes are never replayed automatically. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
+
+[↑ Tasks](#tasks)
 
 ### Permanent deletion
 
@@ -615,11 +955,35 @@ Use a disposable file in a writable folder. SFTP has no recycle bin. **Permanent
 
 ![Permanent deletion of Example.txt with Confirm focused and future prompts enabled](images/delete-en.png)
 
+*Check the file name before confirming permanent deletion.*
+
 With confirmation off, **F8** or **Delete** on SFTP starts deletion after preflight, even after a restart. Unsupported links still stop preflight. The local recycle option remains available and a recycle failure stops the operation. Turn **Confirm permanent deletion** back on to restore the prompt.
+
+[↑ Tasks](#tasks)
 
 ## SSH profiles and bookmarks
 
+### Save an SSH profile
+
+Save a connection so you can open a terminal or a folder from the same server entry. Enable the SSH and SFTP plugins. Get the host, port, account name and sign-in method from the administrator.
+
+1. Press **Ctrl+N** (**⌥⌘S** on Mac).
+2. Click **+** in **Server list**.
+3. Choose **SSH / SFTP** if another connection type is selected.
+4. Give **Profile name** a recognizable value such as `Web`.
+5. Enter the host in **Server**.
+6. Set **Port** to the supplied SSH port.
+7. Enter **Username**.
+8. Set up the [sign-in method](#choose-a-sign-in-method) for this account.
+9. Click **Save**.
+
+Find **Web** in the list. When you [open the connection](#open-a-server-with-one-click) for the first time, compare the host key fingerprint with the one supplied by the administrator before accepting it.
+
 The terminal tab shows the connection name, such as **develop**. File tabs include the current path, such as **develop · /srv/logs**. When space is tight, the beginning of the path is shortened to keep the current folder visible. Additional tabs of each type get separate numbers, such as **develop 02**. Right-click a tab and choose **Rename tab** to give it a personal label. Clear the field to restore automatic naming. Hover to see the connection and the full path. The terminal shows a folder only when its shell has reported a current one.
+
+[↑ Tasks](#tasks)
+
+### Find a saved server
 
 **Ctrl+N** (on macOS, **⌥⌘S**), the left edge button and **File > Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 
@@ -627,7 +991,9 @@ Click a folder arrow to expand or collapse its branch. The lines connect each se
 
 Click a server to select it. Double-click its name or press **Enter** to open an SSH terminal by default. Choose **Manage > Double-click** to switch to SFTP files or both tabs. To override this for one server, right-click its name and choose **Double-click**. **Use defaults** restores the shared action.
 
-**Open a server with one click**
+[↑ Tasks](#tasks)
+
+### Open a server with one click
 
 1. Enable the SSH and SFTP plugins and open **Server list**. Hover over the three icons to the right of a server name to see their tooltips.
 2. Click the terminal on the left for SSH or the folder on the right for SFTP. To open both, click the middle button with a horizontal divider. In a new pair of panes, check that the SFTP files appear above the SSH terminal.
@@ -636,13 +1002,17 @@ The double-click setting leaves the buttons in the same order. If only one conne
 
 Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
 
-**Adjust row height and selection checkboxes**
+[↑ Tasks](#tasks)
+
+### Adjust row height and selection checkboxes
 
 1. In **Server list**, expand a folder with saved servers. Rows are compact by default. Turn on **Manage > Show login and address** to see a second line below each server name. Folder rows grow to the same height. Turn the option off to return to compact rows. The setting persists after a restart.
 2. Click **Show selection checkboxes** next to the sort menu. A checkbox appears above the selection column.
 3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. Click **Clear all** to remove all marks.
 
-**Work with several saved servers**
+[↑ Tasks](#tasks)
+
+### Work with several saved servers
 
 In the **Server list** header, the arrow entering a file opens **Import** and the gear opens **Manage**. The pin keeps the list open. The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. When space is tight, hover over either icon to see its label. The trash button sits to the right in the server and command lists.
 
@@ -654,7 +1024,11 @@ In the **Server list** header, the arrow entering a file opens **Import** and th
 
 ![Compact rows with SSH, both tabs and SFTP buttons and the context menu for two selected servers](images/server-menu-en.png)
 
-**Restore the default terminal appearance**
+*The three icons open SSH, both views or SFTP, from left to right.*
+
+[↑ Tasks](#tasks)
+
+### Restore the default terminal appearance
 
 1. Select the SSH servers whose font or colors should follow the defaults.
 2. Right-click a selected server and choose **Reset appearance**. This clears manual appearance fields and disconnects the terminal profile. Saved designs and other connection settings stay intact.
@@ -666,6 +1040,10 @@ To prefill new SSH profiles, have the path to your private key ready if you use 
 2. Open **Server list** and click **+**. Check the username and key path, then edit them for this server if needed. A default key selects key authentication.
 3. Save the profile. Change the defaults and reopen the saved server. Its username and key should stay the same.
 
+[↑ Tasks](#tasks)
+
+### Organize profiles into groups
+
 Use **+** in the server list to add a server. The editor shows just one profile. **Save** returns to the list. **Connect** uses the form without saving its changes. To add a server to a group, right-click the group. The folder button creates a group. Right-click empty space in the list to add a server, create a group or import profiles. This menu also works when the list is empty.
 
 Drag the divider to resize the sidebar. A double-click resets its width. The filter switches between all servers, favorites, recent connections and active sessions. **By name** sorts groups and servers within their parent. **Manual** restores the saved order and enables moving servers from the context menu. New groups start collapsed. The sidebar and server picker share selections and restore the order and expanded folders from `ssh-profiles.tree.json`.
@@ -674,6 +1052,10 @@ Drag the divider to resize the sidebar. A double-click resets its width. The fil
 - Press **Delete** or use the trash button above the list. It targets the checked items, or the current row if nothing is checked. Review the list before confirming. Removing a whole group includes its nested groups and servers.
 - **Manage > Clear server list** removes all saved servers and groups after confirmation, including those hidden by a filter. Open sessions stay connected and stored keys are kept.
 - **Import > Undo last import** appears while the imported catalog is unchanged. Review the counts before confirming. Sorting or expanding folders leaves this option available.
+
+[↑ Tasks](#tasks)
+
+### Choose a sign-in method
 
 In **Other ways to sign in**, choose a private key file or an encrypted copy from **Itinavis keys**. Selecting a key starts a new attempt. Cancelling the file picker leaves the current prompt in place. The OpenSSH agent and Pageant on Windows use keys you have already loaded. Use **Server prompts** for a one-time code or a series of questions.
 
@@ -685,7 +1067,9 @@ To reuse a key with OpenSSH, start the local agent before connecting. On Windows
 
 The connection tab shows the current step, prompts, cancellation and retry options. An explicit authentication method takes priority. Automatic sign-in can use the OpenSSH agent, configured or default keys, and an interactive password prompt when supported. Key passphrases and server passwords have separate prompts. By default each secret is used once. Select **Until app exit** or, on Windows, **Windows Credential Manager** before submitting to reuse it after successful sign-in. Passwords belong to the server profile and username. A passphrase applies to the same encrypted key across profiles, even if its file path changes. Replacing or re-encrypting the key requires entering the passphrase again.
 
-**Choose servers, commands and settings from XML**
+[↑ Tasks](#tasks)
+
+### Choose servers, commands and settings from XML
 
 Use an unencrypted XML export in UTF-8 or UTF-16 with a byte order mark. The limits are 32 MiB, 4,096 sessions and 2,000 saved commands. Passwords, private keys, scripts, trusted hosts and global application settings stay in the source.
 
@@ -706,21 +1090,35 @@ To reuse a terminal profile from an XML file with named profiles and individual 
 3. In **Settings > Application > Terminal > Terminal profiles**, check for a single copy of each fully selected profile. A different existing profile with the same name is preserved and the new copy gets a numbered suffix. A partial appearance selection uses **Individual overrides** so omitted fields continue to inherit defaults. Manual values also stay individual, even if they look identical.
 4. To share the copy with another SSH server, open **Profile > Terminal profiles**, select its name, click **Apply** and **Save**. Open a new connection to check the appearance.
 
+[↑ Tasks](#tasks)
+
+### Override terminal settings for a server
+
 In the SSH profile editor, open [Terminal profiles](#terminal-profiles) or expand **Individual overrides**. Set the text, background and 16 ANSI colors or copy them from another profile. **Save scheme as** saves these colors immediately. Apply, replace or delete a named copy under **My schemes**. Changing the library leaves previously applied colors intact.
 
 You can remap individual function and navigation keys, Backspace, Delete, Tab and Escape. XML import accepts recognized keyboard layouts and simple named key pairs. Scripts, arbitrary strings and unsupported bindings stay out of the profile. **Offer recording** adds a text or raw output recording option to the SSH tab. Confirm and choose a new file to start. Imported log paths are ignored. Output can include sensitive text echoed by the server.
 
 Set the connection timeout and keepalive interval in seconds. A zero interval disables keepalive. The missed reply limit accepts 0 to 255, with 0 for no limit. Direct connections support IPv4 or IPv6 selection and TCP_NODELAY. Delayed compression requires server support. For a group edit, mark only the fields to change and check the preview before saving.
 
+[↑ Tasks](#tasks)
+
+### Request sudo in SFTP
+
 For administrative work, select **sudo** in an SFTP tab and confirm. The server must allow the account to run the system `sftp-server` as root through sudo without a terminal. If sudo requests a password, Itinavis asks for it once and does not save it. Cancelling leaves the original tab unchanged. A successful request opens a separate red **SUDO** tab. Click **SUDO** to return to ordinary access. Itinavis does not restore sudo access on restart.
 
 An SSH or SFTP session signed in directly as `root` has a red **ROOT** badge. To switch to an ordinary account, connect with that account. The badge reflects the SSH login and does not track user changes made inside a shell.
+
+[↑ Tasks](#tasks)
+
+### Store keys in Itinavis
 
 **Itinavis keys** in **Manage** and in the editor stores up to 64 encrypted copies of selected OpenSSH private keys (64 KiB each) in `ssh-identities.vault`. Each copy has a master password of at least eight characters. Its name and public fingerprint remain visible. Keep the original file safe. Unlocking a copy with its master password is a separate step, even when the key passphrase is saved. Select **Use key** and save the profile. Remove references from saved profiles before deleting a copy. To keep the key outside the workspace, choose the system agent. Terminal settings allow an initial grid and a scrollback limit of 0 to 10,000 lines. The grid follows the pane size after opening.
 
 Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 
 `ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents stay out of this file. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
+
+[↑ Tasks](#tasks)
 
 ### SSH agent and Git on Windows
 
@@ -760,6 +1158,8 @@ Itinavis can remember a passphrase even when `ssh` or `git pull` still asks for 
    git ls-remote origin HEAD
    ```
 
+[↑ Tasks](#tasks)
+
 ### Port forwarding
 
 In the server editor, go to the **Profile** tab. Under **SSH connection**, find **Port forwarding** and click **Add rule**.
@@ -769,6 +1169,8 @@ In the server editor, go to the **Profile** tab. Under **SSH connection**, find 
 - **SOCKS5** creates a local proxy. Enter only the listening port. Applications on this computer can use it without a password to make TCP connections through the SSH server. Enable it only when needed.
 
 Itinavis requests a bind address of `127.0.0.1`. All imported rules start disabled. Enable the rules you want and save the profile. They will start automatically on the next SSH connection.
+
+[↑ Tasks](#tasks)
 
 ## Transfer settings
 
@@ -782,6 +1184,8 @@ Itinavis requests a bind address of `127.0.0.1`. All imported rules start disabl
 
 The JSON file itself is unencrypted and may show folder paths, server addresses and usernames. It excludes saved passwords, file associations and open tabs.
 
+[↑ Tasks](#tasks)
+
 ## Import settings
 
 Enable the **import** plugin and prepare a copy of the source file.
@@ -792,9 +1196,13 @@ Enable the **import** plugin and prepare a copy of the source file.
 
 ![Import settings with separate INI, SecureCRT / SecureFX XML and sessions.toml choices](images/import-settings-en.png)
 
+*Choose the entry that matches the source file format.*
+
 For INI files on Windows you can enter `%APPDATA%\GHISLER\wincmd.ini` directly. Choose the file and encoding, then select **Read**. Select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
 
 **Apply** saves a backup and updates display settings, column sets and tab records. Use **View > Settings > Undo last import** (on macOS, **Itinavis > Undo last import**) to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
+
+[↑ Tasks](#tasks)
 
 ## SSH terminal
 
@@ -804,7 +1212,9 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 [Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
-**Create or edit a saved command**
+[↑ Tasks](#tasks)
+
+### Create or edit a saved command
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
 2. Open **Saved commands** below **Server list** in the sidebar. The list is available even after you close the last tab. In a narrow sidebar the title shortens to **Commands**. You can pin this list, the server list or both.
@@ -815,7 +1225,11 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 ![Inserting a variable and setting its label in the Git/Status editor](images/command-editor-en.png)
 
-**Run and pin a command**
+*The variable label tells the operator what to enter.*
+
+[↑ Tasks](#tasks)
+
+### Run and pin a command
 
 1. Open a terminal and check **Recipients**. Click a command once to select it. Click **Run** or double-click the command. If it contains `{{value}}`, enter the value in the dialog and click **Run**. The value replaces every `{{value}}` literally. **Cancel** closes the dialog without sending.
 2. For multiple terminals, check the names and click **Run** or **Cancel**. Delivery follows the order set on the command bar. Check the output in the chosen tabs. The existing draft stays intact. To disable the prompt, tick **Don't ask again** and confirm the run. Restore it under **Settings > Tabs and shortcuts > Confirmations**.
@@ -824,9 +1238,15 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 ![Selected Git/Status command with preview, edit and run controls](images/saved-commands-en.png)
 
+*Review the selected command in the preview before running it.*
+
 ![Run dialog showing the Folder path label and variable](images/command-value-en.png)
 
-**Find a command and insert it into a draft**
+*Enter the folder path requested by the saved command.*
+
+[↑ Tasks](#tasks)
+
+### Find a command and insert it into a draft
 
 1. Open a folder or terminal with an editable command field. Turn off **Direct input** if it is active.
 2. In **Saved commands**, expand a folder with its arrow or use **Search by name or text**. A search for `Status` shows the folder of each match, even in collapsed folders. Select `Git/Status` and clear the search. Check that the same command is selected in its folder.
@@ -835,7 +1255,9 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 Scroll the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. **Refresh** reloads saved commands and returns to the top. Click a sidebar button again to hide just its list.
 
-**Delete several saved commands**
+[↑ Tasks](#tasks)
+
+### Delete several saved commands
 
 1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
 2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear all** to start over.
@@ -845,17 +1267,29 @@ To keep the commands and put them on the toolbar, use **Pin to top toolbar** bes
 
 ![Two servers and two saved commands checked, with counts and actions below each tree](images/sidebar-selection-en.png)
 
-**Review commands from a TOML file**
+*Each tree has its own count and actions for the checked rows.*
+
+[↑ Tasks](#tasks)
+
+### Review commands from a TOML file
 
 1. In **Saved commands**, click **Open TOML** (the arrow entering a file next to the plus in the header) and select a copy of `sessions.toml` that contains commands.
 2. Select a temporary entry marked **TOML** and click **Show command text**. Opening the file leaves saved commands unchanged.
 3. To keep this command, right-click it and choose **Edit**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
+
+[↑ Tasks](#tasks)
+
+### Capture terminal output
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 
 **Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](../crates/itinavis-cli/README.md).
 
 **File > Tools > Terminal profiles** (Ctrl+Shift+P) opens the [profile editor](#terminal-profiles). Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
+
+[↑ Tasks](#tasks)
+
+### Open another session on the same connection
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
@@ -865,11 +1299,17 @@ Use the tab menu to open an independent terminal on the same SSH connection. Eac
 - Paste into the terminal with **Ctrl+Shift+V** or **Shift+Insert** on Windows and Linux, **⌘V** on macOS, or **Paste** in the context menu. **Ctrl+V** goes to the shell. A single line is pasted directly. A line break, including one at the end, opens an editable preview. **Paste** starts focused, so Enter confirms immediately. Click the text to edit it or press Esc to cancel.
 - Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
+[↑ Tasks](#tasks)
+
 ## Viewers and analysis
 
 The text preview detects source code by file name, path and script header. Examples include C++, Go, Python, CSS, shell startup files such as `.bashrc`, SSH keys and `.ssh/config`. The viewer and editor highlight Dockerfile instructions in `Dockerfile`, `Containerfile` and variants such as `Dockerfile.dev` and `linux.Dockerfile`. Click the language button to toggle highlighting without changing the file.
 
 Up to four SDK preview helpers can run at once. Moving the cursor cancels the previous helper. If it fails or exceeds its limits, the pane shows the built-in preview using the bytes already read. To update a plugin, close its preview, install the new executable, update the path in `viewers.conf` and retry F3. To remove it, delete the association and then its executable.
+
+[↑ Tasks](#tasks)
+
+### Preview a file
 
 Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this same pane when there is no matching viewer in `viewers.conf`. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. Moving through the list never launches an external program.
 
@@ -877,11 +1317,19 @@ On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start wi
 
 The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. If the extension disagrees with the detected format, the viewer shows both beside the image dimensions. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader. For transparent images choose a checkerboard, white, black or a custom background. `viewer-svg` renders static UTF-8 SVG up to 4 MiB and switches between the XML and picture. You can preview an unsaved SVG in the editor. The preview renders at up to 2048 pixels on the longer side. **100%** uses the original document dimensions. SVG previews support embedded PNG, JPEG, GIF and WebP images, including `<pattern>` fills. The viewer limits bitmap and pattern sizes, skips nested SVG images and never loads images from disk or the network.
 
+[↑ Tasks](#tasks)
+
+### Inspect structured text
+
 The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 
 YAML opens as source by default. The viewer remembers the last mode separately for each file type. To return to fixed defaults, turn off mode memory in viewer settings.
 
 `viewer-web` formats minified JS and CSS up to 4 MiB. Opening `index.js` automatically selects `index.js.map` in the same folder, even if a comment names another map. The same rule applies to CSS. The map opens as one read-only view. A unique matching filename within `sourcesContent` takes priority. Otherwise the viewer displays the embedded sources together, separated by filename. The other view buttons return to the generated file. Maps must include embedded text and fit within 8 MiB. Remote maps respect the download confirmation threshold. The viewer never fetches source URLs.
+
+[↑ Tasks](#tasks)
+
+### Control remote downloads
 
 Set the automatic remote download threshold under **Settings > Tools > Viewer**. By default previews up to and including 64 MiB open automatically. Larger downloads require approval. Choose binary or decimal units, bytes or bits in the same section. Decoder limits still apply. Raster images allow up to 256 MiB of input, 16,777,216 pixels and 16,384 pixels per side. PDF page changes reuse the download.
 
@@ -894,17 +1342,25 @@ log=C:\Viewers\text.exe
 
 Use only trusted programs and plugins. An ordinary external viewer receives the path as its sole argument. On Windows, Itinavis checks that a WLX plugin matches the application's processor architecture before downloading a remote file. The plugin runs in a separate process without sandboxing. External viewers read remote files from temporary copies. Keep the viewer process open while reading. When it exits, the temporary copy and any edits are discarded.
 
+[↑ Tasks](#tasks)
+
+### Try a viewer plugin
+
 Standalone viewer examples live under `sdk/examples/outline` and `sdk/examples/table` for testing the F3 protocol. The following `viewers.conf` rule is for a manually installed Outline example.
 
 ```ini
 md,markdown=itinavis-viewer-v1|plugins/itinavis-outline/itinavis-outline
 ```
 
-The [viewer SDK](../sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
+The [viewer SDK](../sdk/itinavis-viewer-sdk/README.md) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
 
 For structured previews use `itinavis-viewer-v2` in the same association and implement `run_blocks` in the SDK. It accepts up to 1,024 single-line headings, paragraphs, code blocks or quotes with one-based source line ranges. The size and time limits also apply to this protocol. Existing `itinavis-viewer-v1` plugins continue to return plain text.
 
 Use the [viewer SDK](../sdk/itinavis-viewer-sdk/README.md) to map extensions to a built-in language using a manifest. A plugin can also use `itinavis-viewer-v3` to select a language for the current text or mark tokens with roles such as keywords, comments or strings. The viewer applies the current theme.
+
+[↑ Tasks](#tasks)
+
+### Map disk usage
 
 **From a folder size to a map.** With the default settings, select a folder and press Space for a fast total. Itinavis keeps only the summary for this operation. With the analysis plugin installed, press Ctrl+Shift+S and choose **Analyze selected folder** or **Analyze current folder**. The first detailed scan builds the tree. A completed map can also supply totals. Use **Recalculate** to refresh a map after external changes.
 
@@ -917,3 +1373,5 @@ If a scan is incomplete, click **Skipped** or press Ctrl+Shift+E for the skipped
 The built-in analyzer skips links, counts hard links by name and reports incomplete results. A trusted local map provider can use the `size-map` adapter or the `ITINAVIS_SIZE_ANALYZER` override. The [plugin guide](../PLUGINS.md) explains the CSV export. Remote folders use the built-in analyzer.
 
 Include each file and directory with its parent and the root. Rows may be out of order. Duplicate paths, missing parents, paths outside the root and contradictory totals invalidate the report.
+
+[↑ Tasks](#tasks)

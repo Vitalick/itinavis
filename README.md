@@ -1,16 +1,46 @@
 English | [Русский](README.ru.md)
 
+<div align="center">
+
+<img src="docs/images/itinavis.png" width="92" alt="">
+
 # Itinavis
 
-Itinavis is a file manager for Windows, macOS and Linux. Work with local folders, SFTP servers and S3 storage side by side, edit files and open SSH terminals in the same window.
+**A dual-pane file manager and SSH client for Windows, macOS and Linux**
 
-**[Download latest release](https://github.com/Vitalick/itinavis/releases)** · [Installation](docs/USER_GUIDE.md#profiles-portable-use-and-installation)
+[Download Itinavis](https://github.com/Vitalick/itinavis/releases) · [Install](docs/USER_GUIDE.md#profiles-portable-use-and-installation) · [User guide](docs/USER_GUIDE.md) · [Command line](crates/itinavis-cli/README.md)
 
-## Documentation
+</div>
 
-[User guide](docs/USER_GUIDE.md) · [Plugins](PLUGINS.md) · [Command line](crates/itinavis-cli/README.md) · [Roadmap](ROADMAP.md)
+Work with local folders, SFTP and S3 side by side in a Commander-style orthodox file manager (OFM). Open several SSH terminals in the same window and send a command to just the servers you choose. [Plugins](PLUGINS.md) add file viewers and connections to other storage systems.
 
-If a build for your platform isn’t available yet, [build Itinavis from source](docs/BUILD.md).
+Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully native interface, without an embedded browser engine.
+
+## Copy a file to a server
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/copy-en.png">
+  <img src="docs/images/copy-demo-en.png" alt="Selecting website.zip in Outbox, confirming the SFTP destination and checking the transfer in Operations">
+</picture>
+
+`website.zip` goes from the left pane to the server on the right. **Operations** shows the transfer progress.
+
+[Copy a file over SFTP step by step](docs/USER_GUIDE.md#copy-a-file-to-a-server)
+
+## Run a command on several servers
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-en.png">
+  <img src="docs/images/hostname-demo-en.png" alt="Choosing two SSH terminals and sending hostname from the shared command bar">
+</picture>
+
+Send `hostname` once. Each underlined terminal shows its own answer, `web-01` or `build-02`.
+
+[Choose recipients and send a command](docs/USER_GUIDE.md#run-a-command-on-several-servers)
+
+---
+
+[Build from source](docs/BUILD.md) · [Roadmap](ROADMAP.md)
 
 ## License
 

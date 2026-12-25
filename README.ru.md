@@ -1,16 +1,46 @@
 [English](README.md) | Русский
 
+<div align="center">
+
+<img src="docs/images/itinavis.png" width="92" alt="">
+
 # Itinavis
 
-Itinavis - файловый менеджер для Windows, macOS и Linux. Открывайте локальные папки, серверы SFTP и хранилища S3 в соседних панелях, редактируйте файлы и работайте с SSH-терминалами в одном окне.
+**Двухпанельный файловый менеджер и SSH-клиент для Windows, macOS и Linux**
 
-**[Скачать последнюю версию](https://github.com/Vitalick/itinavis/releases)** · [Установка](docs/USER_GUIDE.ru.md#профили-переносной-запуск-и-установка) · [История звёзд](https://www.star-history.com/#Vitalick/itinavis&Date)
+[Скачать Itinavis](https://github.com/Vitalick/itinavis/releases) · [Установка](docs/USER_GUIDE.ru.md#профили-переносной-запуск-и-установка) · [Руководство](docs/USER_GUIDE.ru.md) · [Командная строка](crates/itinavis-cli/README.ru.md)
 
-## Документация
+</div>
 
-[Руководство пользователя](docs/USER_GUIDE.ru.md) · [Плагины](PLUGINS.ru.md) · [Командная строка](crates/itinavis-cli/README.ru.md) · [Дорожная карта](ROADMAP.ru.md)
+Открывайте локальные папки, SFTP и S3 рядом в файловом менеджере в стиле Commander (OFM). В том же окне можно открыть несколько SSH-терминалов и отправить команду только на выбранные серверы. [Плагины](PLUGINS.ru.md) добавляют просмотрщики файлов и поддержку других хранилищ.
 
-Если готовой сборки для вашей системы пока нет, [соберите Itinavis из исходников](docs/BUILD.ru.md).
+Спасибо команде [GPUI Kit](https://gpui-kit.com/) за возможность сделать полностью нативный интерфейс без встроенного браузерного движка.
+
+## Как скопировать файл на сервер
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/copy-ru.png">
+  <img src="docs/images/copy-demo-ru.png" alt="Выбор website.zip в Outbox, проверка папки SFTP и ход копирования в окне операций">
+</picture>
+
+Файл `website.zip` копируется из левой панели на сервер справа. Ход передачи виден в окне **Операции**.
+
+[Скопировать файл по SFTP за несколько шагов](docs/USER_GUIDE.ru.md#как-скопировать-файл-на-сервер)
+
+## Как выполнить команду на нескольких серверах
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-ru.png">
+  <img src="docs/images/hostname-demo-ru.png" alt="Выбор двух SSH-терминалов и отправка hostname из общей командной строки">
+</picture>
+
+Отправьте `hostname` один раз. В каждой подчёркнутой вкладке появится свой ответ - `web-01` или `build-02`.
+
+[Выбрать получателей и отправить команду](docs/USER_GUIDE.ru.md#как-выполнить-команду-на-нескольких-серверах)
+
+---
+
+[Сборка из исходников](docs/BUILD.ru.md) · [Дорожная карта](ROADMAP.ru.md)
 
 ## Лицензия
 
