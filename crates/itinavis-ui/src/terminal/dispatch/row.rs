@@ -514,9 +514,7 @@ impl Render for Dispatch {
                     }
                 }),
             )
-            .when(live, |bar| {
-                bar.bg(cx.theme().primary.opacity(0.1))
-            })
+            .when(live, |bar| bar.bg(cx.theme().primary.opacity(0.1)))
             .when(self.picker && !busy, |bar| {
                 let viewport = win.viewport_size();
                 let rem = win.rem_size();

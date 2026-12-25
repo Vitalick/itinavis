@@ -2,7 +2,6 @@ use super::*;
 use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::base::{ElementExt, Transition, TransitionState, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
-use itinavis_plugins::{Plugin, enabled};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -337,7 +336,7 @@ impl Workspace {
         elsewhere.then_some(tab)
     }
 
-    fn title_dialog(&self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn title_dialog(&self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
         let value = self.files[&id].title.clone().unwrap_or_default();
         let automatic = self.display_name(id, cx);
         let owner = cx.weak_entity();
@@ -374,187 +373,13 @@ impl Workspace {
                             slot.title = (!name.is_empty()).then_some(name);
                             slot.connection_number = 1;
                             w.number_connection_tab(id);
+                            w.refresh_recipient_names(cx);
                         }
                         cx.notify();
                     });
                     true
                 })
         });
-    }
-
-    fn tab_actions(&self, id: TabId, menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {
-        let Some(slot) = self.files.get(&id) else {
-            return menu;
-        };
-        let group = self.group(id);
-        let menu = self.selection_menu(group, id, menu, cx);
-        if self.groups[&group].marked.contains(&id) && self.groups[&group].marked.len() > 1 {
-            return menu;
-        }
-        let peer = self
-            .layout
-            .neighbor(group)
-            .filter(|id| self.groups.contains_key(id));
-        let action = |key, f: fn(&mut Self, TabId, &mut Window, &mut Context<Self>)| {
-            let owner = cx.weak_entity();
-            PopupMenuItem::new(label(key)).on_click(move |_, win, cx| {
-                let _ = owner.update(cx, |w, cx| {
-                    if w.files.contains_key(&id) {
-                        f(w, id, win, cx);
-                    }
-                });
-            })
-        };
-        let mut menu = menu
-            .when(self.can_reconnect_tab(id, cx), |menu| {
-                menu.item(action("tabs.status.reconnect", Self::reconnect_tab))
-            })
-            .item(
-                action("tabs.title", |w, id, win, cx| w.title_dialog(id, win, cx))
-                    .disabled(slot.attempt.is_some()),
-            )
-            .when(
-                !slot.pane.read(cx).is_activity() && (slot.terminal_tab || enabled(Plugin::Files)),
-                |menu| {
-                    menu.item(action("tabs.duplicate", |w, id, win, cx| {
-                        w.create_tab(id, None, win, cx)
-                    }))
-                },
-            )
-            .item(action("tabs.detach", |w, id, win, cx| {
-                w.new_window(Some(id), win, cx)
-            }))
-            .when(enabled(Plugin::Files), |menu| {
-                menu.item(action("tabs.local", |w, id, win, cx| {
-                    w.create_tab(id, Some(w.local.clone()), win, cx);
-                    w.update_pane(cx, |p, cx| p.edit_path(win, cx));
-                }))
-            })
-            .when(enabled(Plugin::LocalTerminal), |menu| {
-                menu.item(action("terminal.local.terminal", |w, id, win, cx| {
-                    w.local_terminal_dialog(id, win, cx)
-                }))
-            })
-            .when(self.can_cd_here(id, cx), |menu| {
-                menu.item(action("terminal.directory.cd_here_hint", Self::cd_here))
-            })
-            .when(menus::Item::Stream.available(), |menu| {
-                menu.item(action("stream.session", |w, id, win, cx| {
-                    w.stream_dialog(id, win, cx)
-                }))
-            })
-            .when(menus::Item::Session.available(), |menu| {
-                menu.item(
-                    action("tabs.connect", |w, id, win, cx| {
-                        w.connect_at(Some(id), win, cx)
-                    })
-                    .disabled(self.connecting),
-                )
-            })
-            .item(
-                action("tabs.pin", |w, id, _, cx| {
-                    let tab = w.files.get_mut(&id).unwrap();
-                    tab.pinned = !tab.pinned;
-                    cx.notify();
-                })
-                .checked(slot.pinned),
-            )
-            .when(
-                enabled(Plugin::Files) && !slot.pane.read(cx).is_activity(),
-                |menu| {
-                    menu.item(
-                        action("tabs.lock", |w, id, _, cx| {
-                            w.files[&id]
-                                .pane
-                                .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
-                        })
-                        .checked(slot.pane.read(cx).path_locked()),
-                    )
-                },
-            )
-            .item(
-                action("tabs.close", |w, id, win, cx| {
-                    w.close_tab_selection(id, win, cx)
-                })
-                .disabled(slot.pinned || self.locked(id, cx)),
-            )
-            .when(self.groups[&group].tabs.len() > 1, |m| {
-                m.item(action("tabs.close_others", |w, id, win, cx| {
-                    w.close_siblings(id, false, win, cx)
-                }))
-                .item(
-                    action("tabs.close_right", |w, id, win, cx| {
-                        w.close_siblings(id, true, win, cx)
-                    })
-                    .disabled(self.groups[&group].tabs.last() == Some(&id)),
-                )
-            })
-            .when(enabled(Plugin::Files), |menu| {
-                menu.item(
-                    action("tabs.reopen", |w, _, win, cx| w.reopen_tab(win, cx))
-                        .disabled(self.closed.is_empty()),
-                )
-            });
-        for (caption, target) in Self::other_windows(cx) {
-            let owner = cx.weak_entity();
-            menu = menu.item(PopupMenuItem::new(caption).on_click(move |_, win, cx| {
-                let _ = owner.update(cx, |w, cx| w.transfer_to_window(id, &target, None, win, cx));
-            }));
-        }
-        if slot.shell.is_some() {
-            let action_name = if self.locked(id, cx) {
-                "terminal.lock.unlock"
-            } else {
-                "terminal.lock.action"
-            };
-            menu = menu.item(action(action_name, |w, id, win, cx| {
-                w.lock_dialog(id, false, win, cx)
-            }));
-        }
-        if let Some(session) = slot.session.as_ref().filter(|s| s.has_ssh_transport()) {
-            if session.has_terminal() {
-                menu = menu.item(action("server.open.new_terminal", |w, id, win, cx| {
-                    w.open_terminal(id, win, cx)
-                }));
-            }
-            if slot.terminal_tab && enabled(Plugin::Sftp) {
-                menu = menu.item(action("server.layout.files", |w, id, win, cx| {
-                    w.focus_files(id, win, cx)
-                }));
-            } else if !slot.terminal_tab && enabled(Plugin::Sftp) && !slot.direct_root() {
-                let key = if slot.is_elevated(cx) {
-                    "sudo.files_off"
-                } else {
-                    "sudo.files_open"
-                };
-                menu = menu.item(action(key, Self::toggle_sudo));
-            }
-        }
-        if let Some(target) = peer {
-            let owner = cx.weak_entity();
-            menu = menu
-                .separator()
-                .item(
-                    PopupMenuItem::new(label("tabs.transfer")).on_click(move |_, win, cx| {
-                        let _ = owner.update(cx, |w, cx| {
-                            w.move_tab(id, target, None, Placement::Center, win, cx)
-                        });
-                    }),
-                );
-            for (key, place) in [
-                ("pane.swap", Placement::Center),
-                ("pane.left", Placement::Left),
-                ("pane.right", Placement::Right),
-                ("pane.above", Placement::Above),
-                ("pane.below", Placement::Below),
-            ] {
-                let owner = cx.weak_entity();
-                menu = menu.item(PopupMenuItem::new(label(key)).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |w, cx| w.dock_group(group, target, place, cx));
-                }));
-            }
-        }
-        menu
     }
 
     fn tab_text(&self, id: TabId, name: String, win: &Window) -> AnyElement {
@@ -905,6 +730,11 @@ impl Workspace {
                     }
                 } else if e.click_count() == 2 && !win.has_active_dialog(cx) {
                     match w.settings.tab_bar.double_click {
+                        DoubleClick::Rename => {
+                            if w.files.get(&id).is_some_and(|slot| slot.attempt.is_none()) {
+                                w.title_dialog(id, win, cx);
+                            }
+                        }
                         DoubleClick::None => w.select_single_tab(id, win, cx),
                         DoubleClick::Close => w.close_tab_selection(id, win, cx),
                         DoubleClick::Duplicate => w.create_tab(id, None, win, cx),
@@ -949,11 +779,11 @@ impl Workspace {
                     Badge::start(&title, *drag, moving, stationary, win, cx)
                 }
             })
-            .context_menu(move |menu, _, cx| {
+            .context_menu(move |menu, win, cx| {
                 let Some(owner) = owner.upgrade() else {
                     return menu;
                 };
-                owner.update(cx, |w, cx| w.tab_actions(id, menu, cx))
+                Self::tab_actions(&owner, id, menu, win, cx)
             })
             .into_any_element()
     }
@@ -1393,11 +1223,9 @@ impl Workspace {
                         .tooltip(Self::tab_hint(id, cx))
                         .context_menu({
                             let owner = cx.weak_entity();
-                            move |menu, _, cx| {
-                                let Some(owner) = owner.upgrade() else {
-                                    return menu;
-                                };
-                                owner.update(cx, |w, cx| w.tab_actions(id, menu, cx))
+                            move |menu, win, cx| {
+                                let Some(owner) = owner.upgrade() else { return menu };
+                                Self::tab_actions(&owner,id,menu,win,cx)
                             }
                         }),
                 )
@@ -1454,13 +1282,13 @@ impl Workspace {
                     })
                     .tooltip(label("tabs.menu"))
                     .accessibility_label(label("tabs.menu"))
-                    .dropdown_menu(move |menu, _, cx| {
+                    .dropdown_menu(move |menu, win, cx| {
                         let Some(owner) = owner.upgrade() else {
                             return menu;
                         };
-                        owner.update(cx, |w, cx| {
+                        let (menu,subject) = owner.update(cx, |w, cx| {
                             let Some(current) = w.groups.get(&group) else {
-                                return menu;
+                                return (menu,id);
                             };
                             let mut menu = menu.scrollable(true);
                             for &t in &current.tabs {
@@ -1481,8 +1309,9 @@ impl Workspace {
                             let subject = current.tabs.iter().copied()
                                 .find(|t| current.marked.contains(t)).unwrap_or(id);
                             let menu = w.pane_tools_menu(current.active, menu, cx);
-                            w.tab_actions(subject, menu.separator(), cx)
-                        })
+                            (menu.separator(),subject)
+                        });
+                        Self::tab_actions(&owner,subject,menu,win,cx)
                     }),
             )
             .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {

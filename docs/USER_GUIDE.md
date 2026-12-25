@@ -104,7 +104,7 @@ The main window remembers its display, position, size and maximized or full-scre
 
 **Ctrl+Alt+N** opens a window. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work. On Windows a placeholder follows the tab outside the window.
 
-The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Check the recipients before sending. There is no confirmation dialog. Send a line to all recipients at once or in order with a 150 ms delay between recipients.
+The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Check the recipients before sending. The send icon marks each recipient tab. With multiple terminals selected, their names appear above the bar. Sending from the field itself requires no confirmation. Send a line to all recipients at once or in order with a 150 ms delay between recipients.
 
 **Send input to several terminals**
 
@@ -315,6 +315,14 @@ Tabs fit their titles while space allows, then shrink and show an ellipsis. When
 2. Point at the thin scrollbar to widen it and drag the thumb. At the end of the strip, the shadow on that side disappears.
 3. Click the visible part of a tab to activate it. You can also drag it to reorder it or drop files there to review a copy to that folder.
 
+**Rename a tab**
+
+1. Double-click the tab title. If you have assigned a different double-click action, right-click the tab and choose **Rename tab…**.
+2. Enter a name and click **Apply**. Only the tab label changes. To restore the automatic name, repeat with an empty field.
+3. Change the action under **Settings > Tabs and shortcuts > Double-click a tab**. Choose **Select only** to disable double-click renaming.
+
+In the tab context menu, **Open** groups new tabs and connections. **Move** sends the tab to a pane or window. With a neighboring pane, use **Arrange panes** to swap their positions.
+
 **Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
 
 Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, click **×** beside the count. Right-click a selected tab to group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
@@ -358,7 +366,7 @@ Automatic snapshots keep window positions, panes, tabs, active folders, cursor, 
 
 On a restored server tab, choose **Connect** to reopen that tab using its saved profile and mode. An SFTP tab also keeps its last folder. Use **Review settings** if the profile is missing or needs changes. Other tabs stay offline.
 
-The badge shows the source of the tab, such as **LOCAL**, **SSH** or **SFTP**. A local file pane stays green even when a folder cannot be opened. An active SSH or SFTP connection also stays green after an individual file error. Blue marks new output in a hidden terminal until you view it. Yellow means the connection is starting or needs input. Red indicates an offline tab, a failed connection or an ended session. Storage that connects on demand reports the latest folder load. Hover over the tab for details.
+The badge shows the source of the tab, such as **LOCAL**, **SSH** or **SFTP**. A local file pane stays neutral even when a folder cannot be opened. An active SSH or SFTP connection also stays neutral after an individual file error. Blue marks new output in a hidden terminal until you view it. Yellow means the connection is starting or needs input. Red indicates an offline tab, a failed connection or an ended session. Storage that connects on demand reports the latest folder load. Hover over the tab for details.
 
 Use the circular arrow on a disconnected tab to reconnect. The tab keeps its title and position. A saved connection uses its profile and reopens the last regular SFTP directory when available. Reconnecting does not restore sudo access.
 

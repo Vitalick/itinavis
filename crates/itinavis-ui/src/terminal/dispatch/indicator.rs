@@ -104,7 +104,7 @@ impl Workspace {
         let icon = if live {
             Icon::new(assets::IconName::Keyboard).text_color(cx.theme().link)
         } else if checked {
-            Icon::new(IconName::CircleCheck).text_color(cx.theme().muted_foreground)
+            Icon::new(assets::IconName::Send).text_color(cx.theme().link)
         } else {
             Icon::new(assets::IconName::SquareTerminal).text_color(cx.theme().muted_foreground)
         };
@@ -135,6 +135,14 @@ impl Workspace {
                         .flex_none()
                         .child(button),
                 )
+        } else if checked {
+            tab.child(
+                div()
+                    .id(("tab-command-target", id))
+                    .test_support()
+                    .flex_none()
+                    .child(button),
+            )
         } else {
             tab.child(button)
         }
@@ -174,6 +182,6 @@ impl Workspace {
 
 impl Dispatch {
     pub(super) fn live(&self, win: &Window) -> bool {
-        self.direct && !self.picker && self.keys.is_focused(win)
+        self.direct && !self.picker && !self.sending() && self.keys.is_focused(win)
     }
 }

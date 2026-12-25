@@ -648,6 +648,7 @@ impl Preferences {
                 self.choice(
                     "tabs.options.double_click",
                     [
+                        ("tabs.title", crate::settings::DoubleClick::Rename),
                         ("tabs.options.ignore", crate::settings::DoubleClick::None),
                         ("tabs.close", crate::settings::DoubleClick::Close),
                         ("tabs.duplicate", crate::settings::DoubleClick::Duplicate),

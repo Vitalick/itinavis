@@ -106,6 +106,21 @@ impl Workspace {
         targets
     }
 
+    pub(crate) fn refresh_recipient_names(&self, cx: &mut App) {
+        if let Some(form) = &self.command_dispatch {
+            form.update(cx, |bar, cx| {
+                // Renaming one shell can also renumber its siblings. Keep
+                // the original sessions and delivery order, even mid-send.
+                for target in &mut bar.targets {
+                    if target.live(self, cx).is_some() {
+                        target.name = self.display_name(target.id, cx);
+                    }
+                }
+                cx.notify();
+            });
+        }
+    }
+
     fn command_draft(
         &self,
         current: Option<PaneId>,

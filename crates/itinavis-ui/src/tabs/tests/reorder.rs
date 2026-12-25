@@ -868,6 +868,45 @@ async fn disjoint_selection_previews_as_one_block_before_commit_or_escape(cx: &m
 }
 
 #[gpui_kit::test]
+async fn double_click_renames_a_tab_and_respects_the_configured_action(cx: &mut TestAppContext) {
+    use crate::settings::{DoubleClick, TabBar};
+    let strip = Strip::new(cx, 2).await;
+    assert_eq!(TabBar::default().double_click, DoubleClick::Rename);
+    assert_eq!(
+        serde_json::from_str::<TabBar>(r#"{"double_click":"none"}"#)
+            .unwrap()
+            .double_click,
+        DoubleClick::Rename
+    );
+    strip.frame(cx, 150, |win, cx| win.double_click(("tab", 1usize), cx));
+    strip.frame(cx, 150, |win, cx| {
+        win.click("tab-name", cx);
+        win.press(
+            if cx.platform_info().is_mac() {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            cx,
+        );
+        win.input("Renamed", cx);
+        win.click("ok", cx);
+    });
+    strip.frame(cx, 150, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            assert_eq!(w.display_name(1, cx), "Renamed");
+            w.settings.tab_bar.double_click = DoubleClick::None;
+            cx.notify();
+        });
+        win.double_click(("tab", 0usize), cx);
+    });
+    strip.frame(cx, 150, |win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        assert_eq!(strip.workspace.read(cx).active, 0);
+    });
+}
+
+#[gpui_kit::test]
 async fn context_actions_keep_the_same_selection_after_gather_split_and_merge(
     cx: &mut TestAppContext,
 ) {

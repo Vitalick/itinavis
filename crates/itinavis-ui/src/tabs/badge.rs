@@ -34,7 +34,7 @@ impl TabState {
     fn colors(self, cx: &App) -> (Hsla, Hsla) {
         let theme = cx.theme();
         let ink = match self {
-            Self::Local | Self::Running | Self::Connected | Self::Listed => theme.success,
+            Self::Local | Self::Running | Self::Connected | Self::Listed => theme.muted_foreground,
             Self::Unread => Hsla::from(rgb(if theme.is_dark() { 0x72b5ff } else { 0x1664b5 })),
             Self::Connecting | Self::Waiting | Self::Loading => {
                 // Use a yellow fill with dark lettering on light surfaces.
@@ -120,16 +120,7 @@ impl TabBadge {
         compact: bool,
         cx: &App,
     ) -> impl IntoElement + use<> {
-        let (ink, background) = if self.terminal
-            && matches!(
-                self.state,
-                TabState::Local | TabState::Running | TabState::Connected
-            ) {
-            let ink = cx.theme().muted_foreground;
-            (ink, ink.opacity(0.1))
-        } else {
-            self.state.colors(cx)
-        };
+        let (ink, background) = self.state.colors(cx);
         div()
             .id(("tab-status", id))
             .test_support()
@@ -306,7 +297,7 @@ mod tests {
                 assert_eq!(state.colors(cx).0, theme.warning, "{state:?}");
             }
             for state in [Local, Running, Connected, Listed] {
-                assert_eq!(state.colors(cx).0, theme.success, "{state:?}");
+                assert_eq!(state.colors(cx).0, theme.muted_foreground, "{state:?}");
             }
         });
     }

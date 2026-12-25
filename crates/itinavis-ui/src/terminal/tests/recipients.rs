@@ -86,6 +86,47 @@ impl Terminals {
             }
         });
     }
+
+    fn assert_draft_targets(&self, cx: &mut TestAppContext, expected: &[usize]) {
+        self.act(cx, |win, _| {
+            for id in 0..3 {
+                assert_eq!(
+                    win.try_find(("tab-command-target", id)).is_some(),
+                    expected.contains(&id),
+                    "draft recipient on tab {id}"
+                );
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+async fn renaming_a_recipient_updates_the_command_bar(cx: &mut TestAppContext) {
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |win, cx| win.double_click(("tab", 0usize), cx));
+    tabs.act(cx, |win, cx| {
+        win.click("tab-name", cx);
+        win.press(
+            if cx.platform_info().is_mac() {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            cx,
+        );
+        win.input("Example", cx);
+        win.click("ok", cx);
+    });
+    tabs.assert_draft_targets(cx, &[0]);
+    tabs.act(cx, |win, _| {
+        assert!(
+            win.find("command-targets")
+                .label()
+                .unwrap()
+                .ends_with("\nExample")
+        );
+    });
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
 }
 
 #[gpui_kit::test]

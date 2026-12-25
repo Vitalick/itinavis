@@ -180,7 +180,9 @@ impl Dispatch {
             }
         } else if k.key == "escape" && !k.modifiers.alt {
             self.toggle(win, cx);
-        } else if let Err(error) = self.deliver(Message::Key(k), cx) {
+        } else if !self.sending()
+            && let Err(error) = self.deliver(Message::Key(k), cx)
+        {
             self.error = Some(error);
             if self.selected().next().is_some() {
                 self.toggle(win, cx);

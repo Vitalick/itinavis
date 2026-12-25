@@ -115,10 +115,13 @@ pub enum TabWidth {
     Title,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DoubleClick {
     #[default]
+    #[serde(alias = "none")]
+    Rename,
+    #[serde(rename = "ignore")]
     None,
     Close,
     Duplicate,

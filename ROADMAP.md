@@ -221,11 +221,12 @@ Choose commands in the saved list to show left of Search. Run a pinned command w
 
 ### Tab context menu and recipient colors
 
-**IN PROGRESS**
+**CHECKING**
 
-Group tab actions by purpose and add icons. Highlight terminals receiving live input in violet. Keep other running terminal labels neutral and distinguish elevated privileges and errors.
+Open the rename dialog by default on a tab double-click. Show a send icon on recipients of a prepared command. Group tab actions by purpose and add icons. Highlight terminals receiving live input in violet. Keep other running terminal labels neutral and distinguish elevated privileges and errors.
 
-- [ ] Windows and Linux - check single and multiple tab menus and colors during direct input and pause.
+- [x] Windows - 0.5.3 tests passed for single and multiple tab menus, recipient markers, double-click rename and updated names in the command bar.
+- [x] Linux - checked both menus and violet input highlights on 0.5.3 under X11. After renaming to `demo`, the command bar and confirmation showed `demo, bash`.
 - [ ] macOS - repeat the menu and highlight checks.
 
 ### Reconnecting with Enter

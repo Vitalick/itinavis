@@ -1,5 +1,6 @@
 //! Actions are scoped to one strip, including selected tabs outside its visible page.
 use super::*;
+use assets::IconName as MenuIcon;
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -67,41 +68,56 @@ impl Workspace {
         let item = |name: String, action: Action| {
             let owner = cx.weak_entity();
             let ids = ids.clone();
-            PopupMenuItem::new(name).on_click(move |_, win, cx| {
-                let _ = owner.update(cx, |w, cx| {
-                    let Some(tabs) = w.groups.get(&group) else {
-                        return;
-                    };
-                    if !tabs.tabs.contains(&id) || tabs.moving(id) != ids {
-                        return;
-                    }
-                    match action {
-                        Action::SelectAll => {
-                            let tabs = w.groups.get_mut(&group).unwrap();
-                            tabs.marked = tabs.tabs.iter().copied().collect();
-                            tabs.anchor = Some(id);
-                            cx.notify();
+            let icon = match action {
+                Action::SelectAll => MenuIcon::ListChecks,
+                Action::Clear => MenuIcon::ListMinus,
+                Action::Gather => MenuIcon::Combine,
+                Action::Move(_, Placement::Center) => MenuIcon::PanelRightOpen,
+                Action::Move(..) => MenuIcon::Columns2,
+                Action::Detach => MenuIcon::AppWindow,
+                Action::Reconnect => MenuIcon::RefreshCw,
+                Action::Pin(true) => MenuIcon::Pin,
+                Action::Pin(false) => MenuIcon::PinOff,
+                Action::Close => MenuIcon::X,
+                Action::CloseOthers => MenuIcon::SquareX,
+            };
+            PopupMenuItem::new(name)
+                .icon(icon)
+                .on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        let Some(tabs) = w.groups.get(&group) else {
+                            return;
+                        };
+                        if !tabs.tabs.contains(&id) || tabs.moving(id) != ids {
+                            return;
                         }
-                        Action::Clear => w.clear_tab_marks(group, cx),
-                        Action::Gather => {
-                            w.move_tab(id, group, Some(id), Placement::Center, win, cx)
-                        }
-                        Action::Move(target, placement) => {
-                            w.move_tab(id, target, None, placement, win, cx)
-                        }
-                        Action::Detach => w.new_window(Some(id), win, cx),
-                        Action::Reconnect => w.reconnect_selection(id, win, cx),
-                        Action::Pin(value) => {
-                            for tab in &ids {
-                                w.files.get_mut(tab).unwrap().pinned = value;
+                        match action {
+                            Action::SelectAll => {
+                                let tabs = w.groups.get_mut(&group).unwrap();
+                                tabs.marked = tabs.tabs.iter().copied().collect();
+                                tabs.anchor = Some(id);
+                                cx.notify();
                             }
-                            cx.notify();
+                            Action::Clear => w.clear_tab_marks(group, cx),
+                            Action::Gather => {
+                                w.move_tab(id, group, Some(id), Placement::Center, win, cx)
+                            }
+                            Action::Move(target, placement) => {
+                                w.move_tab(id, target, None, placement, win, cx)
+                            }
+                            Action::Detach => w.new_window(Some(id), win, cx),
+                            Action::Reconnect => w.reconnect_selection(id, win, cx),
+                            Action::Pin(value) => {
+                                for tab in &ids {
+                                    w.files.get_mut(tab).unwrap().pinned = value;
+                                }
+                                cx.notify();
+                            }
+                            Action::Close => w.close_tab_selection(id, win, cx),
+                            Action::CloseOthers => w.close_siblings(id, false, win, cx),
                         }
-                        Action::Close => w.close_tab_selection(id, win, cx),
-                        Action::CloseOthers => w.close_siblings(id, false, win, cx),
-                    }
-                });
-            })
+                    });
+                })
         };
         let menu = menu
             .when(tabs.tabs.len() > 1, |m| {
@@ -116,6 +132,7 @@ impl Workspace {
             let owner = cx.weak_entity();
             menu.item(
                 PopupMenuItem::new(selected.caption("command.dispatch.direct_selected"))
+                    .icon(MenuIcon::Keyboard)
                     .disabled(self.sending_commands(cx))
                     .on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
@@ -145,13 +162,12 @@ impl Workspace {
             .filter(|p| self.groups.contains_key(p));
         let mut menu = menu
             .separator()
-            .item(
-                item(
+            .when(reconnect > 0, |menu| {
+                menu.item(item(
                     caption("tabs.reconnect_selected", reconnect),
                     Action::Reconnect,
-                )
-                .disabled(reconnect == 0),
-            )
+                ))
+            })
             .item(item(
                 caption(
                     if pin {
@@ -181,13 +197,17 @@ impl Workspace {
         for (caption, target) in Self::other_windows(cx) {
             let owner = cx.weak_entity();
             let ids = ids.clone();
-            menu = menu.item(PopupMenuItem::new(caption).on_click(move |_, win, cx| {
-                let _ = owner.update(cx, |w, cx| {
-                    if w.groups.get(&group).is_some_and(|g| g.moving(id) == ids) {
-                        w.transfer_to_window(id, &target, None, win, cx);
-                    }
-                });
-            }));
+            menu = menu.item(
+                PopupMenuItem::new(caption)
+                    .icon(MenuIcon::Monitor)
+                    .on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            if w.groups.get(&group).is_some_and(|g| g.moving(id) == ids) {
+                                w.transfer_to_window(id, &target, None, win, cx);
+                            }
+                        });
+                    }),
+            );
         }
         menu.separator()
             .item(item(caption("tabs.close_selected", close), Action::Close).disabled(close == 0))
