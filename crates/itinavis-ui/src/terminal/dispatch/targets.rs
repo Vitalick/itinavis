@@ -22,7 +22,7 @@ impl Recipient {
 }
 
 impl Workspace {
-    fn command_session(&self, id: PaneId, cx: &App) -> Option<&Entity<Shell>> {
+    pub(super) fn command_session(&self, id: PaneId, cx: &App) -> Option<&Entity<Shell>> {
         let slot = self.files.get(&id)?;
         if slot.attempt.is_some() || slot.resume.is_some() {
             return None;
@@ -67,11 +67,14 @@ impl Workspace {
         }
     }
 
-    fn recipients(&self, current: Option<PaneId>, cx: &App) -> Vec<Recipient> {
+    pub(super) fn recipients(&self, current: Option<PaneId>, cx: &App) -> Vec<Recipient> {
         let mut targets = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         let current_shell = current.and_then(|id| self.command_session(id, cx));
-        for (&group, tabs) in &self.groups {
+        for group in self.layout.panes() {
+            let Some(tabs) = self.groups.get(&group) else {
+                continue;
+            };
             for &id in &tabs.tabs {
                 let Some(shell) = self.command_session(id, cx) else {
                     continue;
@@ -118,7 +121,7 @@ impl Workspace {
             })
     }
 
-    fn create_dispatch(
+    pub(super) fn create_dispatch(
         &self,
         manual: bool,
         win: &mut Window,
@@ -131,7 +134,7 @@ impl Workspace {
         }
         let input = self.command_draft(current, win, cx);
         let owner = cx.weak_entity();
-        Some(cx.new(|cx: &mut Context<Dispatch>| {
+        let bar = cx.new(|cx: &mut Context<Dispatch>| {
             let keys = cx.focus_handle();
             cx.on_focus(&keys, win, |_, _, cx| cx.notify()).detach();
             cx.on_blur(&keys, win, |_, _, cx| cx.notify()).detach();
@@ -148,11 +151,14 @@ impl Workspace {
                 switch_enter: false,
                 serial: false,
                 direct: false,
-                preview: String::new(),
                 keys,
                 pending: VecDeque::new(),
             }
-        }))
+        });
+        // The tab strip belongs to the workspace. Its markers follow this
+        // exact bar, including focus changes within direct input.
+        cx.observe(&bar, |_, _, cx| cx.notify()).detach();
+        Some(bar)
     }
 
     pub(crate) fn stage_terminal_draft(
@@ -272,7 +278,7 @@ impl Workspace {
 }
 
 impl Dispatch {
-    fn sync_targets(&mut self, mut targets: Vec<Recipient>) {
+    pub(super) fn sync_targets(&mut self, mut targets: Vec<Recipient>) {
         for target in &mut targets {
             target.checked = self.selected().any(|old| {
                 old.id == target.id
@@ -288,8 +294,6 @@ impl Dispatch {
             return;
         }
         self.sync_targets(targets);
-        self.preview.clear();
-        self.direct = false;
         self.error = None;
     }
 

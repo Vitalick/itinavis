@@ -10,6 +10,20 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
+pub(crate) fn count_label(count: u64, forms: [&str; 3]) -> String {
+    let form = if gpui_kit::component::locale().starts_with("ru") {
+        match (count % 100, count % 10) {
+            (11..=14, _) => 2,
+            (_, 1) => 0,
+            (_, 2..=4) => 1,
+            _ => 2,
+        }
+    } else {
+        usize::from(count != 1)
+    };
+    format!("{count} {}", label(forms[form]))
+}
+
 type Change<T> = Rc<dyn Fn(&T, &mut Window, &mut App)>;
 
 /// The macOS viewport includes the system window buttons. Measure the

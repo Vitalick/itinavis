@@ -836,6 +836,7 @@ impl Workspace {
             .when(
                 privilege.is_none()
                     && !reconnect
+                    && (!slot.terminal_tab || slot.pinned || marked || self.locked(id, cx))
                     && (marked
                         || !compact
                         || badge.is_none()
@@ -860,6 +861,9 @@ impl Workspace {
                     }
                 },
             )
+            .when(slot.terminal_tab, |d| {
+                d.child(self.recipient_indicator(id, preview, win, cx))
+            })
             .when_some(badge, |d, b| d.child(b.strip_badge(id, compact, cx)))
             .child(self.tab_text(id, name.clone(), win));
         if preview {

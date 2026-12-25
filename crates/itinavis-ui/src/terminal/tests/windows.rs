@@ -11,6 +11,17 @@ use std::{
 
 #[gpui_kit::test]
 async fn both_new_tab_menus_show_the_available_windows_shell(cx: &mut TestAppContext) {
+    check_new_tab_menus(cx, false).await;
+}
+
+#[gpui_kit::test]
+#[ignore = "Starts CMD and Windows PowerShell through ConPTY"]
+async fn live_remembered_shell_matches_both_menus_and_tab(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    check_new_tab_menus(cx, true).await;
+}
+
+async fn check_new_tab_menus(cx: &mut TestAppContext, launch: bool) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -28,6 +39,8 @@ async fn both_new_tab_menus_show_the_available_windows_shell(cx: &mut TestAppCon
         .await
         .unwrap();
     cx.simulate_window_resize(window, size(px(1200.), px(750.)));
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
     cx.run_until_parked();
     let act = |cx: &mut TestAppContext,
                action: &dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)| {
@@ -53,13 +66,44 @@ async fn both_new_tab_menus_show_the_available_windows_shell(cx: &mut TestAppCon
         if !names.iter().any(|name| name == expected) {
             continue;
         }
-        crate::settings::write_json(&prefs, &serde_json::json!({"program":saved})).unwrap();
+        if launch && saved != "uninstalled" {
+            let start = if saved == "CMD" {
+                "Windows PowerShell"
+            } else {
+                "CMD"
+            };
+            let index = |name| names.iter().position(|v| v == name).unwrap();
+            crate::settings::write_json(&prefs, &serde_json::json!({"program":start})).unwrap();
+            act(cx, &|win, cx| win.press("ctrl-alt-p", cx));
+            act(cx, &|win, cx| win.click("terminal.local.program", cx));
+            let key = if index(start) < index(saved) {
+                "down"
+            } else {
+                "up"
+            };
+            for _ in 0..index(start).abs_diff(index(saved)) {
+                act(cx, &|win, cx| win.press(key, cx));
+            }
+            act(cx, &|win, cx| win.press("enter", cx));
+            act(cx, &|win, cx| win.click("shell-default", cx));
+            act(cx, &|win, cx| win.click("ok", cx));
+            act(cx, &|_, cx| {
+                let w = workspace.read(cx);
+                assert_eq!(w.display_name(w.active, cx), expected);
+                assert!(w.shell().unwrap().read(cx).running());
+            });
+        } else {
+            crate::settings::write_json(&prefs, &serde_json::json!({"program":saved})).unwrap();
+        }
         for file in [false, true] {
             if file {
                 act(cx, &|win, cx| win.click("files-menu", cx));
                 act(cx, &|win, cx| win.within("popup-menu").hover(0usize, cx));
             } else {
-                act(cx, &|win, cx| win.click(("tab-add", 0usize), cx));
+                act(cx, &|win, cx| {
+                    let w = workspace.read(cx);
+                    win.click(("tab-add", w.group(w.active)), cx);
+                });
             }
             act(cx, &|win, cx| {
                 let id = workspace.read(cx).active;
@@ -71,6 +115,22 @@ async fn both_new_tab_menus_show_the_available_windows_shell(cx: &mut TestAppCon
             if file {
                 act(cx, &|win, cx| win.press("escape", cx));
             }
+        }
+        if launch && saved != "uninstalled" {
+            let group = cx.update(|cx| {
+                let w = workspace.read(cx);
+                w.group(w.active)
+            });
+            act(cx, &|win, cx| win.click(("tab-add", group), cx));
+            act(cx, &|win, cx| {
+                win.click(("tabs.new_tab.shell", workspace.read(cx).active), cx)
+            });
+            act(cx, &|_, cx| {
+                let w = workspace.read(cx);
+                assert!(w.display_name(w.active, cx).starts_with(expected));
+                assert!(w.shell().unwrap().read(cx).running());
+            });
+            act(cx, &|win, cx| win.click(("tab", 0usize), cx));
         }
     }
 }

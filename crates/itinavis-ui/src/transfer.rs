@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::count_label;
 mod attention;
 mod clipboard;
 mod decisions;
@@ -400,20 +401,6 @@ pub(super) fn signal(enabled: bool) {
             eprint!("\x07");
         }
     }
-}
-
-fn count_label(count: u64, forms: [&str; 3]) -> String {
-    let form = if gpui_kit::component::locale().starts_with("ru") {
-        match (count % 100, count % 10) {
-            (11..=14, _) => 2,
-            (_, 1) => 0,
-            (_, 2..=4) => 1,
-            _ => 2,
-        }
-    } else {
-        usize::from(count != 1)
-    };
-    format!("{count} {}", label(forms[form]))
 }
 
 impl Drop for Transfers {

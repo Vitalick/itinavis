@@ -108,7 +108,7 @@ impl Dispatch {
                 ));
             }
             delivered.push(name);
-            if self.serial && !batch.is_empty() {
+            if self.serial && matches!(message, Message::Command(_)) && !batch.is_empty() {
                 self.enqueue(batch, cx);
                 break;
             }
@@ -116,18 +116,14 @@ impl Dispatch {
         Ok(())
     }
 
-    // One timer for the entire stream. Preserve keystroke order for equal
-    // deadlines, including several keys arriving within the same 150 ms.
+    // Only a completed command can start a series. A new series cannot
+    // start until the previous one finishes or is cancelled.
     fn enqueue(&mut self, batch: VecDeque<Packet>, cx: &mut Context<Self>) {
-        let start = self.pending.is_empty();
+        debug_assert!(self.pending.is_empty());
         let mut due = cx.background_executor().now();
         for packet in batch {
             due += INTERVAL;
-            let index = self.pending.partition_point(|(at, _)| *at <= due);
-            self.pending.insert(index, (due, packet));
-        }
-        if !start {
-            return;
+            self.pending.push_back((due, packet));
         }
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -156,7 +152,6 @@ impl Dispatch {
                     label("command.dispatch.series_cancel")
                 ));
                 self.direct = false;
-                self.preview.clear();
                 self.pending.clear();
                 break;
             }

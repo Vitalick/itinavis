@@ -106,9 +106,17 @@ The main window remembers its display, position, size and maximized or full-scre
 
 The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Check the recipients before sending. There is no confirmation dialog. Send a line to all recipients at once or in order with a 150 ms delay between recipients.
 
-Turning on **Direct input** sends the current draft to the selected terminals without adding Enter. While the field is highlighted and its caret is visible, each keystroke goes to all recipients. The field displays recent typing. Keep passwords out of this field. Click inside a terminal to edit the command on that server alone. Click the shared field to resume typing to the same recipients. **Esc** returns to draft mode.
+**Send input to several terminals**
 
-Click the path or recipient name, or right-click the bar to open its menu at the pointer. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
+1. Open three connected terminal tabs in one window and start with an empty draft. Click **Recipients** or press **Ctrl+Shift+M**. Right-clicking the bar opens the same controls. Select the first two terminals and check their names at the top. Press **Esc** to close the list.
+2. Click **All at once** to switch to **One at a time · 150 ms**. The delay applies only between deliveries of a complete command.
+3. Click **Direct input · off**. Any existing draft goes to the recipients immediately without Enter. When **Direct input · on** and the caret are visible, every keystroke goes straight to the marked terminals. The field stays empty. Keep passwords out of this field.
+4. Click the indicator on the second tab to remove it, then the indicator on the third to add it. Check the keyboard icons on the first and third tabs. Type `hostname` without Enter. Only those two shells should echo it. The active tab stays in place.
+5. Click inside a terminal to type there alone. **Direct input · paused** indicates that shared input is suspended. Click the shared field to resume, then press **Esc**. The draft stays empty and the recipients remain selected. Text already sent stays in each shell.
+
+![Two of three bash sessions selected with sequential delivery and direct input off](images/recipients-en.png)
+
+In file tabs, click the path or right-click the bar to open its menu. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
 
 Open detailed analysis from a folder preview. A new tab beside the folder shows a live breakdown above the size map. Drag the divider to resize them. While scanning, each percentage is a share of the bytes counted so far. Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 

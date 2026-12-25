@@ -5,6 +5,7 @@ use gpui_kit::component::input::{Enter, TextareaState};
 use std::collections::VecDeque;
 
 mod delivery;
+mod indicator;
 mod library;
 pub(crate) use library::Library;
 mod row;
@@ -24,7 +25,6 @@ pub(crate) struct Dispatch {
     picker_x: Option<Pixels>,
     switch_enter: bool,
     serial: bool,
-    preview: String,
     direct: bool,
     keys: FocusHandle,
     pending: VecDeque<(std::time::Instant, Packet)>,
@@ -51,8 +51,6 @@ impl Dispatch {
         if self.sending() {
             return;
         }
-        self.direct = false;
-        self.preview.clear();
         self.error = None;
         for t in &mut self.targets {
             t.checked = select(t);
@@ -107,17 +105,10 @@ impl Dispatch {
         };
         if let Err(error) = self.deliver(message, cx) {
             self.error = Some(error);
-            self.preview.clear();
             self.direct = false;
         } else {
             self.error = None;
             self.direct = direct;
-            self.preview.clear();
-            if direct {
-                self.preview
-                    .push_str(text.rsplit(['\n', '\r']).next().unwrap_or_default());
-                self.trim_preview();
-            }
             self.picker = false;
             self.forget(win, cx);
         }
@@ -136,7 +127,6 @@ impl Dispatch {
     fn toggle(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if self.direct {
             self.direct = false;
-            self.preview.clear();
             self.focus(win, cx);
             cx.notify();
         } else {
@@ -184,40 +174,20 @@ impl Dispatch {
         }
         win.prevent_default();
         cx.stop_propagation();
-        if k.key == "escape" && !k.modifiers.alt {
+        if self.picker {
+            if k.key == "escape" {
+                self.toggle_picker(win, cx);
+            }
+        } else if k.key == "escape" && !k.modifiers.alt {
             self.toggle(win, cx);
         } else if let Err(error) = self.deliver(Message::Key(k), cx) {
             self.error = Some(error);
-            self.toggle(win, cx);
-        } else {
-            // Only echo our own recent printable keys. A terminal may have
-            // different prompt contents, history or completion results.
-            match k.key.as_str() {
-                "backspace" if !k.modifiers.control && !k.modifiers.alt => {
-                    self.preview.pop();
-                }
-                _ if k.modifiers.alt || k.modifiers.control => self.preview.clear(),
-                "space" => self.preview.push(' '),
-                key => {
-                    let text = k.key_char.as_deref().unwrap_or(key);
-                    if (k.key_char.is_some() || key.chars().count() == 1)
-                        && !text.contains(char::is_control)
-                    {
-                        self.preview.push_str(text);
-                    } else {
-                        self.preview.clear();
-                    }
-                }
+            if self.selected().next().is_some() {
+                self.toggle(win, cx);
+            } else {
+                self.picker = true;
+                cx.notify();
             }
-            self.trim_preview();
-            cx.notify();
-        }
-    }
-
-    fn trim_preview(&mut self) {
-        if self.preview.len() > 512 {
-            let from = self.preview.ceil_char_boundary(self.preview.len() - 512);
-            self.preview.drain(..from);
         }
     }
 }

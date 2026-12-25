@@ -1,8 +1,98 @@
 use super::*;
 use crate::controls::Checkbox;
-use gpui_kit::component::input::Textarea;
+use gpui_kit::component::{Icon, input::Textarea};
+
+fn pane_position(layout: &Layout, group: PaneId) -> Option<String> {
+    match layout {
+        Layout::Pane(id) => (*id == group).then(String::new),
+        Layout::Split { axis, children } => {
+            let keys = match axis {
+                SplitAxis::Columns => ["command.dispatch.left", "command.dispatch.right"],
+                SplitAxis::Rows => ["command.dispatch.top", "command.dispatch.bottom"],
+            };
+            children.iter().zip(keys).find_map(|(child, key)| {
+                let tail = pane_position(child, group)?;
+                let position = label(key);
+                Some(if tail.is_empty() {
+                    position
+                } else {
+                    format!("{position} › {tail}")
+                })
+            })
+        }
+    }
+}
 
 impl Dispatch {
+    fn pane_label(&self, group: PaneId, cx: &App) -> (String, Option<u32>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return (String::new(), None);
+        };
+        let w = owner.read(cx);
+        let name = pane_position(&w.layout, group)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| label("command.dispatch.pane"));
+        let color = w
+            .groups
+            .get(&group)
+            .and_then(|tabs| w.files.get(&tabs.active))
+            .and_then(|slot| {
+                if let Some(shell) = &slot.shell {
+                    shell.read(cx).appearance.colors.background
+                } else {
+                    let columns = slot.pane.read(cx).columns();
+                    if cx.theme().is_dark() {
+                        columns.dark.background
+                    } else {
+                        columns.light.background
+                    }
+                }
+            });
+        (name, color)
+    }
+
+    fn direct_button(&self, id: &'static str, win: &Window, cx: &Context<Self>) -> Button {
+        let title = label(if !self.direct {
+            "command.dispatch.direct_off"
+        } else if self.live(win) {
+            "command.dispatch.direct_on"
+        } else {
+            "command.dispatch.direct_wait"
+        });
+        let mut hint = label("command.dispatch.direct_hint");
+        if !self.direct && !self.input.read(cx).value().is_empty() {
+            hint = format!("{}\n{hint}", label("command.dispatch.send_draft"));
+        }
+        Button::new(id)
+            .small()
+            .ghost()
+            .selected(self.direct)
+            .disabled(self.sending() || (!self.direct && self.selected().next().is_none()))
+            .label(title)
+            .tooltip(hint)
+            .on_click(cx.listener(|s, _, win, cx| {
+                s.picker = false;
+                s.toggle(win, cx);
+            }))
+    }
+
+    fn delivery_button(&self, id: &'static str, cx: &Context<Self>) -> Button {
+        Button::new(id)
+            .small()
+            .ghost()
+            .selected(self.serial)
+            .label(self.order_label())
+            .disabled(self.sending())
+            .tooltip(label("command.dispatch.series_hint"))
+            .on_click(cx.listener(|s, _, win, cx| {
+                if !s.sending() {
+                    s.serial = !s.serial;
+                    s.focus(win, cx);
+                    cx.notify();
+                }
+            }))
+    }
+
     pub(super) fn order_label(&self) -> String {
         label(if self.serial {
             "command.dispatch.series"
@@ -11,7 +101,7 @@ impl Dispatch {
         })
     }
 
-    fn recipient_list(&self, cx: &Context<Self>) -> AnyElement {
+    fn recipient_list(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
         let active = self.current;
         let mut list = div()
             .id("targets")
@@ -21,39 +111,62 @@ impl Dispatch {
             .flex_col()
             .gap_1();
         let mut previous = None;
-        for (i, t) in self.targets.iter().enumerate() {
+        for t in &self.targets {
             if previous != Some(t.group) {
                 let group = t.group;
                 previous = Some(group);
-                let mut members = self.targets.iter().filter(|r| r.group == group);
-                let all = members.clone().all(|r| r.checked);
-                let some = members.any(|r| r.checked);
+                let members = self.targets.iter().filter(|r| r.group == group);
+                let total = members.clone().count();
+                let checked = members.filter(|r| r.checked).count();
+                let (mut name, color) = self.pane_label(group, cx);
+                if checked > 0 && checked < total {
+                    name = format!(
+                        "{name} · {checked} {} {total}",
+                        label("command.dispatch.of")
+                    );
+                }
                 list = list.child(
-                    Checkbox::new(("group", group))
-                        .label(format!("{} {}", label("command.dispatch.group"), group + 1))
-                        .checked(all)
-                        .mixed(some && !all)
-                        .on_change(cx.listener(move |s, checked: &bool, _, cx| {
-                            s.choose(
-                                |r| {
-                                    if r.group == group {
-                                        *checked
-                                    } else {
-                                        r.checked
-                                    }
-                                },
-                                cx,
-                            );
-                        })),
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            Checkbox::new(("group", group))
+                                .label(name)
+                                .checked(checked == total)
+                                .mixed(checked != 0 && checked != total)
+                                .on_change(cx.listener(move |s, checked: &bool, _, cx| {
+                                    s.choose(
+                                        |r| {
+                                            if r.group == group {
+                                                *checked
+                                            } else {
+                                                r.checked
+                                            }
+                                        },
+                                        cx,
+                                    );
+                                })),
+                        )
+                        .when_some(color, |d, color| {
+                            d.child(
+                                div()
+                                    .size_3()
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .bg(rgb(color)),
+                            )
+                        }),
                 );
             }
+            let id = t.id;
             list = list.child(
                 div().pl_4().child(
-                    Checkbox::new(("destination", i))
+                    Checkbox::new(("destination", id))
                         .label(t.name.clone())
                         .checked(t.checked)
                         .on_change(cx.listener(move |s, checked: &bool, _, cx| {
-                            let id = s.targets[i].id;
                             s.choose(|r| if r.id == id { *checked } else { r.checked }, cx);
                         })),
                 ),
@@ -68,11 +181,24 @@ impl Dispatch {
             .py_1()
             .child(
                 div()
+                    .id("selected-recipients")
+                    .test_support()
+                    .max_h(rems(4.5))
+                    .overflow_y_scroll()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!(
+                        "{} · {}",
+                        label("command.dispatch.recipients"),
+                        self.recipients()
+                    )),
+            )
+            .child(
+                div()
                     .flex()
                     .flex_wrap()
                     .gap_1()
                     .items_center()
-                    .child(label("command.dispatch.recipients"))
                     .child(
                         Button::new("active")
                             .small()
@@ -111,6 +237,14 @@ impl Dispatch {
                     ),
             )
             .child(list)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(self.direct_button("picker-direct", win, cx))
+                    .child(self.delivery_button("picker-delivery", cx)),
+            )
             .child(
                 div()
                     .text_xs()
@@ -156,46 +290,17 @@ impl Dispatch {
                 })
                 .bg(cx.theme().background)
                 .overflow_hidden()
-                .child(
-                    div()
-                        .text_xs()
-                        .truncate()
-                        .max_w(relative(0.55))
-                        .text_color(if focused {
-                            cx.theme().link
-                        } else {
-                            cx.theme().muted_foreground
-                        })
-                        .child(mode),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .child(
-                            div()
-                                .id("command-live-text")
-                                .test_support()
-                                .min_w_0()
-                                .truncate()
-                                .text_ellipsis_start()
-                                .text_color(cx.theme().foreground)
-                                .child(self.preview.clone()),
-                        )
-                        .when(focused, |d| {
-                            d.child(
-                                div()
-                                    .id("command-caret")
-                                    .test_support()
-                                    .flex_none()
-                                    .w(px(2.))
-                                    .h_4()
-                                    .bg(cx.theme().foreground),
-                            )
-                        }),
-                )
+                .when(focused, |d| {
+                    d.child(
+                        div()
+                            .id("command-caret")
+                            .test_support()
+                            .flex_none()
+                            .w(px(2.))
+                            .h_4()
+                            .bg(cx.theme().foreground),
+                    )
+                })
                 .into_any_element();
         }
         div()
@@ -249,44 +354,46 @@ impl Render for Dispatch {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.selected().count();
         let names = self.recipients();
+        let recipients = label("command.dispatch.recipients");
         let summary = match count {
-            0 => label("command.dispatch.recipients"),
-            1 => names.clone(),
-            _ => format!("{} · {count}", label("command.dispatch.recipients")),
+            0 => recipients,
+            1 => format!("{recipients} · {names}"),
+            _ => format!(
+                "{recipients} · {}",
+                crate::controls::count_label(
+                    count as u64,
+                    [
+                        "command.dispatch.terminal_one",
+                        "command.dispatch.terminal_few",
+                        "command.dispatch.terminal_many"
+                    ]
+                )
+            ),
         };
-        let mut short = summary.chars().take(24).collect::<String>();
-        if short.len() < summary.len() {
-            short.push('…');
-        }
         let busy = self.sending();
         let targets = format!(
             "{}  {}\n{names}",
             label("command.dispatch.recipients"),
             itinavis::shortcut("Ctrl+Shift+M")
         );
-        let direct = label(if self.direct {
-            "command.dispatch.line"
-        } else if !self.input.read(cx).value().is_empty() {
-            "command.dispatch.send_draft"
-        } else {
-            "command.dispatch.direct"
-        });
         let title = Button::new("command-targets")
             .small()
             .ghost()
-            .w_full()
+            .max_w(rems(18.))
+            .min_w_0()
             .selected(self.picker)
-            .icon(assets::IconName::Users)
             .child(
                 div()
                     .id("command-audience")
                     .test_support()
+                    .min_w_0()
                     .truncate()
-                    .child(short),
+                    .child(summary),
             )
+            .child(Icon::new(IconName::ChevronDown).xsmall())
             .accessibility_label(targets.clone())
             .tooltip(targets)
-            .disabled(self.direct || busy)
+            .disabled(busy)
             .on_click(cx.listener(|s, _, win, cx| {
                 s.toggle_picker_at(Some(win.mouse_position().x), win, cx)
             }));
@@ -294,28 +401,6 @@ impl Render for Dispatch {
             .flex()
             .gap_1()
             .items_center()
-            .when(count > 1, |bar| {
-                bar.child(
-                    Button::new("command-series")
-                        .small()
-                        .ghost()
-                        .selected(self.serial)
-                        .label(if self.serial { "1›2" } else { "1+2" })
-                        .disabled(self.direct || busy)
-                        .tooltip(format!(
-                            "{} · {}",
-                            self.order_label(),
-                            label("command.dispatch.series_hint")
-                        ))
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            if s.sending() {
-                                return;
-                            }
-                            s.serial = !s.serial;
-                            cx.notify();
-                        })),
-                )
-            })
             .when(!self.direct, |bar| {
                 bar.child(commands::newline_button(&self.input))
             })
@@ -335,17 +420,6 @@ impl Render for Dispatch {
                             })),
                     )
                 },
-            )
-            .child(
-                Button::new("direct")
-                    .small()
-                    .ghost()
-                    .selected(self.direct)
-                    .disabled(count == 0 || (busy && !self.direct))
-                    .icon(assets::IconName::Keyboard)
-                    .accessibility_label(direct.clone())
-                    .tooltip(direct)
-                    .on_click(cx.listener(|s, _, win, cx| s.toggle(win, cx))),
             )
             .when(!self.direct, |bar| {
                 bar.child(
@@ -371,13 +445,57 @@ impl Render for Dispatch {
                         .on_click(cx.listener(|s, _, win, cx| s.dismiss(win, cx))),
                 )
             });
-        let live = self.direct && self.keys.is_focused(win);
-        crate::commands::command_strip(title, self.editor(win, cx), actions)
+        let live = self.live(win);
+        let editor = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .items_center()
+            .child(
+                div()
+                    .id("command-input-slot")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.editor(win, cx)),
+            )
+            .child(actions.flex_none());
+        let recipient_button = std::rc::Rc::new(std::cell::Cell::new(None));
+        let controls = div()
+            .when(self.picker, |bar| {
+                let trigger = recipient_button.clone();
+                bar.on_children_prepainted(move |buttons, _, _| {
+                    trigger.set(buttons.first().copied())
+                })
+            })
+            .flex()
+            .flex_wrap()
+            .min_w_0()
+            .max_w_full()
+            .items_center()
+            .gap_1()
+            .child(title)
+            .child(self.direct_button("direct", win, cx))
+            .child(self.delivery_button("command-series", cx));
+        div()
+            .relative()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .min_h(rems(2.5))
+            .py_1()
+            .px_3()
+            .min_w_0()
+            .gap_1()
+            .text_sm()
+            .child(controls)
+            .child(editor.flex_basis(rems(17.)))
             .id("terminal-command-bar")
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|s, event: &MouseDownEvent, win, cx| {
-                    if !s.direct && !s.sending() && !s.picker {
+                    if !s.sending() && !s.picker {
                         s.toggle_picker_at(Some(event.position.x), win, cx);
                     }
                 }),
@@ -407,12 +525,21 @@ impl Render for Dispatch {
                             .child(
                                 div()
                                     .occlude()
-                                    .on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                                        if s.picker {
-                                            s.picker = false;
-                                            cx.notify();
-                                        }
-                                    }))
+                                    .on_mouse_down_out(cx.listener(
+                                        move |s, event: &MouseDownEvent, _, cx| {
+                                            // The trigger toggles the list on click. Closing it
+                                            // here on press would open it again on release.
+                                            let trigger = recipient_button
+                                                .get()
+                                                .is_some_and(|b| b.contains(&event.position));
+                                            if s.picker
+                                                && !(event.button == MouseButton::Left && trigger)
+                                            {
+                                                s.picker = false;
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
                                     .w((rem * 32.).min(viewport.width * 0.95))
                                     .px_3()
                                     .py_2()
@@ -422,7 +549,10 @@ impl Render for Dispatch {
                                     .border_color(cx.theme().border)
                                     .bg(cx.theme().popover)
                                     .text_color(cx.theme().popover_foreground)
-                                    .child(self.recipient_list(cx))
+                                    .id("command-picker-scroll")
+                                    .max_h(viewport.height * 0.72)
+                                    .overflow_y_scroll()
+                                    .child(self.recipient_list(win, cx))
                                     .relative()
                                     .with_animation(
                                         "recipient-menu-enter",

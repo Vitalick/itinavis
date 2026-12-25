@@ -9,6 +9,8 @@ use std::{io, sync::Arc};
 mod input;
 #[path = "tests/paste.rs"]
 mod paste;
+#[path = "tests/recipients.rs"]
+mod recipients;
 #[path = "tests/throughput.rs"]
 mod throughput;
 #[cfg(windows)]
@@ -1431,7 +1433,7 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
             (popup.left() - x).abs() <= win.rem_size(),
             "{popup:?} {x:?}"
         );
-        win.click(("destination", 1usize), cx);
+        win.click(("destination", 2usize), cx);
         win.click("direct", cx);
     });
     act(cx, &|win, cx| {
@@ -1443,7 +1445,7 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
     assert_eq!(rx_a.try_recv().unwrap(), b"z");
     assert_eq!(rx_b.try_recv().unwrap(), b"z");
     act(cx, &|win, cx| {
-        assert!(win.find("command-live-text").visible());
+        assert!(win.try_find("command-live-text").is_none());
         win.click("terminal-screen", cx);
     });
     act(cx, &|win, cx| {

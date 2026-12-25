@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **IN PROGRESS** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **CHECKING** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.3 - Terminal controls
 
-**IN PROGRESS**
+**CHECKING**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -58,6 +58,7 @@ In every layout, remove **New tab** and the expand/restore toggle wherever they 
 **Verification.** In a split layout, expand **Size map** and restore the previous layout without interrupting the folder scan. With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
 
 - [x] Windows and Linux - 0.5.3 UI tests covered the size map during layout changes, the menu with hidden tabs and moving a simulated SSH session with its scrollback.
+- [x] Windows - in 0.5.3 both native drag tests moved tabs across temporary windows and exercised detachment.
 - [ ] macOS - repeat the size map, hidden menu and SSH tab transfer checks with scrollback.
 
 ### One active pane indicator for files and terminals
@@ -88,17 +89,18 @@ Use the name of the shell launched for each local terminal as its default tab ti
 
 ### Show the Windows shell name before launch
 
-**CHECKING**
+**DONE**
 
 The **+** and **File > New tab** menus only say **Local terminal**. Show which shell will launch, using the same name as the default tab title. If the saved shell is unavailable, show the name of the shell that will open instead. Keep the shell picker available through **Ctrl+Alt+P**.
 
 **Verification.** On Windows, use **Ctrl+Alt+P** to select **CMD**, enable **Remember the shell and emulation** and start the terminal. Check that both menus show **CMD** and that choosing it opens a **CMD** tab. Repeat with PowerShell.
 
 - [x] Windows - on 0.5.3 both menus showed the saved CMD or Windows PowerShell and fell back to the available PowerShell for an unavailable shell.
+- [x] Windows - used `Ctrl+Alt+P` on 0.5.3 to choose and remember CMD and Windows PowerShell. Both menus and the new live ConPTY tabs matched the selected shell.
 
 ### Command bar and recipient picker
 
-**IN PROGRESS**
+**CHECKING**
 
 - Keep three labeled controls visible in the bottom bar even with one terminal open. Right-clicking the bar should also open a menu with the same settings.
 - **Recipients** - add a dropdown arrow and label the button with the server name for one recipient (`Recipients · build-01 ▾`) or the number of terminals for several (`Recipients · 3 terminals ▾`). List all selected names at the top of the picker.
@@ -107,9 +109,13 @@ The **+** and **File > New tab** menus only say **Local terminal**. Show which s
 
 Arrange recipient groups by pane position in the workspace. Replace internal labels such as “Group 19” with the pane location and show the pane color if set. For a partial selection, show the count, for example `2 of 3`.
 
+- [x] Windows - on 0.5.3 verified the three controls, repeated clicks on Recipients, the context menu and layouts at 336 and 560 px.
+- [x] Linux - checked 0.5.3 under X11 with one recipient, three panes in layout order, selected names and both delivery modes.
+- [ ] macOS - check the three buttons, menu, pane order and partial selection with multiple terminals.
+
 ### Changing recipients during direct input
 
-**IN PROGRESS**
+**CHECKING**
 
 Let users change recipients without leaving direct input mode. Keep the selection when the mode is turned off.
 
@@ -119,6 +125,10 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 - Clicking the indicator should add or remove that terminal without switching tabs, changing the regular tab selection or starting a broadcast. Keep the indicators and the recipient list in the command bar in sync.
 
 **Verification.** With three terminals open and sequential delivery selected, enable direct input for the first two. Use the tab indicators to replace the second recipient with the third. Type `hostname` without pressing `Enter`. Only the first and third terminals should receive the keystrokes, with no delay between them. Press `Esc` and check that the draft contains no typed characters.
+
+- [x] Windows and Linux - the three-terminal test on 0.5.3 verified delivery without a delay, the empty draft after Esc and preserved recipients.
+- [x] Linux - under X11 with sequential delivery, typing `hostname` without Enter reached only the first and third bash shells.
+- [ ] macOS - repeat the three-terminal scenario and check delivery and the draft after Esc.
 
 ### Saved commands sidebar design
 
@@ -142,6 +152,7 @@ Before implementation, try the layout with **Server list** pinned above it, a mu
 **Verification.** In a narrow sidebar, find two commands named `Status` in different folders. Choose the multiline one, insert it into a draft and compare every line with the preview. Clear the search and check that the same command is still selected in its folder.
 
 - [x] Windows and Linux - 0.5.3 tests found both `Status` commands, checked draft lines and indentation, restored selection and saved individual temporary TOML commands.
+- [x] Linux - in 0.5.3 under X11, selected `Git/Status` from two matches, cleared the search and inserted two lines with `./project` in the draft without executing them.
 - [ ] macOS - repeat the duplicate-name search and insertion, check selection and save one TOML entry.
 
 ### Prompts for saved command parameters
@@ -160,6 +171,7 @@ Let users add a prompt to a saved command explaining what to enter before insert
 Provide a small-size variant for each icon. At 100% scale the terminal, two panes and folder in the server list should be easy to distinguish. Preserve detail on high-density displays.
 
 - [x] Windows and Linux - rendered all 1,830 small icons at 12×12 px in 0.5.3. On Windows checked the three buttons in light and dark themes at 100%, 125%, 150% and 200%.
+- [x] Linux - in the 0.5.3 X11 server list at 100%, the three actions are distinct.
 - [ ] macOS - compare all three server actions at 1× and 2×.
 
 ### Grouped button borders
@@ -169,6 +181,7 @@ Provide a small-size variant for each icon. At 100% scale the terminal, two pane
 Highlight the entire outline on hover, press and selection, including the left side of the middle and right buttons. Keep button dimensions and thin dividers.
 
 - [x] Windows and Linux - 0.5.3 tests checked the left divider and stable dimensions across scale changes. On Windows checked screenshots of all three hover positions in both themes.
+- [x] Linux - under X11 at 100% on 0.5.3, the hover outline closed on all three buttons.
 - [ ] macOS - check both edges on hover, press and selection of the middle and right buttons.
 
 ## 0.5.4 - Settings and tools

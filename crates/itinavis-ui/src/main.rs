@@ -1125,15 +1125,15 @@ impl Render for Workspace {
                 empty.into_any_element()
             };
         }
+        let command_bar = self
+            .settings
+            .command
+            .then(|| self.bottom_command_bar(window, cx));
         let body = if self.expanded && self.shell().is_some() {
             self.terminal_tab_view(self.active, cx)
         } else {
             self.file_area(aura.as_ref(), window, cx)
         };
-        let command_bar = self
-            .settings
-            .command
-            .then(|| self.bottom_command_bar(window, cx));
         let command_left = self.command_left.clone();
         let work_area = div()
             .flex()
