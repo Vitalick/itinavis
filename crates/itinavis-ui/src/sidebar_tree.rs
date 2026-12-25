@@ -99,7 +99,7 @@ pub(crate) fn leaf(command: bool, cx: &App) -> Div {
         .justify_center()
         .child(
             Icon::new(if command {
-                IconName::Terminal
+                IconName::Play
             } else {
                 IconName::MonitorDot
             })

@@ -1108,6 +1108,8 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext) {
     use gpui_kit::component::WindowExt;
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -1199,20 +1201,24 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     }
     keys(cx, &["#direct"]);
     second.try_send(vec![]).unwrap();
-    let path = crate::settings::config_file("terminal-commands.json").unwrap();
-    std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
-    keys(
-        cx,
-        &[
-            "#commands-library",
-            "#saved-command-Tools/Echo",
-            "#snippet.insert",
-        ],
-    );
+    keys(cx, &["#commands-library", "#saved-command-Tools/Echo"]);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.right_click("saved-command-Tools/Echo", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let insert = menu.find_by_label(&itinavis::label("snippet.insert"));
+        menu.click(insert.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
-    assert!(rx_a.is_empty(), "the library can only populate the draft");
+    assert!(rx_a.is_empty(), "inserting a draft must not send it");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let draft = w.read(cx).shell().unwrap().read(cx).draft.clone().unwrap();

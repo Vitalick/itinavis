@@ -42,6 +42,7 @@ impl Part {
                 "confirm_close_tab",
                 "confirm_close_window",
                 "confirm_quit",
+                "confirm_saved_broadcast",
             ],
             Self::Startup => &[
                 "startup",

@@ -1,6 +1,9 @@
 use super::{ServerView, Workspace};
 use crate::bind_keys;
-use gpui_kit::{AppContext, ScrollDelta, TestAppContext, point, px, size, test::TestWindowExt};
+use gpui_kit::{
+    AppContext, ScrollDelta, TestAppContext, component::WindowExt, point, px, size,
+    test::TestWindowExt,
+};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
@@ -298,13 +301,17 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
             assert!(win.find("saved-command-Tools/Echo").visible());
             assert!(win.find("snippet.preview").visible());
             assert!(win.try_find("editor.save").is_none());
-            assert_eq!(win.find("snippet.insert").disabled() == Some(true), empty);
+            assert!(win.try_find("snippet.insert").is_none());
+            assert_eq!(win.find("snippet.run").disabled() == Some(true), empty);
         })
         .unwrap();
     };
     check(cx, true);
     click(cx, "snippet.edit");
     cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        assert!(win.find("snippet.body").visible());
         let select_all = if cx.platform_info().is_mac() {
             "cmd-a"
         } else {
@@ -314,19 +321,31 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         win.input("echo updated", cx);
     })
     .unwrap();
-    click(cx, "pin-library");
-    click(cx, "editor.save");
     click(cx, "ok");
     let saved: serde_json::Value = crate::settings::read_json(&path).unwrap();
     assert_eq!(saved["Tools/Echo"], "echo updated");
+    let panel_visible = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx));
+            assert!(win.try_find("snippet.preview").is_none());
+            win.try_find("library-panel").is_some()
+        })
+        .unwrap();
+    if !panel_visible {
+        click(cx, "commands-library");
+    }
+    click(cx, "pin-library");
+    click(cx, "saved-command-Tools/Echo");
     click(cx, "empty-files");
     check(cx, false);
     let layout = |cx: &mut TestAppContext, editing| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert_eq!(win.try_find("editor.save").is_some(), editing);
-            assert_eq!(win.try_find("snippet.insert").is_none(), editing);
-            assert_eq!(win.try_find("saved-command-Tools/Echo").is_none(), editing);
+            assert_eq!(win.has_active_dialog(cx), editing);
+            assert_eq!(win.try_find("snippet.body").is_some(), editing);
+            assert!(win.try_find("snippet.insert").is_none());
+            assert!(win.find("saved-command-Tools/Echo").visible());
             let w = workspace.read(cx);
             (
                 win.find("library-panel").bounds(),
@@ -338,9 +357,9 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     let before = layout(cx, false);
     for (button, editing) in [
         ("snippet.edit", true),
-        ("snippet.back", false),
+        ("cancel", false),
         ("snippet.new", true),
-        ("snippet.back", false),
+        ("cancel", false),
         ("saved-command-Tools/Echo", false),
     ] {
         click(cx, button);
@@ -379,16 +398,79 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     click(cx, "snippet.edit");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("delete").disabled(), Some(true));
+        assert!(win.try_find("delete").is_none());
+        assert!(win.try_find("snippet.insert").is_none());
     })
     .unwrap();
-    click(cx, "snippet.back");
+    // Saving a temporary name over a persistent command needs a separate confirmation.
+    click(cx, "ok");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find_all("dialog").len(), 2);
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        crate::settings::read_json::<serde_json::Value>(&path).unwrap(),
+        saved
+    );
+    click(cx, "cancel");
     click(cx, "imported-command-Location");
     click(cx, "snippet.edit");
-    click(cx, "editor.save");
+    click(cx, "ok");
     let updated: serde_json::Value = crate::settings::read_json(&path).unwrap();
     assert_eq!(updated["Location"], "pwd");
     assert_eq!(updated["A"], saved["A"]);
+    let menu_action = |cx: &mut TestAppContext, action: &str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.right_click("saved-command-Location", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let item = menu.find_by_label(&itinavis::label(action));
+            menu.click(item.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    menu_action(cx, "snippet.edit");
+    click(cx, "cancel");
+    menu_action(cx, "snippet.pin_toolbar");
+    cx.update(|cx| assert_eq!(workspace.read(cx).pinned_commands(cx), ["Location"]));
+    menu_action(cx, "snippet.unpin_toolbar");
+    cx.update(|cx| assert!(workspace.read(cx).pinned_commands(cx).is_empty()));
+    menu_action(cx, "snippet.pin_toolbar");
+    menu_action(cx, "snippet.delete");
+    click(cx, "cancel");
+    assert_eq!(
+        crate::settings::read_json::<serde_json::Value>(&path).unwrap(),
+        updated
+    );
+    cx.update(|cx| assert_eq!(workspace.read(cx).pinned_commands(cx), ["Location"]));
+    menu_action(cx, "snippet.delete");
+    click(cx, "ok");
+    cx.update(|cx| assert!(workspace.read(cx).pinned_commands(cx).is_empty()));
+    let pins: Vec<String> =
+        crate::settings::read_json(&path.with_extension("pinned.json")).unwrap();
+    assert!(pins.is_empty());
+    assert_eq!(
+        crate::settings::read_json::<serde_json::Value>(&path).unwrap(),
+        saved
+    );
+    click(cx, "saved-command-A");
+    click(cx, "close-library");
+    click(cx, "commands-library");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("snippet.preview").is_none());
+        assert!(win.try_find("snippet.body").is_none());
+    })
+    .unwrap();
     click(cx, "commands-library");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);

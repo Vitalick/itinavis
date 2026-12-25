@@ -199,6 +199,8 @@ pub struct Settings {
     #[serde(default = "enabled")]
     pub confirm_quit: bool,
     #[serde(default = "enabled")]
+    pub confirm_saved_broadcast: bool,
+    #[serde(default = "enabled")]
     pub restore_layout: bool,
     #[serde(deserialize_with = "read_language")]
     pub language: Language,
@@ -466,6 +468,7 @@ impl Settings {
             confirm_close_tab: true,
             confirm_close_window: true,
             confirm_quit: true,
+            confirm_saved_broadcast: true,
             restore_layout: true,
             startup: Environment::default(),
             startup_folders: Default::default(),
@@ -644,6 +647,7 @@ mod tests {
             "confirm_close_tab",
             "confirm_close_window",
             "confirm_quit",
+            "confirm_saved_broadcast",
         ] {
             json.as_object_mut().unwrap().remove(key);
         }
@@ -653,7 +657,10 @@ mod tests {
         assert!(restored.configured && restored.startup.dual);
         assert!(restored.restore_layout && restored.show_tabs && !restored.legacy_pane_keys);
         assert!(
-            restored.confirm_close_tab && restored.confirm_close_window && restored.confirm_quit
+            restored.confirm_close_tab
+                && restored.confirm_close_window
+                && restored.confirm_quit
+                && restored.confirm_saved_broadcast
         );
     }
 

@@ -1125,6 +1125,8 @@ impl Render for Workspace {
                 empty.into_any_element()
             };
         }
+        // Pinned commands belong to the title bar, even with the sidebar closed.
+        self.ensure_library(window, cx);
         let command_bar = self
             .settings
             .command

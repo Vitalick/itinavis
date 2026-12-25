@@ -190,7 +190,7 @@ Highlight the entire outline on hover, press and selection, including the left s
 
 ### Running commands from the saved list
 
-**IN PROGRESS**
+**CHECKING**
 
 A single click opens a preview. A double-click runs the command with the command bar's recipients and delivery order. Provide a Run button in the preview and move editing, deleting and inserting into the draft to the context menu. Close the editor after saving. Reopening the sidebar returns to the list even when the editor was open at closing time.
 
@@ -198,7 +198,8 @@ Create and edit a command in a separate dialog. Highlight it according to the se
 
 For multiple recipients, show their names and let the user cancel. Allow disabling the prompt in the dialog and restoring it in settings.
 
-- [ ] Windows and Linux - check single and double clicks, parameters, draft preservation, cancellation, restoring the prompt and closing the editor.
+- [x] Windows - 0.5.3, checked selection, execution, parameters, draft preservation, cancellation, confirmation settings, saving and closing the editor.
+- [x] Linux - 0.5.3, list and dialog tests passed. Under X11, cancellation sent nothing and confirmation ran the command in two tabs without replacing the draft.
 - [ ] macOS - repeat the checks for the list, recipients, editor and confirmation.
 
 ### Importing commands and identifying server issues in XML
@@ -212,11 +213,12 @@ Import saved commands along with connection profiles. Identify each problematic 
 
 ### Commands and quick view on the top bar
 
-**IN PROGRESS**
+**CHECKING**
 
 Choose commands in the saved list to show left of Search. Run a pinned command with one click, with the same parameter and confirmation handling. Use a distinct command icon and make the list easier to find. Add an eye button immediately to the right of Search to toggle quick view.
 
-- [ ] Windows and Linux - check pinning, restart, running, unpinning, a narrow window and quick view.
+- [x] Windows - 0.5.3, checked pinning, loading without opening the list, overflow in a narrow window and unpinning.
+- [x] Linux - 0.5.3, checked pinning, startup, overflow and quick view. Under X11, a pinned command prompted for two tabs. Settings restored the disabled confirmation.
 - [ ] macOS - repeat the checks for the top bar and quick view.
 
 ### Tab context menu and recipient colors

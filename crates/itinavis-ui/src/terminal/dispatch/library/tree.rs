@@ -1,4 +1,7 @@
 use super::*;
+use gpui_kit::component::{Icon, scroll::ScrollableElement};
+
+type CommandAction = fn(&mut Library, &CommandKey, &mut Window, &mut Context<Library>);
 
 struct CommandRow {
     depth: usize,
@@ -25,7 +28,12 @@ impl Library {
     }
 
     pub(super) fn reveal_selection(&mut self, cx: &App) {
-        let Some(key) = &self.selected else { return };
+        if let Some(key) = self.selected.clone() {
+            self.reveal_command(&key, cx);
+        }
+    }
+
+    pub(super) fn reveal_command(&mut self, key: &CommandKey, cx: &App) {
         let query = self.query(cx);
         if query.is_empty() {
             for (end, _) in key.name.match_indices('/') {
@@ -129,23 +137,97 @@ impl Library {
                     .toggled(selected)
                     .child(sidebar_tree::leaf(true, cx))
                     .child(div().flex_1().min_w_0().truncate().child(caption))
+                    .when(!key.imported && self.is_pinned(name), |b| {
+                        b.child(Icon::new(crate::assets::IconName::Pin).xsmall())
+                    })
                     .disabled(self.busy)
-                    .on_click(cx.listener(move |s, _, win, cx| s.choose(key.clone(), win, cx)))
+                    .on_click(cx.listener(move |s, event: &ClickEvent, win, cx| {
+                        s.choose(key.clone(), win, cx);
+                        if event.click_count() == 2 {
+                            s.run_selected(win, cx);
+                        }
+                    }))
             }
         };
-        div()
+        let button = button
+            .small()
+            .ghost()
+            .w_full()
+            .px_0()
+            .tooltip(row.key.caption(name))
+            .accessibility_label(row.key.caption(name));
+        let line = div()
             .relative()
             .pl(branch.indent())
-            .child(branch.guides(cx))
-            .child(
-                button
-                    .small()
-                    .ghost()
-                    .w_full()
-                    .px_0()
-                    .tooltip(row.key.caption(name))
-                    .accessibility_label(row.key.caption(name)),
-            )
+            .child(branch.guides(cx));
+        if self.busy || matches!(row.kind, CommandRowKind::Folder { .. }) {
+            return line.child(button);
+        }
+        let owner = cx.weak_entity();
+        let key = row.key.clone();
+        let pinned = self.is_pinned(name);
+        line.child(button.context_menu(move |menu, _, cx| {
+            let action = |title: &str, execute: CommandAction| {
+                let owner = owner.clone();
+                let key = key.clone();
+                PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |s, cx| execute(s, &key, win, cx));
+                })
+            };
+            let workspace = owner
+                .upgrade()
+                .and_then(|view| view.read(cx).owner.upgrade());
+            let can_insert = workspace
+                .as_ref()
+                .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
+            let menu = menu.item(
+                action("snippet.run", |s, key, win, cx| {
+                    s.choose(key.clone(), win, cx);
+                    s.run_selected(win, cx);
+                })
+                .disabled(
+                    workspace
+                        .as_ref()
+                        .is_none_or(|w| w.read(cx).files.is_empty()),
+                )
+                .icon(crate::assets::IconName::Play),
+            );
+            let menu = if key.imported {
+                menu
+            } else {
+                menu.item(
+                    action(
+                        if pinned {
+                            "snippet.unpin_toolbar"
+                        } else {
+                            "snippet.pin_toolbar"
+                        },
+                        |s, key, _, cx| s.toggle_pinned(&key.name, cx),
+                    )
+                    .icon(crate::assets::IconName::Pin),
+                )
+            };
+            let menu = menu
+                .item(
+                    action("snippet.insert", |s, key, win, cx| {
+                        s.choose(key.clone(), win, cx);
+                        s.insert(win, cx);
+                    })
+                    .disabled(!can_insert),
+                )
+                .separator()
+                .item(
+                    action("snippet.edit", |s, key, win, cx| {
+                        s.edit_command(Some(key.clone()), win, cx)
+                    })
+                    .icon(crate::assets::IconName::Pencil),
+                );
+            if key.imported {
+                menu
+            } else {
+                menu.item(action("snippet.delete", Self::delete_command))
+            }
+        }))
     }
 
     pub(super) fn command_list(&self, cx: &Context<Self>) -> Div {
@@ -202,9 +284,7 @@ impl Library {
                 Button::new("snippet.new")
                     .icon(crate::assets::IconName::Plus)
                     .label(label("snippet.new"))
-                    .on_click(
-                        cx.listener(|s, _, win, cx| s.edit_command(CommandEditor::New, win, cx)),
-                    ),
+                    .on_click(cx.listener(|s, _, win, cx| s.edit_command(None, win, cx))),
             )
             .child(
                 Button::new("snippet.import")

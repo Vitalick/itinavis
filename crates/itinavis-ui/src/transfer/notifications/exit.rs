@@ -153,6 +153,7 @@ async fn exit_settings_apply_to_open_windows_and_reset_to_enabled(cx: &mut TestA
             "settings.tabs.confirm_close_tab",
             "settings.tabs.confirm_close_window",
             "settings.tabs.confirm_quit",
+            "settings.tabs.confirm_saved_broadcast",
             "apply",
         ] {
             win.render_frame(cx);
@@ -162,12 +163,14 @@ async fn exit_settings_apply_to_open_windows_and_reset_to_enabled(cx: &mut TestA
         let live = &other.read(cx).settings;
         assert!(!saved.confirm_close_tab && !saved.confirm_close_window && !saved.confirm_quit);
         assert!(!live.confirm_close_tab && !live.confirm_close_window && !live.confirm_quit);
+        assert!(!live.confirm_saved_broadcast && !saved.confirm_saved_broadcast);
         for id in ["reset-section", "apply"] {
             win.render_frame(cx);
             win.click(id, cx);
         }
         let saved = Settings::read();
         assert!(saved.confirm_close_tab && saved.confirm_close_window && saved.confirm_quit);
+        assert!(saved.confirm_saved_broadcast);
         for id in [
             "settings.tabs.confirm_close_window",
             "settings.tabs.confirm_quit",

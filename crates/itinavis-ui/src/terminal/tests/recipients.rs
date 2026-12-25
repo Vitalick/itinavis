@@ -1,6 +1,6 @@
 use super::*;
 
-use gpui_kit::{AnyWindowHandle, App, Entity, Modifiers, Window};
+use gpui_kit::{AnyWindowHandle, App, Entity, Modifiers, Window, component::WindowExt};
 
 struct Terminals {
     window: AnyWindowHandle,
@@ -125,6 +125,117 @@ async fn renaming_a_recipient_updates_the_command_bar(cx: &mut TestAppContext) {
                 .unwrap()
                 .ends_with("\nExample")
         );
+    });
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+}
+
+#[gpui_kit::test]
+async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &mut TestAppContext) {
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    crate::settings::write_json(
+        &path,
+        &serde_json::json!({"Host":"hostname","Who":"echo {{value}}"}),
+    )
+    .unwrap();
+    crate::settings::write_json(&path.with_extension("pinned.json"), &["Host", "Who"]).unwrap();
+    let tabs = Terminals::open(cx).await;
+    cx.simulate_window_resize(tabs.window, size(px(1600.), px(840.)));
+    let rx = &tabs.receivers;
+    let empty = || assert!(rx.iter().all(Receiver::is_empty));
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.settings.confirm_saved_broadcast = true;
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    });
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.input("unsent", cx);
+        win.click("saved-command-Host", cx);
+    });
+    empty();
+    tabs.assert_draft_targets(cx, &[0]);
+    tabs.act(cx, |win, cx| win.double_click("saved-command-Host", cx));
+    assert_eq!(rx[0].try_recv().unwrap(), b"hostname\r");
+    empty();
+    tabs.act(cx, |win, cx| win.click(("tab-recipient", 2usize), cx));
+    tabs.assert_draft_targets(cx, &[0, 2]);
+    tabs.act(cx, |win, cx| win.double_click("saved-command-Host", cx));
+    tabs.act(cx, |win, cx| {
+        assert!(win.has_active_dialog(cx));
+        win.click("dont-ask-again", cx);
+        win.click("cancel", cx);
+    });
+    empty();
+    tabs.act(cx, |win, cx| {
+        assert!(tabs.workspace.read(cx).settings.confirm_saved_broadcast);
+        win.click("command-series", cx);
+        win.click("pinned-command-Host", cx);
+    });
+    empty();
+    tabs.act(cx, |win, cx| {
+        assert!(win.has_active_dialog(cx));
+        win.click("dont-ask-again", cx);
+        win.click("ok", cx);
+    });
+    assert_eq!(rx[0].try_recv().unwrap(), b"hostname\r");
+    empty();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(151));
+    cx.run_until_parked();
+    assert_eq!(rx[2].try_recv().unwrap(), b"hostname\r");
+    tabs.act(cx, |win, cx| {
+        assert!(!Settings::read().confirm_saved_broadcast);
+        win.click("command-series", cx);
+        win.click("pinned-command-Who", cx);
+    });
+    empty();
+    tabs.act(cx, |win, cx| {
+        win.click("snippet.value", cx);
+        win.input("test", cx);
+    });
+    tabs.act(cx, |win, cx| win.click("snippet.run", cx));
+    for id in [0, 2] {
+        assert_eq!(rx[id].try_recv().unwrap(), b"echo test\r");
+    }
+    empty();
+    tabs.act(cx, |win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        let w = tabs.workspace.read(cx);
+        assert_eq!(
+            w.shell()
+                .unwrap()
+                .read(cx)
+                .draft
+                .as_ref()
+                .unwrap()
+                .read(cx)
+                .value()
+                .as_str(),
+            "unsent"
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn saved_command_cannot_use_a_reconnected_recipient_after_the_prompt(
+    cx: &mut TestAppContext,
+) {
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    crate::settings::write_json(&path, &serde_json::json!({"Test":"pwd"})).unwrap();
+    crate::settings::write_json(&path.with_extension("pinned.json"), &["Test"]).unwrap();
+    let tabs = Terminals::open(cx).await;
+    tabs.act(cx, |win, cx| win.click(("tab-recipient", 1usize), cx));
+    tabs.act(cx, |win, cx| win.click("pinned-command-Test", cx));
+    tabs.act(cx, |win, cx| {
+        assert!(win.has_active_dialog(cx));
+        tabs.workspace.read(cx).files[&1]
+            .shell
+            .clone()
+            .unwrap()
+            .update(cx, |s, _| s.epoch += 1);
+        win.click("ok", cx);
     });
     assert!(tabs.receivers.iter().all(Receiver::is_empty));
 }

@@ -2,7 +2,7 @@ use super::*;
 use gpui_kit::component::tooltip::Tooltip;
 
 impl Library {
-    // Keep the title and insertion controls fixed. Only the tree and the
+    // Keep the title and run button fixed. Only the tree and the
     // read-only textarea share the remaining height and scroll independently.
     pub(super) fn command_preview(
         &self,
@@ -14,12 +14,7 @@ impl Library {
         let title = key.caption(&key.name);
         let parameterized = command.body().contains(PARAMETER);
         let owner = self.owner.upgrade();
-        let unavailable = match owner.as_ref().map(|w| w.read(cx)) {
-            Some(w) if !w.settings.command => Some("menu.requires.command"),
-            Some(w) if w.command_insert_target(cx).is_some() => None,
-            _ => Some("snippet.no_target"),
-        };
-        let needs_value = parameterized && self.variable.read(cx).value().is_empty();
+        let no_tabs = owner.is_none_or(|w| w.read(cx).files.is_empty());
         let header = div()
             .flex()
             .items_center()
@@ -46,7 +41,7 @@ impl Library {
                     .accessibility_label(label("snippet.edit"))
                     .disabled(self.busy)
                     .on_click(
-                        cx.listener(|s, _, win, cx| s.edit_command(CommandEditor::Edit, win, cx)),
+                        cx.listener(|s, _, win, cx| s.edit_command(s.selected.clone(), win, cx)),
                     ),
             )
             .child(
@@ -57,10 +52,8 @@ impl Library {
                     .tooltip(label("snippet.back"))
                     .accessibility_label(label("snippet.back"))
                     .on_click(cx.listener(|s, _, win, cx| {
-                        s.selected = None;
-                        s.status = None;
+                        s.back_to_list(cx);
                         win.focus(&s.filter.focus_handle(cx), cx);
-                        cx.notify();
                     })),
             );
         panel
@@ -112,14 +105,14 @@ impl Library {
                     )
             })
             .child(
-                Button::new("snippet.insert")
+                Button::new("snippet.run")
                     .small()
                     .w_full()
-                    .label(label("snippet.insert"))
-                    .disabled(self.busy || unavailable.is_some() || needs_value)
-                    .tooltip(label(unavailable.unwrap_or("snippet.review")))
+                    .icon(crate::assets::IconName::Play)
+                    .label(label("snippet.run"))
+                    .disabled(self.busy || no_tabs)
                     .primary()
-                    .on_click(cx.listener(Self::insert)),
+                    .on_click(cx.listener(|s, _, win, cx| s.run_selected(win, cx))),
             )
     }
 }

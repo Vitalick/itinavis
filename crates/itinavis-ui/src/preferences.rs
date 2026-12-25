@@ -244,6 +244,7 @@ impl Preferences {
                 self.draft.confirm_close_tab = defaults.confirm_close_tab;
                 self.draft.confirm_close_window = defaults.confirm_close_window;
                 self.draft.confirm_quit = defaults.confirm_quit;
+                self.draft.confirm_saved_broadcast = defaults.confirm_saved_broadcast;
             }
             Section::Listing => {
                 self.set_listing(defaults.columns.local.layout, defaults.columns.local.brief);

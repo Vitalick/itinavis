@@ -185,6 +185,7 @@ settings:
     confirm_close_tab: "Confirm closing a tab"
     confirm_close_window: "Confirm closing a window"
     confirm_quit: "Confirm quitting the application"
+    confirm_saved_broadcast: "Confirm running a saved command in multiple terminals"
     confirmations: "Confirmations"
     dont_ask_again: "Don't ask again"
     legacy: "Use Ctrl+T and Ctrl+W for panes"

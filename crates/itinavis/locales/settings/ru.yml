@@ -185,6 +185,7 @@ settings:
     confirm_close_tab: "Подтверждать закрытие вкладки"
     confirm_close_window: "Подтверждать закрытие окна"
     confirm_quit: "Подтверждать выход из приложения"
+    confirm_saved_broadcast: "Подтверждать запуск сохранённой команды в нескольких терминалах"
     confirmations: "Подтверждения"
     dont_ask_again: "Больше не спрашивать"
     legacy: "Использовать Ctrl+T и Ctrl+W для панелей"

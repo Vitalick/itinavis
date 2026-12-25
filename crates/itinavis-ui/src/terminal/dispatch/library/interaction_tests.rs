@@ -1,5 +1,8 @@
 use crate::{Workspace, bind_keys, settings};
-use gpui_kit::{AppContext, ScrollDelta, TestAppContext, point, px, size, test::TestWindowExt};
+use gpui_kit::{
+    AppContext, ScrollDelta, TestAppContext, component::WindowExt, point, px, size,
+    test::TestWindowExt,
+};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
@@ -102,8 +105,12 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         assert!(win.find("snippet.preview").bounds().size.height >= px(30.));
         assert_eq!(win.find("snippet.title").label(), Some("Git/Status"));
         assert_eq!(win.find("snippet.value").label(), Some("Folder path"));
-        assert_eq!(win.find("snippet.insert").disabled(), Some(true));
-        assert!(win.find("snippet.insert").bounds().bottom() <= panel.bottom());
+        assert!(win.try_find("snippet.insert").is_none());
+        assert!(win.find("snippet.run").bounds().bottom() <= panel.bottom());
+        win.click("snippet.run", cx);
+        assert_eq!(win.find("snippet.value").focused(), Some(true));
+        win.double_click("saved-command-Git/Status", cx);
+        assert_eq!(win.find("snippet.value").focused(), Some(true));
         win.click("snippet.preview", cx);
         win.input("x", cx);
         win.scroll(
@@ -128,8 +135,17 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_ne!(win.find("snippet.insert").disabled(), Some(true));
-        win.click("snippet.insert", cx);
+        win.click("saved-command-Git/Status", cx);
+        assert_eq!(win.find("snippet.value").value(), Some("my folder"));
+        win.right_click("saved-command-Git/Status", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let insert = menu.find_by_label(&itinavis::label("snippet.insert"));
+        menu.click(insert.path().last().unwrap().clone(), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -148,24 +164,33 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         );
         win.click("snippet.edit", cx);
         win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
         assert_eq!(win.find("snippet.prompt").value(), Some("Folder path"));
         assert!(win.try_find("snippet.insert").is_none());
-        if win.find("snippet.prompt").bounds().bottom() > win.find("editor.save").bounds().top() {
-            win.scroll(
-                "snippet.name",
-                ScrollDelta::Pixels(point(px(0.), px(-240.))),
-                cx,
-            );
+        assert!(win.find("snippet.prompt").bounds().bottom() <= win.find("ok").bounds().top());
+    })
+    .unwrap();
+    for language in ["SH", "CMD", "PowerShell", "Bash"] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-        }
+            win.click("snippet.language", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let item = menu.find_by_label(language);
+            menu.click(item.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+    }
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
         win.click("snippet.prompt", cx);
-        assert_eq!(
-            win.find("snippet.prompt").focused(),
-            Some(true),
-            "prompt {:?}, footer {:?}",
-            win.find("snippet.prompt").bounds(),
-            win.find("editor.save").bounds()
-        );
+        assert_eq!(win.find("snippet.prompt").focused(), Some(true));
         win.press(
             if cx.platform_info().is_mac() {
                 "cmd-a"
@@ -176,23 +201,21 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         );
         win.input("Repository", cx);
         assert_eq!(win.find("snippet.prompt").value(), Some("Repository"));
-        win.click("editor.save", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
         win.click("ok", cx);
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.try_find("snippet.preview").is_none());
+        win.click("saved-command-Git/Status", cx);
+        win.render_frame(cx);
         assert_eq!(win.find("snippet.value").label(), Some("Repository"));
-        assert_eq!(win.find("snippet.insert").disabled(), Some(true));
         let saved: serde_json::Value = settings::read_json(&path).unwrap();
         assert_eq!(saved["Git/Status"]["body"], body);
         assert_eq!(saved["Git/Status"]["prompt"], "Repository");
+        assert_eq!(saved["Git/Status"]["language"], "bash");
         assert_eq!(saved["Location"], "pwd");
         win.click("snippet-refresh", cx);
     })

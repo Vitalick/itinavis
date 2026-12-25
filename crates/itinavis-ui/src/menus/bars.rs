@@ -302,7 +302,7 @@ impl Bars {
     }
 }
 
-fn caption_width(win: &Window, text: &str, size: Pixels, weight: FontWeight) -> Pixels {
+pub(super) fn caption_width(win: &Window, text: &str, size: Pixels, weight: FontWeight) -> Pixels {
     let mut run = win.text_style().to_run(text.len());
     run.font.weight = weight;
     win.text_system()

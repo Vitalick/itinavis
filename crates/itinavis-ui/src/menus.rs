@@ -12,6 +12,7 @@ mod bars;
 mod dialogs;
 mod layout;
 mod native;
+mod pinned_commands;
 pub(crate) use bars::{Bar, Bars, MenuRow};
 pub(crate) use layout::{MENUS, Menu};
 pub(super) use native::bind_native_commands;
@@ -1077,33 +1078,47 @@ impl Workspace {
             "preferences"
         };
         let title = label("window.new");
+        let file_button = |id: &'static str, item: Item| {
+            let reason = self.reason(item, cx);
+            let title = label(item.label());
+            let shortcut = itinavis::shortcut(item.shortcut(self.settings.legacy_pane_keys));
+            let mut tip = format!("{title}  {shortcut}");
+            if item == Item::Search {
+                tip.push_str(&format!(" · {}", itinavis::shortcut("Alt+F7")));
+            }
+            if let Some(reason) = reason {
+                tip.push_str(&format!(" · {}", label(reason)));
+            }
+            Button::new(id)
+                .occlude()
+                .custom(variant)
+                .small()
+                .accessibility_label(title)
+                .tooltip(tip)
+                .disabled(reason.is_some())
+                .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)))
+        };
         div()
             .flex()
             .items_center()
-            .flex_shrink_0()
+            .justify_end()
+            .when(!self.files.is_empty(), |d| d.flex_1().min_w_0())
+            .when(self.files.is_empty(), |d| d.flex_shrink_0())
             .gap_1()
             .children(updates::render_update_action(cx))
+            .when(!self.files.is_empty(), |d| {
+                self.render_pinned_commands(d, variant, cx)
+            })
             .when(!self.files.is_empty() && Item::Search.available(), |d| {
-                let reason = self.reason(Item::Search, cx);
-                let mut tip = format!(
-                    "{}  {} · {}",
-                    label("search.files"),
-                    itinavis::shortcut("Ctrl+F"),
-                    itinavis::shortcut("Alt+F7")
-                );
-                if let Some(reason) = reason {
-                    tip.push_str(&format!(" · {}", label(reason)));
-                }
+                d.child(file_button("search.files", Item::Search).icon(IconName::Search))
+            })
+            .when(!self.files.is_empty() && Item::Quick.available(), |d| {
+                let active = self.checked(Item::Quick, cx);
                 d.child(
-                    Button::new("search.files")
-                        .occlude()
-                        .custom(variant)
-                        .small()
-                        .icon(IconName::Search)
-                        .accessibility_label(label("search.files"))
-                        .tooltip(tip)
-                        .disabled(reason.is_some())
-                        .on_click(cx.listener(|w, _, win, cx| w.perform(Item::Search, win, cx))),
+                    file_button("window-quick-preview", Item::Quick)
+                        .icon(assets::IconName::Eye)
+                        .selected(active)
+                        .toggled(active),
                 )
             })
             .when(Item::Transfers.available(), |d| {
@@ -1233,7 +1248,7 @@ impl Workspace {
                         ))
                     })
             }))
-            .child(div().flex_1().min_w_1());
+            .child(div().min_w_1());
         if width < win.rem_size() * 64. && updates::has_update_action(cx) {
             let actions = div()
                 .flex()

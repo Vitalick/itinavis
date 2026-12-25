@@ -1,0 +1,438 @@
+//! An editor belongs to its dialog, so focus can leave a floating command list.
+use super::*;
+mod powershell;
+use gpui_kit::base::input::TextDecorationCollection;
+use gpui_kit::component::{
+    dialog::DialogId,
+    input::{Editor, EditorState},
+    scroll::ScrollableElement,
+};
+use itinavis_ui_components::DropdownMenu;
+
+struct CommandEditor {
+    dialog: Option<DialogId>,
+    source: Option<CommandKey>,
+    name: Entity<InputState>,
+    text: Entity<EditorState>,
+    powershell: TextDecorationCollection,
+    prompt: Entity<InputState>,
+    language: String,
+    busy: bool,
+    error: Option<&'static str>,
+}
+
+fn syntax(language: &str) -> &'static str {
+    match language {
+        "bash" | "sh" => "bash",
+        "cmd" => "bat",
+        _ => "text",
+    }
+}
+
+fn language_title(language: &str) -> String {
+    match language {
+        "bash" => "Bash",
+        "sh" => "SH",
+        "cmd" => "CMD",
+        "powershell" => "PowerShell",
+        _ => return label("snippet.plain"),
+    }
+    .to_owned()
+}
+
+impl CommandEditor {
+    fn new(
+        source: Option<CommandKey>,
+        command: Option<&Command>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let language = command.map_or("plain", Command::language);
+        let name = cx.new(|cx| {
+            InputState::new(win, cx)
+                .placeholder(label("snippet.example"))
+                .default_value(
+                    source
+                        .as_ref()
+                        .map(|key| key.name.clone())
+                        .unwrap_or_default(),
+                )
+        });
+        let text = cx.new(|cx| {
+            let mut editor = EditorState::new(win, cx)
+                .line_number(true)
+                .soft_wrap(true)
+                .default_value(command.map_or("", Command::body).to_owned());
+            editor.set_highlighter(syntax(language), cx);
+            editor
+        });
+        let prompt = cx.new(|cx| {
+            InputState::new(win, cx)
+                .placeholder(label("snippet.prompt_example"))
+                .default_value(
+                    command
+                        .and_then(Command::prompt)
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+        });
+        let powershell = text.update(cx, |input, cx| {
+            let styles = if language == "powershell" {
+                powershell::highlights(&input.value(), cx)
+            } else {
+                vec![]
+            };
+            input.create_decorations_collection(styles, cx)
+        });
+        cx.subscribe(&text, |form, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                if form.language == "powershell" {
+                    form.highlight_powershell(cx);
+                }
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            dialog: None,
+            source,
+            name,
+            text,
+            powershell,
+            prompt,
+            language: language.to_owned(),
+            busy: false,
+            error: None,
+        }
+    }
+
+    fn highlight_powershell(&self, cx: &mut App) {
+        self.powershell
+            .set(powershell::highlights(&self.text.read(cx).value(), cx), cx);
+    }
+
+    fn set_state(&mut self, busy: bool, error: Option<&'static str>, cx: &mut Context<Self>) {
+        self.busy = busy;
+        self.error = error;
+        cx.notify();
+    }
+
+    fn language_picker(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let owner = cx.weak_entity();
+        let current = self.language.clone();
+        Button::new("snippet.language")
+            .small()
+            .disabled(self.busy)
+            .dropdown_caret(true)
+            .label(language_title(&current))
+            .accessibility_label(label("snippet.language"))
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+                for language in ["plain", "sh", "bash", "cmd", "powershell"] {
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(language_title(language))
+                            .checked(language == current)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |form, cx| {
+                                    form.language = language.to_owned();
+                                    form.text.update(cx, |input, cx| {
+                                        input.set_highlighter(syntax(language), cx);
+                                    });
+                                    if language == "powershell" {
+                                        form.highlight_powershell(cx);
+                                    } else {
+                                        form.powershell.clear(cx);
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
+    }
+}
+
+impl Render for CommandEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let parameterized = self.text.read(cx).value().contains(PARAMETER);
+        let hint = |key| {
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(label(key))
+        };
+        div()
+            .id("command-editor")
+            .test_support()
+            .size_full()
+            .min_h_0()
+            .overflow_y_scrollbar()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .text_sm()
+            .child(hint("snippet.name"))
+            .child(
+                Input::new(&self.name)
+                    .id("snippet.name")
+                    .disabled(self.busy)
+                    .small()
+                    .aria_label(label("snippet.name")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(hint("command.title").flex_1())
+                    .child(hint("snippet.language"))
+                    .child(self.language_picker(cx)),
+            )
+            .child(
+                div()
+                    .id("snippet.body")
+                    .test_support()
+                    .flex_1()
+                    .min_h(rems(6.))
+                    .font_family(FONT)
+                    .child(
+                        Editor::new(&self.text)
+                            .h(relative(1.))
+                            .readonly(self.busy)
+                            .aria_label(label("command.title")),
+                    ),
+            )
+            .when(parameterized, |d| {
+                d.child(hint("snippet.prompt")).child(
+                    Input::new(&self.prompt)
+                        .id("snippet.prompt")
+                        .disabled(self.busy)
+                        .small()
+                        .aria_label(label("snippet.prompt")),
+                )
+            })
+            .when(!parameterized, |d| d.child(hint("snippet.help")))
+            .child(hint("snippet.warning"))
+            .when_some(self.error, |d, key| {
+                d.child(hint(key).text_color(cx.theme().danger))
+            })
+    }
+}
+
+impl Library {
+    pub(super) fn edit_command(
+        &mut self,
+        key: Option<CommandKey>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        let command = if let Some(key) = &key {
+            let entries = if key.imported {
+                &self.imported
+            } else {
+                &self.saved
+            };
+            let Some(command) = entries.get(&key.name) else {
+                return;
+            };
+            Some(command)
+        } else {
+            None
+        };
+        let title = if key.is_some() {
+            "snippet.edit_title"
+        } else {
+            "snippet.new_title"
+        };
+        let form = cx.new(|cx| CommandEditor::new(key, command, win, cx));
+        let focus = if command.is_some() {
+            form.read(cx).text.focus_handle(cx)
+        } else {
+            form.read(cx).name.focus_handle(cx)
+        };
+        let owner = cx.weak_entity();
+        let editor = form.clone();
+        let id = win.open_dialog(cx, move |dialog, win, cx| {
+            let body = editor.clone();
+            let cancel = editor.clone();
+            let submit = editor.clone();
+            let owner = owner.clone();
+            crate::controls::workspace_dialog(dialog, win, cx, 44., 34.)
+                .overlay_closable(false)
+                .title(label(title))
+                .content(move |d, _, _| d.min_h_0().overflow_hidden().child(body.clone()))
+                .footer(commands::buttons("editor.save"))
+                .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
+                .on_ok(move |_, win, cx| {
+                    let _ = owner.update(cx, |library, cx| {
+                        library.save_command(submit.clone(), win, cx)
+                    });
+                    false
+                })
+        });
+        form.update(cx, |s, _| s.dialog = Some(id));
+        win.focus(&focus, cx);
+    }
+
+    fn save_command(
+        &mut self,
+        editor: Entity<CommandEditor>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        let form = editor.read(cx);
+        let name = form.name.read(cx).value().trim().to_owned();
+        let command = Command::new(
+            form.text.read(cx).value().to_string(),
+            &form.prompt.read(cx).value(),
+        )
+        .with_language(&form.language);
+        if !command.valid(&name) {
+            editor.update(cx, |form, cx| {
+                form.set_state(false, Some("snippet.invalid"), cx)
+            });
+            return;
+        }
+        let same_command = form
+            .source
+            .as_ref()
+            .is_some_and(|key| !key.imported && key.name == name);
+        let mut next = self.saved.clone();
+        if next.insert(name.clone(), command).is_some() && !same_command {
+            self.confirm_change(next, name, Some(editor), win, cx);
+        } else {
+            self.commit(next, name, Some(editor), win, cx);
+        }
+    }
+
+    pub(super) fn delete_command(
+        &mut self,
+        key: &CommandKey,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || key.imported || !self.saved.contains_key(&key.name) {
+            return;
+        }
+        let mut next = self.saved.clone();
+        next.remove(&key.name);
+        self.confirm_change(next, key.name.clone(), None, win, cx);
+    }
+
+    fn confirm_change(
+        &mut self,
+        next: Entries,
+        name: String,
+        editor: Option<Entity<CommandEditor>>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let weak = cx.weak_entity();
+        win.open_alert_dialog(cx, move |d, _, _| {
+            let weak = weak.clone();
+            let next = next.clone();
+            let editor = editor.clone();
+            let name = name.clone();
+            let deleting = editor.is_none();
+            d.confirm()
+                .title(label(if deleting {
+                    "snippet.confirm_delete"
+                } else {
+                    "snippet.overwrite"
+                }))
+                .child(name.clone())
+                .footer(commands::buttons(if deleting {
+                    "snippet.delete"
+                } else {
+                    "editor.save"
+                }))
+                .on_ok(move |_, win, cx| {
+                    let _ = weak.update(cx, |s, cx| {
+                        s.commit(next.clone(), name.clone(), editor.clone(), win, cx)
+                    });
+                    true
+                })
+        });
+    }
+
+    fn commit(
+        &mut self,
+        next: Entries,
+        name: String,
+        editor: Option<Entity<CommandEditor>>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.path.clone() else {
+            if let Some(editor) = editor {
+                editor.update(cx, |form, cx| {
+                    form.set_state(false, Some("snippet.error"), cx)
+                });
+            }
+            return;
+        };
+        if let Some(editor) = &editor {
+            editor.update(cx, |form, cx| form.set_state(true, None, cx));
+        }
+        self.busy = true;
+        cx.notify();
+        let before = self.saved.clone();
+        let job =
+            cx.background_spawn(async move { store::update(&path, &before, &next).map(|_| next) });
+        cx.spawn_in(win, async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update_in(cx, |s, win, cx| {
+                s.busy = false;
+                match result {
+                    Ok(saved) => {
+                        s.saved = saved;
+                        s.back_to_list(cx);
+                        if let Some(editor) = editor {
+                            if let Some(id) = editor.read(cx).dialog {
+                                win.close_dialog_by_id(id, cx);
+                            }
+                            if !s.saved[&name].matches(&name, &s.query(cx)) {
+                                s.filter
+                                    .update(cx, |input, cx| input.set_value("", win, cx));
+                            }
+                            s.reveal_command(
+                                &CommandKey {
+                                    name,
+                                    imported: false,
+                                },
+                                cx,
+                            );
+                        } else {
+                            s.unpin_deleted(cx);
+                        }
+                        if s.owner.upgrade().is_some_and(|owner| {
+                            owner.read(cx).server_focus.contains_focused(win, cx)
+                        }) {
+                            win.focus(&s.filter.focus_handle(cx), cx);
+                        }
+                        s.status.get_or_insert("editor.versions.saved");
+                    }
+                    Err(_) => {
+                        if let Some(editor) = editor {
+                            editor.update(cx, |form, cx| {
+                                form.set_state(false, Some("snippet.error"), cx)
+                            });
+                        } else {
+                            s.status = Some("snippet.error");
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}

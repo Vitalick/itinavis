@@ -357,7 +357,12 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
         .update_window(first, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.try_find("files-menu").is_none());
-            for id in ["search.files", "preferences", "window-new"] {
+            for id in [
+                "search.files",
+                "window-quick-preview",
+                "preferences",
+                "window-new",
+            ] {
                 assert!(win.find(id).visible(), "{id}");
             }
             let menus = cx.get_menus().unwrap();
@@ -1065,6 +1070,150 @@ async fn toolbar_selectors_animate_each_open_and_restore_focus(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+async fn window_quick_preview_tracks_selection_and_shortcut(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(temp.path().join("preview.txt"), "Quick preview").unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let eye = "window-quick-preview";
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(workspace.read(cx).active_pane(cx).on_parent());
+        assert_eq!(win.find(eye).disabled(), Some(true));
+        assert!(win.try_find("pinned-commands-menu").is_none());
+        win.press("down", cx);
+    })
+    .unwrap();
+    for (click, active) in [(true, true), (false, false), (false, true), (true, false)] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_ne!(win.find(eye).disabled(), Some(true));
+            if click {
+                win.click(eye, cx);
+            } else {
+                win.press("ctrl-q", cx);
+            }
+            win.render_frame(cx);
+            assert_eq!(workspace.read(cx).preview.is_some(), active);
+            assert_eq!(win.find(eye).checked(), Some(active));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
+    cx: &mut TestAppContext,
+) {
+    crate::tests::use_window_menu(cx);
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    let mut names = vec![String::from("Git/Status"), String::from("Docker/Status")];
+    // Force overflow even without native window controls on the title bar.
+    names.extend((1..=4).map(|i| format!("More/{i}{}", "W".repeat(90))));
+    let mut entries = serde_json::json!({"Unpinned": "echo {{value}}"});
+    for name in &names {
+        entries[name] = "echo {{value}}".into();
+    }
+    crate::settings::write_json(&path, &entries).unwrap();
+    crate::settings::write_json(&path.with_extension("pinned.json"), &names).unwrap();
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1760.), px(750.)));
+    cx.run_until_parked();
+    let menu = "pinned-commands-menu";
+    let first = "pinned-command-Git/Status";
+    let second = "pinned-command-Docker/Status";
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("library-panel").is_none());
+        assert!(win.try_find("pinned-command-Unpinned").is_none());
+        assert!(win.try_find(menu).is_none());
+        assert_eq!(win.find(first).label(), Some("Git/Status"));
+        assert_eq!(win.find(second).label(), Some("Docker/Status"));
+        assert!(win.find(first).bounds().right() <= win.find(second).bounds().left());
+        let last = win
+            .find(format!("pinned-command-{}", names.last().unwrap()))
+            .bounds();
+        assert!(win.find(second).bounds().right() <= last.left());
+        assert!(last.size.width <= win.rem_size() * 8.);
+        assert!(last.right() <= win.find("search.files").bounds().left());
+        win.click(second, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("snippet.title").label(), Some("Docker/Status"));
+        win.click("commands-library", cx);
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, size(px(1060.), px(600.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(first).bounds().right() <= win.find(second).bounds().left());
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, size(px(760.), px(520.)));
+    cx.run_until_parked();
+    let expected = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("library-panel").is_none());
+            let expected = names
+                .iter()
+                .find(|name| win.try_find(format!("pinned-command-{name}")).is_none())
+                .unwrap();
+            let overflow = win.find(menu).bounds();
+            assert!(win.find("help-menu").bounds().right() <= overflow.left());
+            assert!(overflow.right() <= win.find("search.files").bounds().left());
+            assert!(win.find("window-new").bounds().right() <= win.viewport_size().width);
+            win.click(menu, cx);
+            win.render_frame(cx);
+            assert!(win.find("popup-menu").visible());
+            win.press("down", cx);
+            win.press("enter", cx);
+            expected
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("snippet.title").label(), Some(expected.as_str()));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx: &mut TestAppContext,
 ) {
@@ -1142,15 +1291,17 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         };
         let search = win.find("search.files").bounds();
         assert!(help.right() <= search.left(), "{help:?} {search:?}");
-        assert!(search.right() <= actions.left(), "{search:?} {actions:?}");
+        let eye = win.find("window-quick-preview").bounds();
+        assert!(search.right() <= eye.left(), "{search:?} {eye:?}");
+        assert!(eye.right() <= actions.left(), "{eye:?} {actions:?}");
         assert!(settings.right() <= new_window.left());
         assert!(new_window.right() <= win.viewport_size().width);
         assert!(help.contains(&gpui_kit::point(help.center().x, settings.center().y)));
         let rail = win.find("workspace-rail").bounds();
         let servers = win.find("server-button").bounds();
         let commands = win.find("commands-library").bounds();
-        assert!(rail.top() <= servers.top() && servers.bottom() < commands.top());
-        assert!(commands.bottom() <= rail.bottom(), "{commands:?} {rail:?}");
+        assert!(rail.top() <= commands.top() && commands.bottom() < servers.top());
+        assert!(servers.bottom() <= rail.bottom(), "{servers:?} {rail:?}");
         for menu in super::MENUS {
             let id = &menu.id;
             if menu.parent().is_some() {

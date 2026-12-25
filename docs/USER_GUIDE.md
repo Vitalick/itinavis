@@ -199,11 +199,11 @@ Use a spare shell with no work in progress.
 
 Open two Itinavis windows with active sessions to check the difference between closing a window and quitting.
 
-1. Open **Settings > Tabs and shortcuts**. In **Confirmations**, choose **Confirm closing a tab**, **Confirm closing a window** and **Confirm quitting the application** independently. All three are on by default.
+1. Open **Settings > Tabs and shortcuts**. In **Confirmations**, choose **Confirm closing a tab**, **Confirm closing a window** and **Confirm quitting the application** independently. **Confirm running a saved command in multiple terminals** controls the separate prompt for saved commands. All prompts are on by default.
 2. Clear **Confirm closing a window** and click **OK**. Closing one of the two windows no longer prompts about sessions. Closing the last window or choosing **Quit Itinavis** still prompts once for the application.
 3. Tick **Don't ask again** and press **Esc**. The session stays open and focus returns to the previous control. Repeat to see the same prompt. Confirming with the box ticked saves just that choice across restarts. Turn the option back on in settings to restore the prompt.
 
-![The three independent close confirmations in Tabs and shortcuts](images/confirm-en.png)
+![Closing and multi-terminal command confirmations](images/confirm-en.png)
 
 Closing several tabs has its own confirmation. Pinned tabs and locked terminals retain their protections. Itinavis still warns about unsaved edits and unfinished transfers.
 
@@ -737,19 +737,29 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 **Create or edit a saved command**
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
-2. Click **Saved commands** below **Server list** on the left. This works even after you close the last tab. In a narrow sidebar, the title shortens to **Commands**. Open both lists to stack them vertically. Pin either list or both to keep them in view.
-3. Click **New** or select a command and click the pencil (**Edit command**) beside its name below the tree. In **Folder/Name**, enter a name like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
+2. Open **Saved commands** at the top left. The list is available even after you close the last tab. In a narrow sidebar the title shortens to **Commands**. You can pin this list, the server list or both.
+3. Click **New** or right-click a command and choose **Edit**. In the dialog, enter a **Folder/Name** like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
 4. In **Command**, enter one or more lines. For example, enter `git -C "{{value}}" status` and `git -C "{{value}}" diff --stat` on separate lines. Adding `{{value}}` reveals **Parameter prompt (optional)**. Enter `Folder path` or leave the prompt blank to use the standard field.
-5. Click **Save** and confirm any replacement. Check the name, lines and prompt below the tree. **Back to commands** leaves the editor without saving. Templates are stored in plain text in the workspace. Keep secrets out of them.
+5. Choose **SH**, **Bash**, **CMD**, **PowerShell** or **Plain text** under **Syntax highlighting**. This changes the editor colors. The recipient determines which shell runs the command.
+6. Click **Save** and confirm if replacing a different entry. The dialog closes. Find the command in the list and check the text. To remove an entry, right-click it, choose **Delete** and confirm. Commands are stored in plain text. Keep secrets out of them.
 
-![Git/Status selected above a two-line preview, a Folder path field and Insert into draft](images/saved-commands-en.png)
+![Editing Git/Status with Bash highlighting and a parameter prompt](images/command-editor-en.png)
+
+**Run and pin a command**
+
+1. Open a terminal and check **Recipients**. Single-click a command to preview it. Double-click to run it or click **Run**. If prompted for a parameter, enter a value and click **Run**.
+2. For multiple terminals, check the names and click **Run** or **Cancel**. Delivery follows the order set on the command bar. Check the output in the chosen tabs. The existing draft stays intact. To disable the prompt, tick **Don't ask again** and confirm the run. Restore it under **Settings > Tabs and shortcuts > Confirmations**.
+3. Right-click a saved command and choose **Pin to top toolbar**. A run button appears to the left of Search. In a narrow window, use the arrow to reach additional commands. To remove the button, choose **Unpin from top toolbar** in the same menu.
+4. In a local file tab the command runs in the current folder. In SFTP, review the command in the linked SSH terminal's draft. To use quick view, select a file and click the eye to the right of Search. Click it again to close the preview.
+
+![Git/Status with a Folder path field and the Run button](images/saved-commands-en.png)
 
 **Find a command and insert it into a draft**
 
 1. Open a folder or terminal with an editable command field. Turn off **Direct input** if it is active.
 2. In **Saved commands**, expand a folder with its arrow or use **Search by name or text**. A search for `Status` shows the folder of each match, even in collapsed folders. Select `Git/Status` and clear the search. Check that the same command is selected in its folder.
 3. Scroll through the preview below the tree. For a template with `{{value}}`, enter the value once, for example `./project`. It replaces every occurrence literally.
-4. Click **Insert into draft**. Check the text, indentation, line breaks and recipients before sending. Insertion alone leaves the command unsent.
+4. Right-click the command and choose **Insert into draft**. Check the text, indentation, line breaks and recipients before sending. Insertion alone leaves the command unsent.
 
 Scroll the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. **Refresh** reloads saved commands and returns to the top. Click a sidebar button again to hide just its list.
 
@@ -757,7 +767,7 @@ Scroll the list with the wheel, trackpad or scrollbar. The search field and butt
 
 1. In **Saved commands**, click **Open TOML** next to **New** and select a copy of `sessions.toml` that contains commands.
 2. Select a temporary entry marked **TOML** and review the preview. Opening the file leaves saved commands unchanged.
-3. To keep this command, click **Edit command**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
+3. To keep this command, right-click it and choose **Edit**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 

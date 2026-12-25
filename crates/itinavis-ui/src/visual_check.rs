@@ -210,6 +210,7 @@ fn server_samples(language: &str) {
         &json!({
             "Git/Status": {
                 "body": "git -C \"{{value}}\" status\ngit -C \"{{value}}\" diff --stat",
+                "language": "bash",
                 "prompt": if language == "ru" { "Путь к папке" } else { "Folder path" }
             },
             "Git/History":"git log",
@@ -735,8 +736,8 @@ async fn server_snapshots(
         use image::GenericImageView;
         if saved_commands {
             let panel = win.find("library-panel").bounds();
-            assert!(win.find("snippet.insert").bounds().bottom() <= panel.bottom());
-            assert_ne!(win.find("snippet.insert").disabled(), Some(true));
+            assert!(win.find("snippet.run").bounds().bottom() <= panel.bottom());
+            assert_ne!(win.find("snippet.run").disabled(), Some(true));
             let scale = win.scale_factor();
             let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
             return win
@@ -771,5 +772,39 @@ async fn server_snapshots(
             .map_err(|e| e.to_string())
     })
     .map_err(|e| e.to_string())??;
+    if saved_commands {
+        cx.update_window(window, |_, win, cx| win.click("snippet.edit", cx))
+            .map_err(|e| e.to_string())?;
+        for _ in 0..5 {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            cx.update_window(window, |_, win, cx| win.render_frame(cx))
+                .map_err(|e| e.to_string())?;
+        }
+        cx.update_window(window, |_, win, _| {
+            use image::GenericImageView;
+            assert!(win.find("snippet.language").visible());
+            assert!(
+                win.find("snippet.body").bounds().bottom()
+                    <= win.find("snippet.prompt").bounds().top()
+            );
+            assert!(win.find("snippet.prompt").bounds().bottom() <= win.find("ok").bounds().top());
+            let surface = win.within("dialog").find("surface").bounds();
+            let image = win.render_to_image().map_err(|e| e.to_string())?;
+            let scale = win.scale_factor();
+            let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+            let x = edge(surface.left()).saturating_sub(12);
+            let y = edge(surface.top()).saturating_sub(12);
+            let right = (edge(surface.right()) + 12).min(image.width());
+            let bottom = (edge(surface.bottom()) + 12).min(image.height());
+            image
+                .view(x, y, right - x, bottom - y)
+                .to_image()
+                .save(output.join(format!("debug/command-editor-{language}.png")))
+                .map_err(|e| e.to_string())
+        })
+        .map_err(|e| e.to_string())??;
+    }
     Ok(())
 }

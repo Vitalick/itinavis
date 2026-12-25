@@ -10,21 +10,28 @@ pub(super) type Entries = BTreeMap<String, Command>;
 const LIMIT: u64 = 4 * 1024 * 1024;
 pub(super) const PARAMETER: &str = "{{value}}";
 
-// Keep the original JSON string for every template without a custom prompt.
+// Plain commands keep the original string representation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Command {
     Plain(String),
-    Prompted { body: String, prompt: String },
+    Template {
+        body: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
+    },
 }
 
 impl Command {
     pub(super) fn new(body: String, prompt: &str) -> Self {
         let prompt = prompt.trim();
         if !prompt.is_empty() && body.contains(PARAMETER) {
-            Self::Prompted {
+            Self::Template {
                 body,
-                prompt: prompt.to_owned(),
+                prompt: Some(prompt.to_owned()),
+                language: None,
             }
         } else {
             Self::Plain(body)
@@ -33,19 +40,45 @@ impl Command {
 
     pub(super) fn body(&self) -> &str {
         match self {
-            Self::Plain(body) | Self::Prompted { body, .. } => body,
+            Self::Plain(body) | Self::Template { body, .. } => body,
         }
     }
 
     pub(super) fn prompt(&self) -> Option<&str> {
         match self {
             Self::Plain(_) => None,
-            Self::Prompted { prompt, .. } => Some(prompt),
+            Self::Template { prompt, .. } => prompt.as_deref(),
+        }
+    }
+
+    pub(super) fn with_language(self, language: &str) -> Self {
+        let (body, prompt) = match self {
+            Self::Plain(body) => (body, None),
+            Self::Template { body, prompt, .. } => (body, prompt),
+        };
+        if prompt.is_none() && language == "plain" {
+            return Self::Plain(body);
+        }
+        Self::Template {
+            body,
+            prompt,
+            language: (language != "plain").then(|| language.to_owned()),
+        }
+    }
+
+    pub(super) fn language(&self) -> &str {
+        match self {
+            Self::Plain(_) => "plain",
+            Self::Template { language, .. } => language.as_deref().unwrap_or("plain"),
         }
     }
 
     pub(super) fn valid(&self, name: &str) -> bool {
         valid(name, self.body())
+            && matches!(
+                self.language(),
+                "plain" | "sh" | "bash" | "cmd" | "powershell"
+            )
             && self.prompt().is_none_or(|prompt| {
                 self.body().contains(PARAMETER)
                     && !prompt.trim().is_empty()

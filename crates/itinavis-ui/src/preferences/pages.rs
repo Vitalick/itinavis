@@ -682,6 +682,12 @@ impl Preferences {
                     |p, v| p.draft.confirm_quit = v,
                     cx,
                 ),
+                self.check(
+                    "settings.tabs.confirm_saved_broadcast",
+                    draft.confirm_saved_broadcast,
+                    |p, v| p.draft.confirm_saved_broadcast = v,
+                    cx,
+                ),
             ],
             Section::Icons => self.icon_fields(cx),
             Section::Listing => {

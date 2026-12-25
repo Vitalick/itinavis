@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::{
+    Icon,
     resizable::{HandleEdge, resize_handle},
     tooltip::Tooltip,
 };
@@ -44,7 +45,7 @@ impl Default for ServerView {
 fn rail_button(
     id: &'static str,
     title: String,
-    icon: assets::IconName,
+    icon: Icon,
     active: bool,
     win: &Window,
     cx: &App,
@@ -125,7 +126,7 @@ fn rail_button(
                 .items_center()
                 .justify_center()
                 .gap_1()
-                .child(gpui_kit::component::Icon::new(icon).small().flex_shrink_0())
+                .child(icon.small().flex_shrink_0())
                 .child(label),
         )
 }
@@ -496,12 +497,23 @@ impl Workspace {
                         .bg(cx.theme().sidebar.opacity(0.72))
                         .border_r_1()
                         .border_color(cx.theme().border)
+                        .child(
+                            rail_button(
+                                "commands-library",
+                                label("snippet.library"),
+                                Icon::new(assets::IconName::Play).text_color(cx.theme().link),
+                                library,
+                                window,
+                                cx,
+                            )
+                            .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
+                        )
                         .when(crate::menus::Item::Servers.available(), |d| {
                             d.child(
                                 rail_button(
                                     "server-button",
                                     title.clone(),
-                                    assets::IconName::MonitorDot,
+                                    Icon::new(assets::IconName::MonitorDot),
                                     shown,
                                     window,
                                     cx,
@@ -509,18 +521,7 @@ impl Workspace {
                                 .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
                                 .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
                             )
-                        })
-                        .child(
-                            rail_button(
-                                "commands-library",
-                                label("snippet.library"),
-                                assets::IconName::BookOpen,
-                                library,
-                                window,
-                                cx,
-                            )
-                            .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
-                        ),
+                        }),
                 )
             })
             .child(

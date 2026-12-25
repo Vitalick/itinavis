@@ -1,9 +1,12 @@
-//! Command library. The side panel edits a draft and never sends it.
+//! Saved commands, their previews, and explicit run and draft actions.
 use super::*;
-use gpui_kit::component::{Selectable as _, input::Textarea, scroll::ScrollableElement};
+use gpui_kit::component::{Selectable as _, input::Textarea};
+mod editor;
 #[cfg(test)]
 mod interaction_tests;
+mod pinned;
 mod preview;
+mod run;
 mod store;
 mod tree;
 use crate::sidebar_tree;
@@ -14,12 +17,6 @@ use store::{Command, Entries, PARAMETER};
 struct CommandKey {
     name: String,
     imported: bool,
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum CommandEditor {
-    New,
-    Edit,
 }
 
 impl CommandKey {
@@ -36,17 +33,14 @@ pub(crate) struct Library {
     owner: WeakEntity<Workspace>,
     path: Option<PathBuf>,
     saved: Entries,
+    pinned: Vec<String>,
     imported: Entries,
     filter: Entity<InputState>,
     selected: Option<CommandKey>,
     preview: Entity<TextareaState>,
-    name: Entity<InputState>,
-    text: Entity<TextareaState>,
-    prompt: Entity<InputState>,
     variable: Entity<InputState>,
     scroll: UniformListScrollHandle,
     collapsed: BTreeSet<CommandKey>,
-    editor: Option<CommandEditor>,
     busy: bool,
     status: Option<&'static str>,
 }
@@ -65,15 +59,16 @@ impl Workspace {
         if self.server_view.commands_visible {
             self.ensure_library(win, cx);
             if let Some(view) = &self.command_library {
-                let library = view.read(cx);
-                let focus = if library.editor.is_some() {
-                    library.name.focus_handle(cx)
-                } else {
-                    library.filter.focus_handle(cx)
-                };
-                win.focus(&focus, cx);
+                // A floating sidebar can close on focus loss without calling toggle_library.
+                view.update(cx, |library, cx| {
+                    library.back_to_list(cx);
+                    win.focus(&library.filter.focus_handle(cx), cx);
+                });
             }
         } else {
+            if let Some(view) = &self.command_library {
+                view.update(cx, Library::back_to_list);
+            }
             self.focus_after_tool_closed(win, cx);
         }
         cx.notify();
@@ -152,43 +147,22 @@ impl Library {
             }
         })
         .detach();
-        let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.example")));
-        let text = cx.new(|cx| TextareaState::new(win, cx).auto_grow(2, 6));
-        let prompt =
-            cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.prompt_example")));
         let preview = cx.new(|cx| TextareaState::new(win, cx).soft_wrap(false));
         let variable = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.param")));
-        for field in [&name, &variable] {
-            cx.subscribe(field, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-            .detach();
-        }
-        cx.subscribe(&text, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        })
-        .detach();
         Self::reload(cx);
         Self {
             owner,
             path: None,
             filter,
             saved: Entries::new(),
+            pinned: Vec::new(),
             imported: Entries::new(),
             selected: None,
             preview,
             scroll: UniformListScrollHandle::new(),
             collapsed: BTreeSet::new(),
-            editor: None,
             busy: true,
             status: None,
-            name,
-            text,
-            prompt,
             variable,
         }
     }
@@ -199,18 +173,23 @@ impl Library {
             let loaded = cx
                 .background_spawn(async move {
                     let path = path?;
-                    store::load(&path).map(|entries| (path, entries))
+                    store::load(&path).map(|entries| {
+                        let pinned = Self::load_pinned(&path);
+                        (path, entries, pinned)
+                    })
                 })
                 .await;
             let _ = view.update(cx, |s, cx| {
                 s.busy = false;
                 match loaded {
-                    Ok((path, saved)) => {
+                    Ok((path, saved, pinned)) => {
                         s.scroll = UniformListScrollHandle::new();
                         s.selected = None;
                         s.status = None;
                         s.path = Some(path);
                         s.saved = saved;
+                        s.pinned = pinned;
+                        s.notify_toolbar(cx);
                     }
                     Err(_) => {
                         s.path = None;
@@ -223,32 +202,11 @@ impl Library {
         .detach();
     }
 
-    fn edit_command(&mut self, editor: CommandEditor, win: &mut Window, cx: &mut Context<Self>) {
-        let (name, body, prompt) = if editor == CommandEditor::New {
-            ("", "", "")
-        } else if let Some((key, command)) = self.selection() {
-            (
-                key.name.as_str(),
-                command.body(),
-                command.prompt().unwrap_or_default(),
-            )
-        } else {
-            return;
-        };
-        self.name
-            .update(cx, |s, cx| s.set_value(name.to_owned(), win, cx));
-        self.text
-            .update(cx, |s, cx| s.set_value(body.to_owned(), win, cx));
-        self.prompt
-            .update(cx, |s, cx| s.set_value(prompt.to_owned(), win, cx));
-        let focus = if editor == CommandEditor::New {
-            self.name.focus_handle(cx)
-        } else {
-            self.text.focus_handle(cx)
-        };
-        win.focus(&focus, cx);
-        self.editor = Some(editor);
-        self.status = None;
+    fn back_to_list(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        if self.path.is_some() {
+            self.status = None;
+        }
         cx.notify();
     }
 
@@ -263,6 +221,9 @@ impl Library {
     }
 
     fn choose(&mut self, key: CommandKey, win: &mut Window, cx: &mut Context<Self>) {
+        if self.selected.as_ref() == Some(&key) {
+            return;
+        }
         self.selected = Some(key);
         let Some((_, command)) = self.selection() else {
             return;
@@ -313,114 +274,22 @@ impl Library {
         .detach();
     }
 
-    fn modify(&mut self, remove: bool, win: &mut Window, cx: &mut Context<Self>) {
-        let name = self.name.read(cx).value().trim().to_owned();
-        let command = Command::new(
-            self.text.read(cx).value().to_string(),
-            &self.prompt.read(cx).value(),
-        );
-        if self.busy {
-            return;
+    fn focus_missing_parameter(&self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self
+            .selection()
+            .is_some_and(|(_, command)| command.body().contains(PARAMETER))
+            && self.variable.read(cx).value().is_empty()
+        {
+            win.focus(&self.variable.focus_handle(cx), cx);
+            return true;
         }
-        if remove && !self.can_delete(&name) || !remove && !command.valid(&name) {
-            self.status = Some("snippet.invalid");
-            cx.notify();
-            return;
-        }
-        let mut next = self.saved.clone();
-        let confirm = if remove {
-            next.remove(&name);
-            true
-        } else {
-            next.insert(name.clone(), command).is_some()
-        };
-        let selection = (!remove).then(|| CommandKey {
-            name: name.clone(),
-            imported: false,
-        });
-        if !confirm {
-            self.commit(next, selection, win, cx);
-            return;
-        }
-        let weak = cx.weak_entity();
-        win.open_alert_dialog(cx, move |d, _, _| {
-            let weak = weak.clone();
-            let next = next.clone();
-            let selection = selection.clone();
-            d.confirm()
-                .title(label(if remove {
-                    "common.delete"
-                } else {
-                    "snippet.overwrite"
-                }))
-                .child(name.clone())
-                .footer(commands::buttons("common.apply"))
-                .on_ok(move |_, win, cx| {
-                    let _ = weak.update(cx, |s, cx| {
-                        s.commit(next.clone(), selection.clone(), win, cx)
-                    });
-                    true
-                })
-        });
+        false
     }
 
-    fn can_delete(&self, name: &str) -> bool {
-        self.editor == Some(CommandEditor::Edit)
-            && self
-                .selected
-                .as_ref()
-                .is_some_and(|key| !key.imported && key.name == name)
-    }
-
-    fn commit(
-        &mut self,
-        next: Entries,
-        selection: Option<CommandKey>,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(path) = self.path.clone() else {
-            self.status = Some("snippet.error");
-            cx.notify();
+    fn insert(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_missing_parameter(win, cx) {
             return;
-        };
-        self.busy = true;
-        cx.notify();
-        let before = self.saved.clone();
-        let job =
-            cx.background_spawn(async move { store::update(&path, &before, &next).map(|_| next) });
-        cx.spawn_in(win, async move |owner, cx| {
-            let result = job.await;
-            let _ = owner.update_in(cx, |s, win, cx| {
-                s.busy = false;
-                s.status = Some(match result {
-                    Ok(saved) => {
-                        s.editor = None;
-                        s.saved = saved;
-                        s.selected = None;
-                        if let Some(key) = selection {
-                            if !s.saved[&key.name].matches(&key.name, &s.query(cx)) {
-                                s.filter
-                                    .update(cx, |input, cx| input.set_value("", win, cx));
-                            }
-                            s.choose(key, win, cx);
-                        }
-                        if s.owner.upgrade().is_some_and(|owner| {
-                            owner.read(cx).server_focus.contains_focused(win, cx)
-                        }) {
-                            win.focus(&s.filter.focus_handle(cx), cx);
-                        }
-                        "editor.versions.saved"
-                    }
-                    Err(_) => "snippet.error",
-                });
-                cx.notify()
-            });
-        })
-        .detach();
-    }
-
-    fn insert(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
+        }
         let val = self.variable.read(cx).value();
         let Some((_, command)) = self.selection() else {
             return;
@@ -441,97 +310,6 @@ impl Library {
             self.status = Some("terminal.missing");
             cx.notify()
         }
-    }
-}
-
-impl Library {
-    fn command_editor(&self, cx: &Context<Self>) -> Div {
-        let parameterized = self.text.read(cx).value().contains(PARAMETER);
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label("snippet.name")),
-            )
-            .child(
-                Input::new(&self.name)
-                    .id("snippet.name")
-                    .disabled(self.busy)
-                    .small()
-                    .aria_label(label("snippet.name")),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label("command.title")),
-            )
-            .child(
-                Textarea::new(&self.text)
-                    .disabled(self.busy)
-                    .small()
-                    .aria_label(label("command.title")),
-            )
-            .when(parameterized, |d| {
-                d.child(div().text_xs().child(label("snippet.prompt")))
-                    .child(
-                        Input::new(&self.prompt)
-                            .id("snippet.prompt")
-                            .disabled(self.busy)
-                            .small()
-                            .aria_label(label("snippet.prompt")),
-                    )
-            })
-            .when(!parameterized, |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label("snippet.help")),
-                )
-            })
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label("snippet.warning")),
-            )
-    }
-
-    fn editor_actions(&self, cx: &Context<Self>) -> Div {
-        let name = self.name.read(cx).value();
-        let body = self.text.read(cx).value();
-        div()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .pt_2()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .gap_1()
-            .flex_wrap()
-            .child(
-                Button::new("editor.save")
-                    .primary()
-                    .small()
-                    .label(label("editor.save"))
-                    .disabled(self.busy || name.trim().is_empty() || body.trim().is_empty())
-                    .on_click(cx.listener(|s, _, win, cx| s.modify(false, win, cx))),
-            )
-            .child(
-                Button::new("delete")
-                    .small()
-                    .ghost()
-                    .icon(crate::assets::IconName::Trash)
-                    .tooltip(label("common.delete"))
-                    .accessibility_label(label("common.delete"))
-                    .disabled(self.busy || !self.can_delete(name.trim()))
-                    .on_click(cx.listener(|s, _, win, cx| s.modify(true, win, cx))),
-            )
     }
 }
 
@@ -564,34 +342,17 @@ impl Render for Library {
                     .flex()
                     .gap_1()
                     .items_center()
-                    .when(self.editor.is_some(), |header| {
-                        header.child(
-                            Button::new("snippet.back")
-                                .disabled(self.busy)
-                                .small()
-                                .ghost()
-                                .label(label("snippet.back"))
-                                .on_click(cx.listener(|s, _, win, cx| {
-                                    s.editor = None;
-                                    s.status = None;
-                                    win.focus(&s.filter.focus_handle(cx), cx);
-                                    cx.notify();
-                                })),
-                        )
-                    })
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(self.editor.is_none(), |d| {
-                                d.child(label(if narrow {
-                                    "snippet.library_short"
-                                } else {
-                                    "snippet.library"
-                                }))
-                            }),
+                            .child(label(if narrow {
+                                "snippet.library_short"
+                            } else {
+                                "snippet.library"
+                            })),
                     )
                     .child(
                         Button::new("pin-library")
@@ -621,22 +382,8 @@ impl Render for Library {
                             }),
                     ),
             )
-            .map(|panel| {
-                if self.editor.is_some() {
-                    panel.child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scrollbar()
-                            .id("command-editor")
-                            .child(self.command_editor(cx)),
-                    )
-                } else {
-                    panel.child(self.command_list(cx))
-                }
-            })
+            .child(self.command_list(cx))
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
-            .when(self.editor.is_some(), |d| d.child(self.editor_actions(cx)))
     }
 }
 
