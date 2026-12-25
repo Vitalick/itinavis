@@ -12,9 +12,8 @@ command:
   dispatch:
     active: "Active"
     armed: "Broadcast on"
-    add: "Add to recipients"
-    remove: "Will receive the command. Remove from recipients"
-    stop_receiving: "Receiving input. Remove from recipients"
+    recipient: "Command recipient"
+    receiving: "Receiving direct input"
     send_here: "Send commands here"
     direct_on: "Direct input · on"
     direct_off: "Direct input · off"

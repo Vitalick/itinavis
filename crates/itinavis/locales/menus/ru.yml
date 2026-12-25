@@ -2,7 +2,6 @@ menu:
   about: "Об Itinavis"
   about_text: "Файловый менеджер с локальными папками, удалёнными хранилищами, передачами и терминалами."
   about_repository: "Репозиторий на GitHub"
-  about_star: "Если вам нравится Itinavis, поставьте проекту звезду на GitHub."
   analysis: "Анализ файлов"
   config: "Настройки"
   diagnostics: "Диагностический отчёт"

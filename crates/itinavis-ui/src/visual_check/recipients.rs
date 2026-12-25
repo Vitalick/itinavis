@@ -60,7 +60,16 @@ pub(super) async fn check(
                 assert_eq!(win.try_find(("recipient-underline", id)).is_some(), id < 2);
                 let dot = win.find(("tab-status", id)).bounds().center();
                 assert_eq!(
-                    win.find(("tab-recipient", id)).bounds().contains(&dot),
+                    win.find((
+                        if id < 2 {
+                            "tab-command-target"
+                        } else {
+                            "tab-terminal-icon"
+                        },
+                        id
+                    ))
+                    .bounds()
+                    .contains(&dot),
                     !suffix.is_empty()
                 );
             }

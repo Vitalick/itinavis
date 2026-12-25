@@ -21,21 +21,27 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 **CHECKING**
 
-Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itinavis) link to **About Itinavis**, separate from the update controls. Open the project home page in the browser. Add a short invitation beside the link, for example “If you like Itinavis, give it a star on GitHub.”
+Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itinavis) link to **About Itinavis**, separate from the update controls. Open the project home page in the browser.
 
 ### Prevent accidental changes to terminal recipients
 
-**IN PROGRESS**
+**DONE**
 
 Keep the send and keyboard icons and underline recipient tabs. Clicking an icon or a compact status dot should work like clicking the tab title. Change recipients through **Recipients** or **Send commands here** in the context menu of selected tabs or a pane.
 
+Only **Active** follows terminal switches. Keep manual selections, including pane and visible-terminal selections, fixed in both draft and direct input. Changing the send key, delivery order or input mode must preserve the selection.
+
 ### Readable icons at 100% scaling
 
-**IN PROGRESS**
+**CHECKING**
 
 Review the icons on an HD display at 100% before taking the guide screenshots. Simplify small shapes and align strokes to pixels, as for the server list buttons. Keep the original artwork on high-density displays.
 
 ### README - a first look at Itinavis
+
+**IN PROGRESS**
+
+Put the app icon at the top and show both tasks with short animations. Keep a still image for each task in the guide.
 
 Open the README with a brief explanation of what Itinavis does. Show how it combines a Commander-style dual-pane file manager (orthodox file manager, OFM) with control of multiple remote terminals in one window. Briefly explain how plugins add viewers and support for new storage systems. Credit the [GPUI Kit](https://gpui-kit.com/) team and explain that the interface is fully native and runs without an embedded browser engine.
 
@@ -46,12 +52,16 @@ Show what readers can do with two short examples. Give each a task heading, one 
 
 ### GitHub repository description and topics
 
+**IN PROGRESS**
+
 When revising the README, prepare a short English **Description** and a list of **Topics** for the repository's **About** section. Share them separately in chat for the maintainer to paste into GitHub.
 
 - Lead with the dual-pane file manager and SSH client for Windows, macOS and Linux. Highlight working with local files, SFTP and S3 in one window and running a command on several servers at once.
 - Choose topics people would use to find the app, such as `file-manager`, `ssh-client` and `sftp-client`. Check the description and topics against the latest release so they cover only available features.
 
 ### User guide - how to complete a task
+
+**IN PROGRESS**
 
 - Rework the long sections of the existing [user guide](docs/USER_GUIDE.md). Start with a short walkthrough for first-time users and a table of contents organized by task. Split larger topics such as file management, connections, transfers and terminals into separate files under `docs/` as needed. Link each section back to the contents.
 - Start each walkthrough with the expected outcome and prerequisites. Give one action per numbered step, using the exact button and menu labels. Finish by explaining how to check the result. Put less common options and detailed settings in separate subsections.

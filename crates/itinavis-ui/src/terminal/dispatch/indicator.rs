@@ -133,99 +133,49 @@ impl Workspace {
         let bar = self.command_dispatch.as_ref().map(|form| form.read(cx));
         let checked = self.is_command_recipient(id, cx);
         let live = !preview && checked && bar.is_some_and(|s| s.live(win));
-        let enabled = !preview
-            && self.settings.command
-            && !self.dispatch_blocked(cx)
-            && !self.sending_commands(cx)
-            && self.command_session(id, cx).is_some();
-        let hint = label(if !enabled {
-            "terminal.unavailable"
-        } else if live {
-            "command.dispatch.stop_receiving"
-        } else if checked {
-            "command.dispatch.remove"
+        let indicator = div()
+            .id((
+                if live {
+                    "tab-receiving"
+                } else if checked {
+                    "tab-command-target"
+                } else {
+                    "tab-terminal-icon"
+                },
+                id,
+            ))
+            .test_support()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size_4()
+            .when(checked, |d| {
+                d.aria_label(label(if live {
+                    "command.dispatch.receiving"
+                } else {
+                    "command.dispatch.recipient"
+                }))
+            });
+        let indicator = if let Some(badge) = compact_badge {
+            indicator.child(badge.strip_badge(id, true, cx))
         } else {
-            "command.dispatch.add"
-        });
-        let icon = if live {
-            Icon::new(assets::IconName::Keyboard).text_color(cx.theme().link)
-        } else if checked {
-            Icon::new(assets::IconName::Send).text_color(cx.theme().link)
-        } else {
-            Icon::new(assets::IconName::SquareTerminal).text_color(cx.theme().muted_foreground)
+            let icon = if live {
+                Icon::new(assets::IconName::Keyboard).text_color(cx.theme().link)
+            } else if checked {
+                Icon::new(assets::IconName::Send).text_color(cx.theme().link)
+            } else {
+                Icon::new(assets::IconName::SquareTerminal).text_color(cx.theme().muted_foreground)
+            };
+            indicator.child(icon.small())
         };
-        let button = Button::new(("tab-recipient", id))
-            .xsmall()
-            .compact()
-            .ghost()
-            .map(|b| match compact_badge {
-                Some(badge) => b.child(
-                    div()
-                        .size_4()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(badge.strip_badge(id, true, cx)),
-                ),
-                None => b.icon(icon),
-            })
-            .selected(live)
-            .disabled(!enabled)
-            .accessibility_label(hint.clone())
-            .tooltip(hint)
-            .on_mouse_down(MouseButton::Left, |_, win, cx| {
-                win.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_click(cx.listener(move |w, _, win, cx| {
-                cx.stop_propagation();
-                w.toggle_recipient(id, win, cx);
-            }));
-
-        if live {
+        let tab = if live {
             tab.bg(cx.theme().primary.opacity(0.24))
                 .border_color(cx.theme().primary)
-                .child(
-                    div()
-                        .id(("tab-receiving", id))
-                        .test_support()
-                        .flex_none()
-                        .child(button),
-                )
-        } else if checked {
-            tab.child(
-                div()
-                    .id(("tab-command-target", id))
-                    .test_support()
-                    .flex_none()
-                    .child(button),
-            )
         } else {
-            tab.child(button)
-        }
-    }
-
-    fn toggle_recipient(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
-        if self.sending_commands(cx)
-            || self.dispatch_blocked(cx)
-            || self.command_session(id, cx).is_none()
-        {
-            return;
-        }
-        let existing = self.command_dispatch.is_some();
-        if !existing {
-            self.command_dispatch = self.create_dispatch(true, win, cx);
-        }
-        let Some(form) = self.command_dispatch.clone() else {
-            return;
+            tab
         };
-        let targets = self.recipients(form.read(cx).current, cx);
-        form.update(cx, |bar, cx| {
-            bar.sync_targets(targets);
-            bar.picker = false;
-            let checked = !existing || !bar.selected().any(|r| r.id == id);
-            bar.set_recipients(|r| r.id == id, checked, cx);
-        });
+        tab.child(indicator)
     }
 }
 

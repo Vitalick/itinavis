@@ -295,45 +295,42 @@ impl Workspace {
             });
             let pane_order = self.tab_pane_order();
             let layout_changed = bar.pane_order != pane_order;
-            // Docking can activate the dragged pane or the neighbour of a
-            // closed one. Keep the existing draft separate from that pane's
-            // own draft, and match recipients by live session, never number.
-            if layout_changed && !blocked && !bar.sending() && (!stale_draft || draft_closed) {
-                let current = bar.current.filter(|_| !draft_closed);
+            let switched = bar.active != self.active;
+            // Only Active follows focus. A manual selection owns its draft,
+            // even if the user visits an unchecked terminal or moves a pane.
+            if !blocked
+                && !bar.sending()
+                && (layout_changed || (switched && self.command_session(self.active, cx).is_some()))
+                && (!stale_draft || draft_closed)
+            {
+                let follow = bar.use_active_recipient && switched && terminal;
+                let current = if follow {
+                    Some(self.active)
+                } else {
+                    bar.current.filter(|_| !draft_closed)
+                };
                 let targets = self.ordered_recipients(&pane_order, current, cx);
                 if targets.is_empty() {
                     self.cancel_dispatch(cx);
                 } else {
+                    let input = follow.then(|| self.command_draft(current, win, cx));
                     form.update(cx, |s, cx| {
                         s.sync_targets(targets);
+                        if let Some(input) = input {
+                            s.choose_active(self.active, cx);
+                            s.input = input;
+                        }
                         s.pane_order = pane_order;
-                        s.use_active_recipient &= s.active == self.active;
                         s.active = self.active;
                         s.current = current;
                         s.manual |= !terminal;
+                        if switched {
+                            s.picker = false;
+                        }
                         cx.notify();
                     });
                 }
-            } else if !blocked
-                && bar.active != self.active
-                && bar.direct
-                && !bar.sending()
-                && self.command_session(self.active, cx).is_some()
-                && bar.selected().all(|r| r.live(self, cx).is_some())
-            {
-                // Keep the live audience while editing individual shells.
-                // Esc must return to the new terminal's own unsent draft.
-                let input = self.command_draft(Some(self.active), win, cx);
-                let targets = self.recipients(Some(self.active), cx);
-                form.update(cx, |s, cx| {
-                    s.sync_targets(targets);
-                    s.use_active_recipient = false;
-                    s.active = self.active;
-                    s.current = Some(self.active);
-                    s.input = input;
-                    cx.notify();
-                });
-            } else if blocked || stale_draft || bar.active != self.active {
+            } else if blocked || stale_draft || switched {
                 self.cancel_dispatch(cx);
             }
         }

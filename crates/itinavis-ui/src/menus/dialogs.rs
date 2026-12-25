@@ -7,7 +7,6 @@ fn render_about_repository(cx: &App) -> Div {
         .flex()
         .flex_col()
         .items_start()
-        .gap_1()
         .pb_3()
         .border_b_1()
         .border_color(cx.theme().border)
@@ -19,12 +18,6 @@ fn render_about_repository(cx: &App) -> Div {
                 .label(label("menu.about_repository"))
                 .tooltip(url.clone())
                 .on_click(move |_, _, cx| cx.open_url(&url)),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(label("menu.about_star")),
         )
 }
 

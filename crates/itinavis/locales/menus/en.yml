@@ -2,7 +2,6 @@ menu:
   about: "About Itinavis"
   about_text: "File manager with local folders, remote storage, transfers and terminals."
   about_repository: "Repository on GitHub"
-  about_star: "If you like Itinavis, give it a star on GitHub."
   analysis: "File analysis"
   config: "Settings"
   diagnostics: "Diagnostic report"
