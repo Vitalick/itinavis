@@ -192,4 +192,6 @@ See [LICENSE](LICENSE) for details.
 
 ## Support development
 
-If you find Itinavis useful, you can [donate any amount](https://app.lava.top/vitum). Donations are optional and do not include paid services.
+If you like Itinavis, you can [give it a star on GitHub](https://github.com/Vitalick/itinavis). It’s a simple way to support the project and help others discover it.
+
+You can also [donate any amount](https://app.lava.top/vitum). Donations are optional and do not include paid services.
