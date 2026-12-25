@@ -38,6 +38,10 @@ Send `hostname` once. Each underlined terminal shows its own answer, `web-01` or
 
 [Choose recipients and send a command](docs/USER_GUIDE.md#run-a-command-on-several-servers)
 
+**More in the guide**
+
+[Drag a tab to split a pane](docs/USER_GUIDE.md#move-a-tab-into-a-new-pane) · [Switch between SSH and SFTP](docs/USER_GUIDE.md#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](docs/USER_GUIDE.md#preview-files-over-sftp)
+
 ---
 
 [Build from source](docs/BUILD.md) · [Roadmap](ROADMAP.md)

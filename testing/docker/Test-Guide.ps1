@@ -16,7 +16,7 @@ $manifest = (Resolve-Path (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
             $env:ITINAVIS_GUIDE_PORT = $web.Port
             $env:ITINAVIS_GUIDE_PASSWORD = $web.Password
             foreach ($lang in $Language) {
-                docker exec $web.Container sh -ec "mkdir -p /srv/$lang/releases/archive && touch /srv/$lang/releases/notes.md && chown -R itinavis /srv/$lang"
+                docker exec $web.Container sh -ec "mkdir -p /srv/$lang/releases/archive && cd /srv/$lang/releases && printf 'Release checklist\n\n1. Upload website.zip\n2. Verify file size\n3. Preview index.html\n' >release.txt && printf 'Build 1042\n\nWeb       ready\nAssets    ready\nTests     passed\n' >status.txt && chown -R itinavis /srv/$lang"
                 if ($LASTEXITCODE) { throw 'Cannot prepare the sample folder.' }
                 cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui "visual_check::guide::guide_$lang" -- --exact --ignored --nocapture
                 if ($LASTEXITCODE) { throw "Guide check failed for $lang" }
@@ -30,5 +30,13 @@ $manifest = (Resolve-Path (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
 if ($Language -contains 'en' -and $Language -contains 'ru') {
     cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui visual_check::guide::media::guide_media -- --exact --ignored
     if ($LASTEXITCODE) { throw 'Cannot assemble guide images.' }
+    $debug = Join-Path (Split-Path -Parent $manifest) 'target/debug'
+    foreach ($lang in $Language) {
+        cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui "visual_check::recipients::recipients_$lang" -- --exact --ignored --nocapture
+        if ($LASTEXITCODE) { throw "Tab drag capture failed for $lang" }
+        foreach ($name in 'tab-drag','tab-drag-demo') {
+            Copy-Item -LiteralPath (Join-Path $debug "$name-$lang.png") -Destination (Join-Path $debug 'guide/images')
+        }
+    }
     Write-Output 'Review the generated images under target/debug/guide/images before copying them into docs/images.'
 }

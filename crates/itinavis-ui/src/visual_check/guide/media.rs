@@ -1,56 +1,6 @@
 //! Assemble lossless animations and close-ups from the original 1x frames.
 use super::*;
-use image::{AnimationDecoder, RgbaImage, codecs::png::PngDecoder, imageops::crop_imm};
-use std::io::{BufReader, BufWriter};
-
-fn animate(path: &Path, frames: &[(&str, u16)], load: impl Fn(&str) -> RgbaImage) {
-    let first = load(frames[0].0);
-    let (w, h) = first.dimensions();
-    let mut enc = png::Encoder::new(BufWriter::new(fs::File::create(path).unwrap()), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_animated(frames.len() as u32, 0).unwrap();
-    let mut out = enc.write_header().unwrap();
-    out.set_frame_delay(frames[0].1, 1000).unwrap();
-    out.write_image_data(&first).unwrap();
-
-    // A transfer usually changes only a few rows. Keep the rest of the
-    // previous frame intact and send only the bounding box of the change.
-    let mut prev = first;
-    for &(name, ms) in &frames[1..] {
-        let next = load(name);
-        assert_eq!(next.dimensions(), (w, h));
-        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-        for (x, y, p) in next.enumerate_pixels() {
-            if p != prev.get_pixel(x, y) {
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x + 1);
-                y1 = y1.max(y + 1);
-            }
-        }
-        if x1 == 0 {
-            (x0, y0, x1, y1) = (0, 0, 1, 1);
-        }
-        out.reset_frame_position().unwrap();
-        out.set_frame_dimension(x1 - x0, y1 - y0).unwrap();
-        out.set_frame_position(x0, y0).unwrap();
-        out.set_frame_delay(ms, 1000).unwrap();
-        out.write_image_data(&crop_imm(&next, x0, y0, x1 - x0, y1 - y0).to_image())
-            .unwrap();
-        prev = next;
-    }
-    out.finish().unwrap();
-
-    // Verify that a decoder reassembles every partial frame at the correct
-    // offset, including on renderers that use the default source blend.
-    let decoder = PngDecoder::new(BufReader::new(fs::File::open(path).unwrap())).unwrap();
-    let mut decoded = decoder.apng().unwrap().into_frames();
-    for &(name, _) in frames {
-        let frame = decoded.next().unwrap().unwrap();
-        assert!(frame.buffer() == &load(name), "incorrect frame: {name}");
-    }
-    assert!(decoded.next().is_none());
-}
+use image::imageops::crop_imm;
 
 #[test]
 #[ignore = "Run after both capture tests with testing/docker/Test-Guide.ps1"]
@@ -65,6 +15,10 @@ fn guide_media() {
                 .into_rgba8()
         };
         let asset = |name: &str| dest.join(format!("{name}-{lang}.png"));
+        let animate = |path: &Path, timings: &[(&str, u16)]| {
+            let frames: Vec<_> = timings.iter().map(|&(name, ms)| (load(name), ms)).collect();
+            super::super::animation::animate(path, &frames);
+        };
         animate(
             &asset("copy-demo"),
             &[
@@ -79,8 +33,28 @@ fn guide_media() {
                 ("copy-6", 500),
                 ("copied", 2400),
             ],
-            load,
         );
+        animate(
+            &asset("preview-demo"),
+            &[
+                ("preview-selection", 1300),
+                ("preview-file", 2100),
+                ("preview-next", 2100),
+                ("preview-closed", 1100),
+            ],
+        );
+        animate(
+            &asset("linked-demo"),
+            &[
+                ("linked-start", 2100),
+                ("linked-files", 2100),
+                ("linked-parent", 1450),
+                ("linked-confirm", 2400),
+                ("linked-terminal", 2800),
+            ],
+        );
+        load("preview-file").save(asset("preview")).unwrap();
+        load("linked-terminal").save(asset("linked")).unwrap();
         animate(
             &asset("hostname-demo"),
             &[
@@ -89,7 +63,6 @@ fn guide_media() {
                 ("draft", 1800),
                 ("hostname", 3000),
             ],
-            load,
         );
         load("copy-3").save(asset("copy")).unwrap();
         load("hostname").save(asset("hostname")).unwrap();

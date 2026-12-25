@@ -1,8 +1,5 @@
 English | [Русский](ROADMAP.ru.md)
 
-- [x] Windows - in 0.5.5 at 100%, copied `website.zip` over SFTP and compared its contents. Sent `hostname` to two SSH servers and checked both replies, recipient markers and direct input states in English and Russian.
-- [x] Windows and Linux - verified the staged documentation, localized links and animations in the packaging tests. The Linux build uses a separate AppImage layout.
-
 # Itinavis roadmap
 
 For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI style reference](docs/STYLE_REFERENCE.md) explains how to use the mockups while preserving existing features.
@@ -30,7 +27,7 @@ Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itina
 
 **DONE**
 
-Keep the send and keyboard icons and underline recipient tabs. Clicking an icon or a compact status dot should work like clicking the tab title. Change recipients through **Recipients** or **Send commands here** in the context menu of selected tabs or a pane.
+Keep the send and keyboard icons and underline recipient tabs. Keep the underline visible during a drag and after docking the tab in another pane. Clicking an icon or a compact status dot should work like clicking the tab title. Change recipients through **Recipients** or **Send commands here** in the context menu of selected tabs or a pane.
 
 Only **Active** follows terminal switches. Keep manual selections, including pane and visible-terminal selections, fixed in both draft and direct input. Changing the send key, delivery order or input mode must preserve the selection.
 
@@ -70,8 +67,13 @@ When revising the README, prepare a short English **Description** and a list of 
 - Start each walkthrough with the expected outcome and prerequisites. Give one action per numbered step, using the exact button and menu labels. Finish by explaining how to check the result. Put less common options and detailed settings in separate subsections.
 - Place screenshots next to the steps where readers need to locate a control or recognize a change in state. For direct input, show where to open the recipient picker, how selected tabs look, how to tell active input from paused input and how to resume typing in a single terminal.
 - Show the whole window when pane layout matters and a close-up when readers need to find a specific button. Caption each image to point out what to look for. Check readability at normal page width. Use sample data without real addresses or credentials.
+- Animate a tab splitting off into its own pane, linked directory changes in SSH and SFTP, and quick preview of remote files.
 
 **Verification.** Follow both README examples in English and Russian using the current build. Check the links to the relevant steps and back to the contents. Match each screenshot and caption to the controls visible in that language.
+
+- [x] Windows - in 0.5.5 at 100%, copied `website.zip` over SFTP and compared its contents. Sent `hostname` to two SSH servers and checked both replies, recipient markers and direct input states in English and Russian.
+- [x] Windows - in 0.5.5, checked the `bash (1)` underline while splitting the pane, SSH and SFTP folder changes in both directions and previews of two remote files. Compared all 114 frames of the ten animations with their original captures.
+- [x] Windows and Linux - verified the staged documentation, localized links and animations in the packaging tests. The Linux build uses a separate AppImage layout.
 
 ## 0.6.0 - Update channels
 

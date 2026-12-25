@@ -170,7 +170,7 @@ async fn previewing_a_terminal_keeps_the_pty_and_recipient_until_drop(cx: &mut T
             assert!(win.find("detached-content").visible());
             assert!(win.find(("terminal-caption", 0usize)).visible());
             assert!(win.find("command-footer").visible());
-            assert!(win.try_find(("recipient-underline", 0usize)).is_none());
+            assert!(win.find(("recipient-underline", 0usize)).visible());
             assert!(win.find(("tab-command-target", 0usize)).visible());
             assert!(win.find(("tab-status", 0usize)).bounds().size.width > win.rem_size());
             assert_eq!(shell.read(cx).parser.screen().size(), original);

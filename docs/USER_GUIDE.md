@@ -21,6 +21,7 @@ The file should appear in both panes with the same size. If the destination look
 
 ## Tasks
 
+- [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
 - [Copy a file to a server](#copy-a-file-to-a-server) · [Save an SSH profile](#save-an-ssh-profile) · [Open a server](#open-a-server-with-one-click)
 - [Run a command on several servers](#run-a-command-on-several-servers) · [Choose recipients](#choose-recipients) · [Use direct input](#use-direct-input) · [Return to one terminal](#return-to-one-terminal)
 - [Find files](#search-for-files) · [Rename several files](#rename-several-files) · [Preview a file](#preview-a-file) · [Map disk usage](#map-disk-usage)
@@ -606,11 +607,24 @@ Click the **×** on a selected tab, middle-click it or choose **Close selected t
 
 Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
-Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. The tab follows the pointer along the strip. Over a pane it floats with rounded corners and shading shows where the content will open. Even compact tabs show an icon, a full badge and the title while floating. The active and recipient stripes disappear during the drag. Drag the numbered handle to move a whole pane. Check the miniature tabs and pane number under the pointer. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
+Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. The tab follows the pointer along the strip. Over a pane it floats with rounded corners and shading shows where the content will open. Even compact tabs show an icon, a full badge and the title while floating. The active stripe disappears during the drag. Recipient titles stay underlined. Drag the numbered handle to move a whole pane. Check the miniature tabs and pane number under the pointer. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
 
-![The compact bash (1) tab expands to show its icon and green LOCAL badge during a drag](images/tab-drag-en.png)
+[↑ Tasks](#tasks)
 
-*The expanded tab shows which session you are moving.*
+### Move a tab into a new pane
+
+Put a terminal in its own pane while keeping its session and recipients. Start with several tabs in one pane. To see the underline, [choose a recipient](#choose-recipients) first.
+
+1. Drag the terminal tab off the strip.
+2. Move it to the bottom edge of the pane.
+3. Release when the lower part is shaded.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/tab-drag-en.png">
+  <img src="images/tab-drag-demo-en.png" alt="Dragging the underlined bash (1) tab into a new pane below">
+</picture>
+
+*The underline stays under `bash (1)` as the tab moves. The new pane opens below the original one. Both marked terminals are still recipients.*
 
 [↑ Tasks](#tasks)
 
@@ -1289,13 +1303,34 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 [↑ Tasks](#tasks)
 
+### Switch between SSH and SFTP in the same folder
+
+Open the shell directory in SFTP, then change the shell directory from the file pane. Use the [middle server button](#open-a-server-with-one-click) to open both views. The example uses a Bash prompt that reports its directory via OSC 7 and an SFTP account with access to the same paths.
+
+1. In SSH, change into a subfolder such as `archive`.
+2. Click **Show files here** in the terminal header.
+3. Check that the SFTP path now ends in `archive`.
+4. In SFTP, press **Backspace** to open the parent folder.
+5. Click **cd** in the file pane header.
+6. Review the proposed command at an empty shell prompt.
+7. Click **Send command**.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/linked-en.png">
+  <img src="images/linked-demo-en.png" alt="Opening the SSH folder in SFTP and confirming a directory change in the other direction">
+</picture>
+
+*The SFTP pane first follows SSH into `archive`. After the confirmed `cd`, the prompt and the SFTP path both show `/srv/en/releases`.*
+
+[↑ Tasks](#tasks)
+
 ### Open another session on the same connection
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
 - Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘↩** on macOS) to expand it or restore the previous layout without restarting the shell.
 - **Show files here** (Ctrl+Shift+F) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
-- In the file pane, use **cd here** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
+- In the file pane, use **cd** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
 - Paste into the terminal with **Ctrl+Shift+V** or **Shift+Insert** on Windows and Linux, **⌘V** on macOS, or **Paste** in the context menu. **Ctrl+V** goes to the shell. A single line is pasted directly. A line break, including one at the end, opens an editable preview. **Paste** starts focused, so Enter confirms immediately. Click the text to edit it or press Esc to cancel.
 - Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
@@ -1306,6 +1341,24 @@ Use the tab menu to open an independent terminal on the same SSH connection. Eac
 The text preview detects source code by file name, path and script header. Examples include C++, Go, Python, CSS, shell startup files such as `.bashrc`, SSH keys and `.ssh/config`. The viewer and editor highlight Dockerfile instructions in `Dockerfile`, `Containerfile` and variants such as `Dockerfile.dev` and `linux.Dockerfile`. Click the language button to toggle highlighting without changing the file.
 
 Up to four SDK preview helpers can run at once. Moving the cursor cancels the previous helper. If it fails or exceeds its limits, the pane shows the built-in preview using the bytes already read. To update a plugin, close its preview, install the new executable, update the path in `viewers.conf` and retry F3. To remove it, delete the association and then its executable.
+
+[↑ Tasks](#tasks)
+
+### Preview files over SFTP
+
+Read two remote files in place. [Open SFTP](#open-a-server-with-one-click) with read access to two small text files.
+
+1. Select the first file.
+2. Press **Ctrl+Q**.
+3. Select the next file in the list.
+4. Press **Esc**.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/preview-en.png">
+  <img src="images/preview-demo-en.png" alt="Quick preview follows the selected SFTP file">
+</picture>
+
+*The preview changes from the release checklist to the build status. Closing it restores the original pane layout.*
 
 [↑ Tasks](#tasks)
 

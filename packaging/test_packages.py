@@ -115,6 +115,9 @@ class PackageTests(unittest.TestCase):
             readme = (root / ("README" + suffix)).read_text("utf-8")
             images = re.findall(r'\bsrc(?:set)?="([^"]+)"', readme)
             self.assertEqual(sum("-demo-" in s for s in images), 2)
+            highlights = re.findall(r'\bsrc(?:set)?="(images/[^"]+)"', text)
+            self.assertEqual(sum("-demo-" in s for s in highlights), 3)
+            images.extend("docs/" + s for s in highlights)
             images.extend("docs/" + s for s in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text))
             for image in images:
                 self.assertTrue((root / image).is_file(), image)

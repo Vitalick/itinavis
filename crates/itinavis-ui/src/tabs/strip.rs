@@ -365,21 +365,14 @@ impl Workspace {
         });
     }
 
-    fn tab_text(
-        &self,
-        id: TabId,
-        name: String,
-        preview: bool,
-        win: &Window,
-        cx: &App,
-    ) -> AnyElement {
+    fn tab_text(&self, id: TabId, name: String, win: &Window, cx: &App) -> AnyElement {
         let slot = &self.files[&id];
         let view = div()
             .min_w_0()
             .when(self.settings.tab_bar.width != TabWidth::Title, |d| {
                 d.flex_1()
             });
-        let view = if slot.terminal_tab && !preview && self.is_command_recipient(id, cx) {
+        let view = if slot.terminal_tab && self.is_command_recipient(id, cx) {
             view.id(("recipient-underline", id))
                 .test_support()
                 .underline()
@@ -722,7 +715,7 @@ impl Workspace {
             .when_some(badge.filter(|_| !compact || !slot.terminal_tab), |d, b| {
                 d.child(b.strip_badge(id, compact, cx))
             })
-            .child(self.tab_text(id, name.clone(), preview, win, cx));
+            .child(self.tab_text(id, name.clone(), win, cx));
         if preview {
             // Use the real padding and text metrics in every sizing mode.
             return tab
@@ -1292,7 +1285,7 @@ impl Workspace {
                             d.when(!b.terminal, |d| d.child(self.files[&id].pane.read(cx).current_folder_icon()))
                                 .child(b.view(id, cx))
                         })
-                        .child(self.tab_text(id, self.display_name(id, cx), false, win, cx))
+                        .child(self.tab_text(id, self.display_name(id, cx), win, cx))
                         .tooltip(Self::tab_hint(id, cx))
                         .context_menu({
                             let owner = cx.weak_entity();

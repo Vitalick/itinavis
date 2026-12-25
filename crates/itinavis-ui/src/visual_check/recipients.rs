@@ -99,7 +99,15 @@ pub(super) async fn check(
     cx.update_window(window, |_, win, cx| {
         use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
         win.press("escape", cx);
+        win.set_scale_factor(1.);
         win.render_frame(cx);
+        win.render_frame(cx);
+        let mut frames = Vec::new();
+        let capture = |win: &Window| {
+            let frame = win.render_to_image().map_err(|e| e.to_string())?;
+            Ok::<_, String>(image::imageops::crop_imm(&frame, 0, 0, 560, 560).to_image())
+        };
+        frames.push((capture(win)?, 1350));
         let start = win.find(("tab", 1usize)).bounds().center();
         let end = point(start.x + px(44.), start.y + px(106.));
         win.simulate_mouse_move(start, cx);
@@ -113,7 +121,7 @@ pub(super) async fn check(
             }),
             cx,
         );
-        for position in [start + point(px(12.), px(0.)), end] {
+        let move_tab = |win: &mut Window, position, cx: &mut gpui_kit::App| {
             win.dispatch_event(
                 PlatformInput::MouseMove(MouseMoveEvent {
                     pressed_button: Some(MouseButton::Left),
@@ -123,9 +131,19 @@ pub(super) async fn check(
                 cx,
             );
             win.render_frame(cx);
+        };
+        let lift = start + point(px(12.), px(0.));
+        move_tab(win, lift, cx);
+        for n in 1..=12 {
+            let position = lift + (end - lift) * (n as f32 / 12.);
+            move_tab(win, position, cx);
+            frames.push((capture(win)?, if n == 12 { 1550 } else { 42 }));
         }
         let tab = win.find(("floating-tab", 1usize)).bounds();
         assert!(tab.contains(&end));
+        let recipient = win.within(("floating-tab", 1usize)).find(("recipient-underline", 1usize));
+        assert!(recipient.visible());
+        assert!(tab.contains(&recipient.bounds().center()));
         assert!(tab.size.width > win.find(("tab", 1usize)).bounds().size.width);
         let bounds = tab.scale(win.scale_factor());
         assert!(!win.painted_quads().iter().any(|q| {
@@ -134,20 +152,32 @@ pub(super) async fn check(
                 && q.bounds.size.height.as_f32() <= 2.5 * win.scale_factor()
                 && matches!(q.background.as_solid(), Some(color) if color == cx.theme().primary || color == cx.theme().link)
         }));
-        win.render_to_image()
-            .map_err(|e| e.to_string())?
-            .save(output.join(format!("tab-drag-{language}.png")))
+        frames.last().unwrap().0.save(output.join(format!("tab-drag-{language}.png")))
             .map_err(|e| e.to_string())?;
-        Workspace::cancel_tab_capture(win, cx);
+        let pane = win.find(("pane", 0usize)).bounds();
+        let drop = point(pane.center().x, pane.bottom() - px(12.));
+        for n in 1..=20 {
+            let t = n as f32 / 20.;
+            let position = end + (drop - end) * (t * t * (3. - 2. * t));
+            move_tab(win, position, cx);
+            frames.push((capture(win)?, if n == 20 { 750 } else { 38 }));
+        }
         win.dispatch_event(
             PlatformInput::MouseUp(MouseUpEvent {
                 button: MouseButton::Left,
-                position: end,
+                position: drop,
                 click_count: 1,
                 ..Default::default()
             }),
             cx,
         );
+        win.render_frame(cx);
+        win.render_frame(cx);
+        let first = win.within(("tab", 0usize)).find(("recipient-underline", 0usize)).bounds();
+        let moved = win.within(("tab", 1usize)).find(("recipient-underline", 1usize)).bounds();
+        assert!(first.bottom() < moved.top());
+        frames.push((capture(win)?, 2300));
+        super::animation::animate(&output.join(format!("tab-drag-demo-{language}.png")), &frames);
         Ok::<(), String>(())
     })
     .map_err(|e| e.to_string())??;

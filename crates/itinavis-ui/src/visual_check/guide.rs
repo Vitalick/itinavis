@@ -1,5 +1,6 @@
 //! Run via testing/docker/Test-Guide.ps1. Each language gets a fresh process,
 //! a temporary profile, and two loopback OpenSSH servers with pinned keys.
+mod highlights;
 mod media;
 
 use super::*;
@@ -121,6 +122,7 @@ fn capture(language: &'static str) {
                 };
                 guide.resize(cx, 1160., 590.).await;
                 guide.copy(cx, &remote).await;
+                guide.highlights(cx, &web, &remote).await;
                 guide.command(cx, web, build).await;
                 send.send(()).unwrap();
                 cx.update(|cx| cx.quit());
