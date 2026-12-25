@@ -152,7 +152,6 @@ The importer currently skips a server if its name is taken in the destination fo
 **Verification.** Start with a saved server named `Web` and a command named `Status`. Open an XML file containing `Web` and `DB` with unknown sign-in methods and a `Status` command with different text. Rename the incoming `Web` and `Status`. Choose a method for the renamed server and check that `DB` still needs a choice. Deselect `DB` and finish the import. Both renamed entries should appear alongside the originals. The importer should skip `DB`.
 
 - [x] Windows - 0.5.4 debug, renamed Web and Status, set sign-in for Web only, skipped DB and kept both originals.
-- [x] Linux - 0.5.4 debug in Docker, renamed Web and Status, set sign-in for Web only, skipped DB and kept both originals.
 
 ### Text editor toolbar
 
@@ -175,7 +174,7 @@ Long rows of text buttons take space away from the document when they wrap. Befo
 **Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
 
 - [x] Windows - 0.5.4 debug, two changed branches matched a full scan. An unmarked branch, zoom and cursor were preserved.
-- [x] Linux - 0.5.4 debug in Docker, the same tests and local directory alias checks passed.
+- [x] Linux - 0.5.4 debug in Docker, checked Unix directory identities. Two paths to the same folder counted once, while separate folders with hard links remained distinct.
 - [ ] macOS - on APFS rescan two branches with a shared directory, compare counts and bytes with a full scan and check that the directory is counted once.
 
 ## 0.5.5 - Documentation and screenshots
