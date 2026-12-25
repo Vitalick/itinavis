@@ -9,6 +9,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **CHECKING** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
+| 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
@@ -264,6 +265,13 @@ Show what readers can do with two short examples. Give each a task heading, one 
 - **Copy a file to a server.** In the light theme, show a local folder and an SFTP folder side by side. Make it clear which file is selected, where it is going and where to see transfer progress.
 - **Run a command on several servers.** In the dark theme, show several SSH terminals, the selected recipients and the shared command bar. Use `hostname` to show how each server's response appears in its own pane.
 
+### GitHub repository description and topics
+
+When revising the README, prepare a short English **Description** and a list of **Topics** for the repository's **About** section. Share them separately in chat for the maintainer to paste into GitHub.
+
+- Lead with the dual-pane file manager and SSH client for Windows, macOS and Linux. Highlight working with local files, SFTP and S3 in one window and running a command on several servers at once.
+- Choose topics people would use to find the app, such as `file-manager`, `ssh-client` and `sftp-client`. Check the description and topics against the latest release so they cover only available features.
+
 ### User guide - how to complete a task
 
 - Rework the long sections of the existing [user guide](docs/USER_GUIDE.md). Start with a short walkthrough for first-time users and a table of contents organized by task. Split larger topics such as file management, connections, transfers and terminals into separate files under `docs/` as needed. Link each section back to the contents.
@@ -337,6 +345,49 @@ Let agents list saved commands, run a command in one or more explicitly selected
 
 **Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
 
+## 0.8.0 - Docker in the file manager
+
+### Check and extend the plugin SDK
+
+Before implementing the Docker plugin, check whether the [plugin SDK](PLUGINS.md) lets a native plugin open a virtual folder from the selected pane, list and preview files, reuse the SSH connection behind an SSH or SFTP tab and open an interactive terminal. Keep passwords and private keys out of the plugin.
+
+Reuse the filesystem and SSH APIs. Add only the missing operations to the SDK in this release. If an incompatible change is necessary, document which plugins it affects and how to migrate them.
+
+### Register sidebar sections through the plugin SDK
+
+The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
+
+- Let a native plugin register a button and its panel alongside the two built-in lists. The plugin supplies a stable ID, localized title, icon, list or tree and actions for its items. The app renders the section and handles keyboard navigation, pinning and visibility.
+- Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
+
+**Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
+
+### Open Docker locally or on a server
+
+Add a native plugin that exposes a virtual **Docker** folder. Users can inspect the selected host without typing commands. A possible library name is `multi-docker` if the plugin provides both filesystem and terminal features.
+
+- On Windows, Linux and macOS, open Docker from a local file pane even when the SSH plugin is disabled.
+- From an SSH terminal or SFTP tab, use the existing SSH connection to check the current user's access to Docker on that server. Show the host in the file pane so users can distinguish local and remote resources with the same name.
+- If the server only allows SFTP, Docker is unavailable or the user lacks permission, explain why the folder cannot open. Keep the current session usable.
+
+One option is to add a **Docker** button next to **Server list** and **Saved commands** in the sidebar. Show the computer name for a local tab or the server name for an SSH or SFTP tab. Below it, show a tree with **Containers**, **Images** and **Volumes**. Selecting an item in the tree opens its folder in a file pane.
+
+### Browse containers, images and volumes
+
+Inside **Docker**, let users open an item as a folder, navigate up and down the directory tree and preview files with the usual file pane controls.
+
+| Folder | What users can open |
+| --- | --- |
+| Containers | Show each container's name and state. Browse files in running and stopped containers without changing their state. |
+| Images | Select an image by tag or ID and browse its filesystem read-only, even if no container uses it. Do not run the image's startup command. |
+| Volumes | Open a volume directly by name, even if no container mounts it. |
+
+**Verification.** Prepare two volumes with the same name and different test files, one locally and one on the server. Detach both volumes. Open the local volume, then open the remote one from SSH and SFTP tabs. Each pane should show only the file for its host. Browse an unused image and a stopped container. The image's startup command should never run and the container should remain stopped.
+
+### Terminal inside a running container
+
+Explore opening a terminal in the selected running Docker container directly from the file pane, both locally and over SSH. If the container has no shell, keep file browsing available.
+
 ## Possible issues
 
 ### Signature checks before publication
@@ -396,7 +447,7 @@ Play videos and animated images automatically when you open a preview or select 
 
 ### Terminals and automation
 
-- Explore opening a terminal inside a running Docker container or a container managed by another runtime.
+- Explore opening a terminal inside a running container managed by a runtime other than Docker.
 - Connect through multiple SSH jump hosts and manage active tunnels. Open an SFTP command tab even when the server does not provide a shell.
 - Let scripts control windows and tabs and react to session events.
 - Open remote desktops in RDP tabs on Windows.
