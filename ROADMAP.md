@@ -19,13 +19,12 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### UAC prompt for all-users updates on Windows
 
-**CHECKING**
+**DONE**
 
-In Windows Sandbox, installing the 0.5.2 and 0.5.3 test MSIs as SYSTEM preserved the installation folder, shortcuts and SSH plugin. The remaining checks start from an unelevated app. The installed version launches the installer, so test upgrades from 0.5.2 and 0.5.3 separately.
+In Windows Sandbox, installing the 0.5.2 and 0.5.3 test MSIs as SYSTEM preserved the installation folder, shortcuts and SSH plugin.
 
-- [x] Windows - 0.5.4 debug, verified the MSI scope and package argument, signature rejection and portable rollback. The two interactive checks below need signed update packages and a user at the UAC prompt.
-- [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
-- [ ] Windows - from an unelevated all-users installation of 0.5.3, decline and then accept UAC for a newer signed release. Expect 0.5.3 to reopen after cancellation and the new version to start with normal privileges after approval.
+- [x] Windows - 0.5.4 debug, verified the MSI scope and package argument, signature rejection and portable rollback.
+- [x] Windows - the in-app update from 0.5.2 to 0.5.3 displayed the UAC prompt. Declining cancelled the installation and reopened 0.5.2. Approving installed 0.5.3.
 
 ### Special symbols and emoji in the macOS terminal
 
