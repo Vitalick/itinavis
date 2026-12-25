@@ -23,24 +23,95 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
 
 <table>
 <tr>
+  <th colspan="2" align="left">Terminals<br><sub>Local shells, SSH, Telnet with or without TLS, TCP, serial ports, local pipes and sockets</sub></th>
+</tr>
+<tr>
   <td width="50%" valign="top">
+    <strong><a href="docs/USER_GUIDE.md#run-a-command-on-several-servers">Send a command to several terminals</a></strong>
+    <p>Select two SSH terminals. Type <code>hostname</code> in the bottom command bar and press <kbd>Enter</kbd> to see both server names.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-en.png">
+      <img src="docs/images/hostname-demo-en.png" width="100%" alt="The two terminals reply with web-01 and build-02">
+    </picture>
+  </td>
+  <td width="50%" valign="top">
+    <strong><a href="docs/USER_GUIDE.md#use-direct-input">Type in several terminals at once</a></strong>
+    <p>Turn on direct input in the command bar. Both terminals receive each keystroke. Click either tab to pause.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/direct-en.png">
+      <img src="docs/images/direct-demo-en.png" width="100%" alt="The letters in pwd appear in both terminals before broadcasting pauses">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td valign="top">
+    <strong><a href="docs/USER_GUIDE.md#run-and-pin-a-command">Run a command with a parameter</a></strong>
+    <p>Click a pinned command and enter <code>status.txt</code> for <code>{{value}}</code>. The terminal displays the contents of the file.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/parameter-en.png">
+      <img src="docs/images/parameter-demo-en.png" width="100%" alt="The pinned Read file command takes status.txt as its argument and prints the build status">
+    </picture>
+  </td>
+  <td valign="top">
+    <strong><a href="docs/USER_GUIDE.md#switch-between-ssh-and-sftp-in-the-same-folder">From SSH to SFTP and back</a></strong>
+    <p>Open the shell’s folder in SFTP. Browse to another folder and confirm <code>cd</code> to switch the shell to it.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/linked-en.png">
+      <img src="docs/images/linked-demo-en.png" width="100%" alt="Opening the archive folder from SSH in SFTP, then switching the shell to its parent folder">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <th colspan="2" align="left">Files and transfers<br><sub>Local folders, SFTP, FTP, FTPS, WebDAV, HTTP, HTTPS and S3</sub></th>
+</tr>
+<tr>
+  <td valign="top">
     <strong><a href="docs/USER_GUIDE.md#copy-a-file-to-a-server">Copy a file over SFTP</a></strong>
     <p>Select <code>website.zip</code> on the left and press <kbd>F5</kbd>. Check the server folder on the right and confirm the copy.</p>
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/sftp-copy-en.png">
       <img src="docs/images/sftp-copy-demo-en.png" width="100%" alt="Selecting the file, confirming the destination and watching the transfer in Operations">
     </picture>
-    <p><strong>File access</strong><br>Local folders, SFTP, FTP, FTPS, WebDAV, HTTP, HTTPS and S3.</p>
   </td>
-  <td width="50%" valign="top">
-    <strong><a href="docs/USER_GUIDE.md#run-a-command-on-several-servers">Run a command on several servers</a></strong>
-    <p>Select two SSH terminals and send <code>hostname</code> once. Each underlined tab shows its own server name.</p>
+  <td valign="top">
+    <strong><a href="docs/USER_GUIDE.md#preview-files-over-sftp">Quick preview over SFTP</a></strong>
+    <p>Press <kbd>Ctrl</kbd>+<kbd>Q</kbd> and move through the list. The next pane shows the selected file.</p>
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-en.png">
-      <img src="docs/images/hostname-demo-en.png" width="100%" alt="The two terminals reply with web-01 and build-02">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/preview-en.png">
+      <img src="docs/images/preview-demo-en.png" width="100%" alt="The preview changes from a release checklist to a build report as the selection moves to status.txt">
     </picture>
-    <p><strong>Terminals</strong><br>Local shells, SSH, Telnet with or without TLS, TCP, serial ports, local pipes and sockets.</p>
   </td>
+</tr>
+<tr>
+  <td colspan="2" valign="top">
+    <strong><a href="docs/USER_GUIDE.md#reorder-jobs-and-limit-transfer-speed">Transfer queue and speed limit</a></strong>
+    <p>Press <kbd>Ctrl</kbd>+<kbd>J</kbd> to open the queue. Move an urgent transfer up and set a shared speed limit for all windows.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/queue-en.png">
+      <img src="docs/images/queue-demo-en.png" width="100%" alt="Moving website.zip ahead of photos.zip and setting a limit of 2048 KiB/s">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td valign="top">
+    <strong><a href="docs/USER_GUIDE.md#rename-several-files">Batch rename with undo</a></strong>
+    <p>Add a date and a number to each photo name. Preview the changes or undo them before closing the tab.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/batch-en.png">
+      <img src="docs/images/batch-demo-en.png" width="100%" alt="Previewing and applying a pattern to six photos, then restoring their original names">
+    </picture>
+  </td>
+  <td valign="top">
+    <strong><a href="docs/USER_GUIDE.md#map-disk-usage">Disk usage map</a></strong>
+    <p>Larger folders take up more space on the map. Double-click one to see which files and subfolders account for its size.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/space-en.png">
+      <img src="docs/images/space-demo-en.png" width="100%" alt="Opening Video in the disk usage map, then returning to the whole folder">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <th colspan="2" align="left">Tabs, panes and windows<br><sub>Rearrange your workspace without interrupting open sessions.</sub></th>
 </tr>
 <tr>
   <td valign="top">
@@ -85,70 +156,6 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/detach-en.png">
       <img src="docs/images/detach-demo-en.png" width="100%" alt="The Design folder opens in its own window, then returns to the original tab strip">
-    </picture>
-  </td>
-</tr>
-<tr>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#switch-between-ssh-and-sftp-in-the-same-folder">From SSH to SFTP and back</a></strong>
-    <p>Open the shell’s folder in SFTP. Browse to another folder and confirm <code>cd</code> to switch the shell to it.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/linked-en.png">
-      <img src="docs/images/linked-demo-en.png" width="100%" alt="Opening the archive folder from SSH in SFTP, then switching the shell to its parent folder">
-    </picture>
-  </td>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#preview-files-over-sftp">Quick preview over SFTP</a></strong>
-    <p>Press <kbd>Ctrl</kbd>+<kbd>Q</kbd> and move through the list. The next pane shows the selected file.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/preview-en.png">
-      <img src="docs/images/preview-demo-en.png" width="100%" alt="The preview changes from a release checklist to a build report as the selection moves to status.txt">
-    </picture>
-  </td>
-</tr>
-<tr>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#use-direct-input">Type in several terminals at once</a></strong>
-    <p>Send each keystroke to both terminals. Click one of their tabs to pause broadcasting.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/direct-en.png">
-      <img src="docs/images/direct-demo-en.png" width="100%" alt="The letters in pwd appear in both terminals before broadcasting pauses">
-    </picture>
-  </td>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#run-and-pin-a-command">Commands with parameters</a></strong>
-    <p>Click a pinned command and enter a file name for <code>{{value}}</code>. The terminal displays the contents of that file.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/parameter-en.png">
-      <img src="docs/images/parameter-demo-en.png" width="100%" alt="The pinned Read file command takes status.txt as its argument and prints the build status">
-    </picture>
-  </td>
-</tr>
-<tr>
-  <td colspan="2" valign="top">
-    <strong><a href="docs/USER_GUIDE.md#reorder-jobs-and-limit-transfer-speed">Transfer queue and speed limit</a></strong>
-    <p>Press <kbd>Ctrl</kbd>+<kbd>J</kbd> to open the queue. Move an urgent transfer up and set a shared speed limit for all windows.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/queue-en.png">
-      <img src="docs/images/queue-demo-en.png" width="100%" alt="Moving website.zip ahead of photos.zip and setting a limit of 2048 KiB/s">
-    </picture>
-  </td>
-</tr>
-<tr>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#rename-several-files">Batch rename with undo</a></strong>
-    <p>Add a date and a number to each photo name. Preview the changes or undo them before closing the tab.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/batch-en.png">
-      <img src="docs/images/batch-demo-en.png" width="100%" alt="Previewing and applying a pattern to six photos, then restoring their original names">
-    </picture>
-  </td>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#map-disk-usage">Disk usage map</a></strong>
-    <p>Larger folders take up more space on the map. Double-click one to see which files and subfolders account for its size.</p>
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/space-en.png">
-      <img src="docs/images/space-demo-en.png" width="100%" alt="Opening Video in the disk usage map, then returning to the whole folder">
     </picture>
   </td>
 </tr>
