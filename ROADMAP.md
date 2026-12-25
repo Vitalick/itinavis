@@ -6,74 +6,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Documentation and screenshots | [0.5.5](#055---documentation-and-screenshots) **DONE** |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
-
-## 0.5.5 - Documentation and screenshots
-
-**DONE**
-
-### GitHub repository in About Itinavis
-
-**DONE**
-
-Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itinavis) link to **About Itinavis**, separate from the update controls. Open the project home page in the browser.
-
-### Prevent accidental changes to terminal recipients
-
-**DONE**
-
-Keep the send and keyboard icons and underline recipient tabs. Keep the underline visible during a drag and after docking the tab in another pane. Clicking an icon or a compact status dot should work like clicking the tab title. Change recipients through **Recipients** or **Send commands here** in the context menu of selected tabs or a pane.
-
-Only **Active** follows terminal switches. Keep manual selections, including pane and visible-terminal selections, fixed in both draft and direct input. Changing the send key, delivery order or input mode must preserve the selection.
-
-### Readable icons at 100% scaling
-
-**DONE**
-
-Review the icons on an HD display at 100% before taking the guide screenshots. Simplify small shapes and align strokes to pixels, as for the server list buttons. Keep the original artwork on high-density displays.
-
-### README - a first look at Itinavis
-
-**DONE**
-
-Put the app icon at the top and show both tasks with short animations. Keep a still image for each task in the guide.
-
-Open the README with a brief explanation of what Itinavis does. Show how it combines a Commander-style dual-pane file manager (orthodox file manager, OFM) with control of multiple remote terminals in one window. Briefly explain how plugins add viewers and support for new storage systems. Credit the [GPUI Kit](https://gpui-kit.com/) team and explain that the interface is fully native and runs without an embedded browser engine.
-
-Show what readers can do with two short examples. Give each a task heading, one readable screenshot, a short caption describing the result and a direct link to the relevant instructions. Keep setup details in the guide.
-
-- **Copy a file to a server.** In the light theme, show a local folder and an SFTP folder side by side. Make it clear which file is selected, where it is going and where to see transfer progress.
-- **Run a command on several servers.** In the dark theme, show several SSH terminals, the selected recipients and the shared command bar. Use `hostname` to show how each server's response appears in its own pane.
-
-### GitHub repository description and topics
-
-**DONE**
-
-When revising the README, prepare a short English **Description** and a list of **Topics** for the repository's **About** section. Share them separately in chat for the maintainer to paste into GitHub.
-
-- Lead with the dual-pane file manager and SSH client for Windows, macOS and Linux. Highlight working with local files, SFTP and S3 in one window and running a command on several servers at once.
-- Choose topics people would use to find the app, such as `file-manager`, `ssh-client` and `sftp-client`. Check the description and topics against the latest release so they cover only available features.
-
-### User guide - how to complete a task
-
-**DONE**
-
-- Rework the long sections of the existing [user guide](docs/USER_GUIDE.md). Start with a short walkthrough for first-time users and a table of contents organized by task. Split larger topics such as file management, connections, transfers and terminals into separate files under `docs/` as needed. Link each section back to the contents.
-- Start each walkthrough with the expected outcome and prerequisites. Give one action per numbered step, using the exact button and menu labels. Finish by explaining how to check the result. Put less common options and detailed settings in separate subsections.
-- Place screenshots next to the steps where readers need to locate a control or recognize a change in state. For direct input, show where to open the recipient picker, how selected tabs look, how to tell active input from paused input and how to resume typing in a single terminal.
-- Show the whole window when pane layout matters and a close-up when readers need to find a specific button. Caption each image to point out what to look for. Check readability at normal page width. Use sample data without real addresses or credentials.
-- Animate a tab splitting off into its own pane, linked directory changes in SSH and SFTP, and quick preview of remote files.
-
-**Verification.** Follow both README examples in English and Russian using the current build. Check the links to the relevant steps and back to the contents. Match each screenshot and caption to the controls visible in that language.
-
-- [x] Windows - in 0.5.5 at 100%, copied `website.zip` over SFTP and compared its contents. Sent `hostname` to two SSH servers and checked both replies, recipient markers and direct input states in English and Russian.
-- [x] Windows - in 0.5.5, checked the `bash (1)` underline while splitting the pane, SSH and SFTP folder changes in both directions and previews of two remote files. Compared all 114 frames of the ten animations with their original captures.
-- [x] Windows and Linux - verified the staged documentation, localized links and animations in the packaging tests. The Linux build uses a separate AppImage layout.
 
 ## 0.6.0 - Update channels
 
