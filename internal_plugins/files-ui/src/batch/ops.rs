@@ -429,7 +429,18 @@ mod tests {
         assert_eq!(err.kind(), ErrorKind::PermissionDenied);
         assert_eq!(fs::read_to_string(dir.path().join("a")).unwrap(), "first");
         assert_eq!(fs::read_to_string(dir.path().join("b")).unwrap(), "second");
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+        // Windows can briefly list a second .tmp file beside a renamed file.
+        // The originals must be readable immediately and no extra file may remain.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        loop {
+            let files = LocalFiles.list(dir.path()).unwrap();
+            let names = files.iter().map(|e| name(&e.path)).collect::<Vec<_>>();
+            if names.len() <= 2 || std::time::Instant::now() >= deadline {
+                assert_eq!(names, [Some("a"), Some("b")]);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]
