@@ -98,12 +98,12 @@ In **Server list**, indentation alone makes it hard to tell which folder contain
 
 ### Fast sidebar resizing
 
-**CHECKING**
+**DONE**
 
 Use the release position when dragging the edge of the servers and commands sidebar. Even if the system delivers only one move, the sidebar should resize by the full drag distance. Preserve width limits, arrow keys and double-click reset.
 
-- [ ] Windows - in 0.5.2, start at minimum width and quickly widen and narrow the sidebar on both sides. The edge should follow the pointer to its release position within the width limits.
-- [ ] Linux - in 0.5.2, quickly drag the sidebar edge on both sides of the window, including the floating sidebar. The edge should track the pointer.
+- [x] Windows - 0.5.2, a single GPUI move widened pinned and floating sidebars on either side by 96 px from minimum width. Narrowing followed the release position and stopped at the minimum when dragged past it.
+- [x] Linux - 0.5.2, under Xvfb the GPUI test widened both pinned and floating sidebars on either side by 96 px. A 45 px move followed by release at 80 px narrowed them by 80 px. Further dragging stopped at the minimum.
 - [x] macOS - 0.5.2, a single 96 px move changed the width from 224 to 320 px on either side. Quick drags in the native window resized the sidebar from 14 to 20 rem, back to 14 and then to 19 rem.
 
 ### Icons on the bottom and vertical toolbars

@@ -84,10 +84,11 @@ async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut Test
     }
 
     // A fast drag can deliver just one move before the button is released.
-    for right in [false, true] {
+    for (right, pinned) in [(false, true), (true, true), (false, false), (true, false)] {
         restore(
             ServerView {
                 right,
+                pinned,
                 width: super::MIN_WIDTH,
                 ..saved
             },
@@ -98,44 +99,50 @@ async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut Test
                 MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
             };
             win.render_frame(cx);
-            let before = win.find("server-list").bounds().size.width;
-            let edge = win.find("server-resize").bounds();
-            let start = point(edge.left() + px(1.), edge.center().y);
-            let end = point(start.x + px(if right { -96. } else { 96. }), start.y);
-            let button = MouseButton::Left;
-            win.simulate_mouse_move(start, cx);
-            win.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button,
-                    position: start,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            win.render_frame(cx);
-            win.dispatch_event(
-                PlatformInput::MouseMove(MouseMoveEvent {
-                    pressed_button: Some(button),
-                    position: end,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            win.dispatch_event(
-                PlatformInput::MouseUp(MouseUpEvent {
-                    button,
-                    position: end,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            win.render_frame(cx);
-            assert_eq!(
-                win.find("server-list").bounds().size.width,
-                before + px(96.)
-            );
+            let minimum = win.find("server-list").bounds().size.width;
+            let direction: f32 = if right { -1. } else { 1. };
+            // The release can be farther than the only move, even past the minimum.
+            for (movement, release, extra) in [(96., 96., 96.), (-45., -80., 16.), (-10., -50., 0.)]
+            {
+                let edge = win.find("server-resize").bounds();
+                let start = point(edge.left() + px(1.), edge.center().y);
+                let position = |delta: f32| point(start.x + px(direction * delta), start.y);
+                let button = MouseButton::Left;
+                win.simulate_mouse_move(start, cx);
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button,
+                        position: start,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+                win.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        pressed_button: Some(button),
+                        position: position(movement),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button,
+                        position: position(release),
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+                assert_eq!(
+                    win.find("server-list").bounds().size.width,
+                    minimum + px(extra),
+                    "right={right}, pinned={pinned}, release={release}"
+                );
+            }
         })
         .unwrap();
     }
