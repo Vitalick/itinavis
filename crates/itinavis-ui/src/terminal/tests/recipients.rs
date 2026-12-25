@@ -644,6 +644,12 @@ async fn recipient_panes_keep_their_sessions_and_draft_through_drag_and_close(
         let popup = win.find("command-recipients").bounds();
         let top = win.find("active").bounds().top();
         assert!(win.try_find("marked-recipients").is_none());
+        for (id, key) in [
+            ("all", "common.select_all"),
+            ("command-clear", "common.clear_all"),
+        ] {
+            assert_eq!(win.find(id).label(), Some(itinavis::label(key).as_str()));
+        }
         for id in ["active", "visible", "all", "command-clear"] {
             let button = win.find(id);
             assert!(button.visible() && button.label().is_some(), "{id}");

@@ -366,7 +366,7 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
         let clear_button = win.find("server-clear-selection");
         assert_eq!(
             clear_button.label(),
-            Some(itinavis::label("server.selection.clear_all").as_str())
+            Some(itinavis::label("common.clear_all").as_str())
         );
         let clear = clear_button.bounds();
         let trash = win.find("server-remove-current").bounds();

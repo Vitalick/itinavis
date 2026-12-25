@@ -58,6 +58,7 @@ colors:
 common:
   apply: "Apply"
   cancel: "Cancel"
+  clear_all: "Clear all"
   copy: "Copy"
   create: "Create"
   delete: "Delete…"
@@ -72,6 +73,7 @@ common:
   refresh: "Refresh"
   rename: "Rename"
   resume: "Resume"
+  select_all: "Select all"
   start: "Start"
 
 font:

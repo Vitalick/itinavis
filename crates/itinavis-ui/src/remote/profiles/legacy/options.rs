@@ -349,8 +349,8 @@ impl Render for Options {
                     .child(
                         div().flex().flex_wrap().gap_1().children(
                             [
-                                ("server.selection.select_all", Some(true)),
-                                ("server.selection.clear_all", Some(false)),
+                                ("common.select_all", Some(true)),
+                                ("common.clear_all", Some(false)),
                                 ("legacy.fields.checked", None),
                             ]
                             .map(|(key, value)| {

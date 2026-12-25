@@ -7,7 +7,6 @@ use gpui_kit::{
 };
 
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     InteractiveElement, Role, StatefulInteractiveElement, TestSupportExt, transparent_black,
 };
@@ -84,22 +83,10 @@ pub(crate) fn selection_actions(
     clear: Button,
     narrow: bool,
 ) -> ButtonGroup {
-    ButtonGroup::new(id)
-        .xsmall()
-        .child(
-            select
-                .when(narrow, |b| b.px_0p5())
-                .label(label("server.selection.select_all")),
-        )
-        .child(
-            clear
-                .when(narrow, |b| b.px_0p5())
-                .label(label(if narrow {
-                    "server.selection.clear_short"
-                } else {
-                    "server.selection.clear_all"
-                }))
-                .accessibility_label(label("server.selection.clear_all"))
-                .tooltip(label("server.selection.clear_selection")),
-        )
+    crate::selection_tree::bulk_actions(
+        ButtonGroup::new(id).xsmall().compact(),
+        select,
+        clear,
+        !narrow,
+    )
 }

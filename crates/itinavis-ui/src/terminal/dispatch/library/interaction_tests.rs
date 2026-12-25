@@ -62,7 +62,7 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         let select = win.find("snippet.select-all");
         assert_eq!(
             select.label(),
-            Some(itinavis::label("server.selection.select_all").as_str())
+            Some(itinavis::label("common.select_all").as_str())
         );
         assert_eq!(
             select.bounds().top(),
@@ -78,6 +78,16 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
                 <= px(1.)
         );
         let check = win.find("snippet.check-all").bounds();
+        let select = win.find("snippet.select-all").bounds();
+        let clear = win.find("snippet.clear");
+        assert_eq!(
+            clear.label(),
+            Some(itinavis::label("common.clear_all").as_str())
+        );
+        assert!((check.center().y - select.center().y).abs() <= px(1.));
+        assert!(check.right() <= select.left());
+        assert_eq!(select.right(), clear.bounds().left());
+        assert!(clear.bounds().right() <= win.find("snippet.delete-marked").bounds().left());
         let list = win.find("library-content").bounds();
         let row = win.find("saved-command-Git/Status").bounds();
         assert!(

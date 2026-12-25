@@ -175,7 +175,7 @@ impl Library {
                 let matches = self.matching_names(query).cloned().collect();
                 d.pl_1().child(self.group_checkbox(
                     "snippet.check-all".into(),
-                    label("server.selection.select_all"),
+                    label("common.select_all"),
                     matches,
                     cx,
                 ))

@@ -11,7 +11,6 @@ command:
 
   dispatch:
     active: "Active"
-    all: "Select all"
     armed: "Broadcast on"
     add: "Add to recipients"
     remove: "Will receive the command. Remove from recipients"
@@ -30,7 +29,6 @@ command:
     direct_paused: "Click to resume direct input"
     dispatch: "Send to terminals"
     recipient_note: "Commands go to all selected recipients."
-    none: "Clear all"
     recipients: "Recipients"
     run_command: "Send command"
     selected: "Will send to"

@@ -134,7 +134,7 @@ To pick individual recipients and check the delivery modes, follow these steps.
 4. Click the indicator on the second tab to remove it, then the indicator on the third to add it. Check the underlines on the first and third tabs. Wide tabs also show keyboard icons. Type `hostname` without Enter. Only those two shells should echo it. The active tab stays in place.
 5. Click inside a terminal to type there alone. **Direct input · paused** indicates that shared input is suspended. Click the shared field to resume, then press **Esc**. The draft stays empty and the recipients remain selected. Text already sent stays in each shell.
 
-![Two selected bash sessions with underlined titles. Return (↩) and sequential delivery at 150 ms intervals are selected](images/recipients-en.png)
+![Two selected bash sessions with underlined titles. Enter and sequential delivery at 150 ms intervals are selected](images/recipients-en.png)
 
 In file tabs, click the path or right-click the bar to open its menu. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
 
@@ -629,11 +629,11 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 1. In **Server list**, expand a folder with saved servers. Rows are compact by default. Turn on **Manage > Show login and address** to see a second line below each server name. Folder rows grow to the same height. Turn the option off to return to compact rows. The setting persists after a restart.
 2. Click **Show selection checkboxes** next to the sort menu. A checkbox appears above the selection column.
-3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. Click **Clear selection** (**Deselect** in a narrow sidebar) to remove all marks.
+3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. Click **Clear all** to remove all marks.
 
 **Work with several saved servers**
 
-In the **Server list** header, the arrow entering a file opens **Import** and the gear opens **Manage**. The pin keeps the list open. Both the server and command lists place **Select all**, **Clear selection** and the trash button above the tree.
+In the **Server list** header, the arrow entering a file opens **Import** and the gear opens **Manage**. The pin keeps the list open. The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. When space is tight, hover over either icon to see its label. The trash button sits to the right in the server and command lists.
 
 1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
 2. The count below the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
@@ -659,7 +659,7 @@ Use **+** in the server list to add a server. The editor shows just one profile.
 
 Drag the divider to resize the sidebar. A double-click resets its width. The filter switches between all servers, favorites, recent connections and active sessions. **By name** sorts groups and servers within their parent. **Manual** restores the saved order and enables moving servers from the context menu. New groups start collapsed. The sidebar and server picker share selections and restore the order and expanded folders from `ssh-profiles.tree.json`.
 
-- Check groups, including empty ones, or individual servers. **Select all** includes matches in collapsed folders. **Clear selection** (**Deselect** in a narrow sidebar) removes the marks.
+- Check groups, including empty ones, or individual servers. **Select all** includes matches in collapsed folders. **Clear all** removes the marks.
 - Press **Delete** or use the trash button above the list. It targets the checked items, or the current row if nothing is checked. Review the list before confirming. Removing a whole group includes its nested groups and servers.
 - **Manage > Clear server list** removes all saved servers and groups after confirmation, including those hidden by a filter. Open sessions stay connected and stored keys are kept.
 - **Import > Undo last import** appears while the imported catalog is unchanged. Review the counts before confirming. Sorting or expanding folders leaves this option available.
@@ -827,7 +827,7 @@ Scroll the list with the wheel, trackpad or scrollbar. The search field and butt
 **Delete several saved commands**
 
 1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
-2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear selection** (**Deselect** in a narrow sidebar) to start over.
+2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear all** to start over.
 3. Check the count below the tree. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
 
 To keep the commands and put them on the toolbar, use **Pin to top toolbar** beside the count instead. When all checked commands are pinned, the same button offers **Unpin from top toolbar**.

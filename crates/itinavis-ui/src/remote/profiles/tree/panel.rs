@@ -415,7 +415,7 @@ impl Manager {
             .when(store.show_checks, |d| {
                 d.pl_1().child(
                     Checkbox::new("server-toggle-selection")
-                        .accessibility_label(label("server.selection.select_all"))
+                        .accessibility_label(label("common.select_all"))
                         .checked(total > 0 && marked == total)
                         .mixed(marked > 0 && marked < total)
                         .disabled(store.busy || total == 0)

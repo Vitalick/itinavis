@@ -8,6 +8,29 @@ use gpui_kit::{
     prelude::FluentBuilder,
     relative, rems,
 };
+use itinavis::label;
+use itinavis_ui_components::{Button, ButtonGroup};
+
+/// Keep labels, icons and accessible names together. Each list provides the
+/// callbacks and decides which entries are eligible for selection.
+pub(crate) fn bulk_actions(
+    group: ButtonGroup,
+    select: Button,
+    clear: Button,
+    show_labels: bool,
+) -> ButtonGroup {
+    let action = |button: Button, key: &str, icon: IconName| {
+        let title = label(key);
+        button
+            .icon(icon)
+            .accessibility_label(title.clone())
+            .when(show_labels, |b| b.label(title.clone()))
+            .tooltip(title)
+    };
+    group
+        .child(action(select, "common.select_all", IconName::CheckCheck))
+        .child(action(clear, "common.clear_all", IconName::Eraser))
+}
 
 pub(crate) fn list(cx: &App) -> Div {
     div()

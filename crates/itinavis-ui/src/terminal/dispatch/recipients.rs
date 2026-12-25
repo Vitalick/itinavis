@@ -130,7 +130,7 @@ impl Dispatch {
                 .when(show_label, |b| b.label(title.clone()))
                 .tooltip(title)
         };
-        ButtonGroup::new("recipient-actions")
+        let group = ButtonGroup::new("recipient-actions")
             .small()
             .compact()
             .child(
@@ -156,25 +156,14 @@ impl Dispatch {
                     width >= 33.,
                 )
                 .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
-            )
-            .child(
-                action(
-                    "all",
-                    "command.dispatch.all",
-                    Icon::CheckCheck,
-                    width >= 24.,
-                )
-                .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
-            )
-            .child(
-                action(
-                    "command-clear",
-                    "command.dispatch.none",
-                    Icon::Eraser,
-                    width >= 24.,
-                )
+            );
+        selection_tree::bulk_actions(
+            group,
+            Button::new("all").on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
+            Button::new("command-clear")
                 .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
-            )
+            width >= 24.,
+        )
     }
 
     fn toggle_pane_folder(&mut self, group: PaneId, cx: &mut Context<Self>) {

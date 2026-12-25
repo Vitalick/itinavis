@@ -81,11 +81,11 @@ Keep **System monospace** available and retain **System fonts…** on macOS. Cle
 
 Give **Saved commands** and **Server list** matching controls for creation, import, selection and deletion. Put the import and management buttons in the server header so users can find them without scrolling. Beside the selection count, repeat the SSH, paired connection and SFTP icons from each row.
 
-- Place **Show selection checkboxes**, **Select all**, **Clear selection** and the trash button above the list. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, **Select all** and the header checkbox select all matches, including those in collapsed folders.
+- Place **Show selection checkboxes**, **Select all**, **Clear all** and the trash button above the list. Use the same double checkmark and eraser as in **Recipients**, with tooltips when the labels do not fit. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, **Select all** and the header checkbox select all matches, including those in collapsed folders.
 - The trash button and `Delete` should show one confirmation listing all selected commands with their folder paths. Delete only those entries. Selecting commands must never run them or insert them into a draft.
 - Use the same selection to pin or unpin multiple commands at once.
 
-- [x] Windows - 0.5.4 debug, tested folder, range and search selection with checkboxes hidden and shown, bulk pinning, cancel and Delete. The two trees aligned in D3D11 and the three launch buttons opened only the selected profiles in the requested modes.
+- [x] Windows - 0.5.4 debug, tested folder, range and search selection with checkboxes hidden and shown, bulk pinning, cancel and Delete. The two trees aligned in D3D11 and the three launch buttons opened only the selected profiles in the requested modes. Checked that the two selection buttons share icons and labels with the recipient picker and stay on one row at minimum width.
 
 ### Number tab panes by position
 
@@ -139,7 +139,7 @@ Long names in the header and large buttons take up several lines. In the open **
 
 **Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
 
-- [x] Windows - 0.5.4 debug, verified pane selection while collapsed, keyboard focus, long names, unchanged drafts and restored delivery order. Checked the tree in D3D11 in both languages and both themes.
+- [x] Windows - 0.5.4 debug, verified pane selection while collapsed, keyboard focus, long names, unchanged drafts and restored delivery order. Checked the tree in D3D11 in both languages and both themes. The double checkmark and eraser had the same labels in all three lists.
 - [x] macOS - 0.5.4 debug, checked both button groups in English and Russian in both themes. Switching between ↩ and ⌘↩ and changing the delivery order kept labels in place. With three local test sessions, only the two chosen terminals received the first command. After pressing Active only the current terminal received the next one.
 
 ### Choose what to import from SecureCRT XML

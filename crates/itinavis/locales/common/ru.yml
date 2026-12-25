@@ -58,6 +58,7 @@ colors:
 common:
   apply: "Применить"
   cancel: "Отмена"
+  clear_all: "Снять всё"
   copy: "Копировать"
   create: "Создать"
   delete: "Удалить…"
@@ -72,6 +73,7 @@ common:
   refresh: "Обновить"
   rename: "Переименовать"
   resume: "Продолжить"
+  select_all: "Выбрать всё"
   start: "Начать"
 
 font:
