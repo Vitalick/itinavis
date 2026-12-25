@@ -7,6 +7,7 @@ mod interaction_tests;
 mod pinned;
 mod preview;
 mod run;
+mod selection;
 use run::SavedAction;
 mod store;
 mod tree;
@@ -38,6 +39,10 @@ pub(crate) struct Library {
     imported: Entries,
     filter: Entity<InputState>,
     selected: Option<CommandKey>,
+    marked: BTreeSet<String>,
+    range_start: Option<String>,
+    show_checks: bool,
+    list_focus: FocusHandle,
     preview: Entity<TextareaState>,
     show_preview: bool,
     scroll: UniformListScrollHandle,
@@ -158,6 +163,10 @@ impl Library {
             pinned: Vec::new(),
             imported: Entries::new(),
             selected: None,
+            marked: BTreeSet::new(),
+            range_start: None,
+            show_checks: false,
+            list_focus: cx.focus_handle(),
             preview,
             scroll: UniformListScrollHandle::new(),
             collapsed: BTreeSet::new(),
@@ -188,6 +197,7 @@ impl Library {
                         s.status = None;
                         s.path = Some(path);
                         s.saved = saved;
+                        s.clear_marks();
                         s.pinned = pinned;
                         s.notify_toolbar(cx);
                     }

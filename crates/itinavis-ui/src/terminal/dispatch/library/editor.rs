@@ -324,7 +324,7 @@ impl Library {
             .is_some_and(|key| !key.imported && key.name == name);
         let mut next = self.saved.clone();
         if next.insert(name.clone(), command).is_some() && !same_command {
-            self.confirm_change(next, name, Some(editor), win, cx);
+            self.confirm_change(next, vec![name], Some(editor), win, cx);
         } else {
             self.commit(next, name, Some(editor), win, cx);
         }
@@ -341,31 +341,58 @@ impl Library {
         }
         let mut next = self.saved.clone();
         next.remove(&key.name);
-        self.confirm_change(next, key.name.clone(), None, win, cx);
+        self.confirm_change(next, vec![key.name.clone()], None, win, cx);
+    }
+
+    pub(super) fn delete_marked(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.marked.is_empty() || self.path.is_none() {
+            return;
+        }
+        let mut next = self.saved.clone();
+        next.retain(|name, _| !self.marked.contains(name));
+        self.confirm_change(next, self.marked.iter().cloned().collect(), None, win, cx);
     }
 
     fn confirm_change(
         &mut self,
         next: Entries,
-        name: String,
+        names: Vec<String>,
         editor: Option<Entity<CommandEditor>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let weak = cx.weak_entity();
-        win.open_alert_dialog(cx, move |d, _, _| {
+        let next = Arc::new(next);
+        let before = Arc::new(self.saved.clone());
+        win.open_alert_dialog(cx, move |d, win, _| {
             let weak = weak.clone();
             let next = next.clone();
+            let before = before.clone();
             let editor = editor.clone();
-            let name = name.clone();
+            let name = names[0].clone();
             let deleting = editor.is_none();
             d.confirm()
-                .title(label(if deleting {
+                .title(label(if names.len() > 1 {
+                    "snippet.confirm_delete_many"
+                } else if deleting {
                     "snippet.confirm_delete"
                 } else {
                     "snippet.overwrite"
                 }))
-                .child(name.clone())
+                .child(
+                    div()
+                        .id("snippet.confirm-list")
+                        .max_h((win.viewport_size().height * 0.4).min(win.rem_size() * 17.))
+                        .overflow_y_scroll()
+                        .children(names.iter().map(|path| {
+                            div()
+                                .id(SharedString::from(format!("confirm-command-{path}")))
+                                .test_support()
+                                .aria_label(path.clone())
+                                .py_1()
+                                .child(path.clone())
+                        })),
+                )
                 .footer(commands::buttons(if deleting {
                     "snippet.delete"
                 } else {
@@ -373,7 +400,12 @@ impl Library {
                 }))
                 .on_ok(move |_, win, cx| {
                     let _ = weak.update(cx, |s, cx| {
-                        s.commit(next.clone(), name.clone(), editor.clone(), win, cx)
+                        if !s.busy && s.saved == *before {
+                            s.commit((*next).clone(), name.clone(), editor.clone(), win, cx);
+                        } else {
+                            s.status = Some("snippet.error");
+                            cx.notify();
+                        }
                     });
                     true
                 })
@@ -411,6 +443,7 @@ impl Library {
                 match result {
                     Ok(saved) => {
                         s.saved = saved;
+                        s.clear_marks();
                         s.back_to_list(cx);
                         if let Some(editor) = editor {
                             if let Some(id) = editor.read(cx).dialog {

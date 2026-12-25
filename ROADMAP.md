@@ -66,13 +66,15 @@ Keep **System monospace** available and retain **System fonts…** on macOS. Cle
 
 ### Select and delete multiple saved commands
 
-**IN PROGRESS**
+**DONE**
 
 Today, users have to delete saved commands one at a time. Give **Saved commands** the same selection controls as **Server list**.
 
 - Place **Show selection checkboxes**, **Clear selection** and the trash button above the list. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, the header checkbox selects all matches, including those in collapsed folders.
 - The trash button and `Delete` should show one confirmation listing all selected commands with their folder paths. Delete only those entries. Selecting commands must never run them or insert them into a draft.
 - Use the same selection for other bulk actions. One possibility is moving the selected commands to another folder.
+
+- [x] Windows - 0.5.4 debug, selected a range, a folder and filtered matches, pinned the selection, cancelled and confirmed deletion. Only the listed commands disappeared.
 
 ### Number tab panes by position
 

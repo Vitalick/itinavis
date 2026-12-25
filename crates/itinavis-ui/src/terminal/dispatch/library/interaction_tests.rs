@@ -7,6 +7,114 @@ use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let path = settings::config_file("terminal-commands.json").unwrap();
+    let entries = serde_json::json!({
+        "Docker/Status":"docker ps", "Git/Status":"git status", "Git/History":"git log", "Location":"pwd"
+    });
+    settings::write_json(&path, &entries).unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1080.), px(840.)));
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        workspace.update(cx, |w, cx| {
+            let state = serde_json::from_str(
+                r#"{"width":16,"commands_visible":true,"commands_pinned":true}"#,
+            )
+            .unwrap();
+            w.restore_servers(state, false, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("snippet.check-mode", cx);
+        win.render_frame(cx);
+        win.click("check-folder-Git", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("check-command-Git/Status").checked(), Some(true));
+        assert_eq!(win.find("check-command-Git/History").checked(), Some(true));
+        win.click("snippet.clear", cx);
+        win.click("saved-command-Docker/Status", cx);
+        win.click_with_modifiers(
+            "saved-command-Git/Status",
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.render_frame(cx);
+        let library = workspace.read(cx).command_library.clone().unwrap();
+        assert_eq!(library.read(cx).marked.len(), 3);
+        assert!(library.read(cx).selection().is_none());
+        assert!(win.try_find("snippet.run").is_none());
+        win.click("snippet.clear", cx);
+        win.click("saved-folder-Docker", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("saved-command-Docker/Status").is_none());
+        win.click("snippet.search", cx);
+        win.input("status", cx);
+        win.render_frame(cx);
+        win.click("snippet.check-all", cx);
+        win.render_frame(cx);
+        assert_eq!(library.read(cx).marked.len(), 2);
+        win.click("snippet.pin-marked", cx);
+        assert_eq!(library.read(cx).pinned.len(), 2);
+        win.click("snippet.delete-marked", cx);
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        assert!(win.find("confirm-command-Git/Status").visible());
+        assert!(win.find("confirm-command-Docker/Status").visible());
+        assert!(win.try_find("confirm-command-Git/History").is_none());
+        win.click("cancel", cx);
+        win.render_frame(cx);
+        assert_eq!(library.read(cx).saved.len(), 4);
+        win.click("saved-command-Git/Status", cx);
+        win.click("saved-command-Git/Status", cx);
+        win.press("delete", cx);
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        win.click("ok", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let saved: serde_json::Value = settings::read_json(&path).unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({"Git/History":"git log","Location":"pwd"})
+    );
+    cx.update(|cx| {
+        let library = workspace
+            .read(cx)
+            .command_library
+            .as_ref()
+            .unwrap()
+            .read(cx);
+        assert!(library.marked.is_empty());
+        assert!(library.pinned.is_empty());
+    });
+}
+
+#[gpui_kit::test]
 async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {

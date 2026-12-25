@@ -36,7 +36,7 @@ impl Library {
         }
     }
 
-    fn save_pinned(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
+    pub(super) fn save_pinned(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
         let Some(path) = self.path.clone() else {
             return;
         };

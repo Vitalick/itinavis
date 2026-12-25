@@ -52,6 +52,14 @@ impl Library {
         }
     }
 
+    pub(super) fn visible_saved_names(&self, cx: &App) -> Vec<String> {
+        self.command_rows(&self.query(cx))
+            .into_iter()
+            .filter(|row| !row.key.imported && matches!(row.kind, CommandRowKind::Command { .. }))
+            .map(|row| row.key.name)
+            .collect()
+    }
+
     fn command_rows(&self, query: &str) -> Vec<CommandRow> {
         let mut rows = vec![];
         let mut folders = BTreeSet::new();
@@ -131,7 +139,11 @@ impl Library {
             }
             CommandRowKind::Command { show_path } => {
                 let caption = key.caption(if show_path { name } else { title });
-                let selected = self.selected.as_ref() == Some(&key);
+                let selected = if self.marked.is_empty() {
+                    self.selected.as_ref() == Some(&key)
+                } else {
+                    !key.imported && self.marked.contains(name)
+                };
                 Button::new(SharedString::from(format!("{source}-command-{name}")))
                     .selected(selected)
                     .toggled(selected)
@@ -142,6 +154,19 @@ impl Library {
                     })
                     .disabled(self.busy)
                     .on_click(cx.listener(move |s, event: &ClickEvent, win, cx| {
+                        let mods = event.modifiers();
+                        if !key.imported
+                            && (s.show_checks || mods.shift || mods.control || mods.secondary(cx))
+                        {
+                            if event.click_count() == 1 {
+                                s.mark_command(&key.name, mods.shift, win, cx);
+                            }
+                            return;
+                        }
+                        s.clear_marks();
+                        if !key.imported {
+                            s.range_start = Some(key.name.clone());
+                        }
                         s.choose(key.clone(), win, cx);
                         if event.click_count() == 2 {
                             s.use_selected(SavedAction::Run, win, cx);
@@ -160,74 +185,90 @@ impl Library {
             .relative()
             .pl(branch.indent())
             .child(branch.guides(cx));
+        let wrap = |body: AnyElement| {
+            if self.show_checks && !row.key.imported {
+                let folder = matches!(row.kind, CommandRowKind::Folder { .. });
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(self.row_checkbox(name, folder, cx))
+                    .child(div().min_w_0().flex_1().child(body))
+            } else {
+                div().child(body)
+            }
+        };
         if self.busy || matches!(row.kind, CommandRowKind::Folder { .. }) {
-            return line.child(button);
+            return wrap(line.child(button).into_any_element());
         }
         let owner = cx.weak_entity();
         let key = row.key.clone();
         let pinned = self.is_pinned(name);
-        line.child(button.context_menu(move |menu, _, cx| {
-            let action = |title: &str, execute: CommandAction| {
-                let owner = owner.clone();
-                let key = key.clone();
-                PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
-                    let _ = owner.update(cx, |s, cx| execute(s, &key, win, cx));
-                })
-            };
-            let workspace = owner
-                .upgrade()
-                .and_then(|view| view.read(cx).owner.upgrade());
-            let can_insert = workspace
-                .as_ref()
-                .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
-            let menu = menu.item(
-                action("snippet.run", |s, key, win, cx| {
-                    s.choose(key.clone(), win, cx);
-                    s.use_selected(SavedAction::Run, win, cx);
-                })
-                .disabled(
-                    workspace
-                        .as_ref()
-                        .is_none_or(|w| w.read(cx).files.is_empty()),
-                )
-                .icon(crate::assets::IconName::SquarePlay),
-            );
-            let menu = if key.imported {
-                menu
-            } else {
-                menu.item(
-                    action(
-                        if pinned {
-                            "snippet.unpin_toolbar"
-                        } else {
-                            "snippet.pin_toolbar"
-                        },
-                        |s, key, _, cx| s.toggle_pinned(&key.name, cx),
-                    )
-                    .icon(crate::assets::IconName::Pin),
-                )
-            };
-            let menu = menu
-                .item(
-                    action("snippet.insert", |s, key, win, cx| {
+        wrap(
+            line.child(button.context_menu(move |menu, _, cx| {
+                let action = |title: &str, execute: CommandAction| {
+                    let owner = owner.clone();
+                    let key = key.clone();
+                    PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |s, cx| execute(s, &key, win, cx));
+                    })
+                };
+                let workspace = owner
+                    .upgrade()
+                    .and_then(|view| view.read(cx).owner.upgrade());
+                let can_insert = workspace
+                    .as_ref()
+                    .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
+                let menu = menu.item(
+                    action("snippet.run", |s, key, win, cx| {
                         s.choose(key.clone(), win, cx);
-                        s.use_selected(SavedAction::Insert, win, cx);
+                        s.use_selected(SavedAction::Run, win, cx);
                     })
-                    .disabled(!can_insert),
-                )
-                .separator()
-                .item(
-                    action("snippet.edit", |s, key, win, cx| {
-                        s.edit_command(Some(key.clone()), win, cx)
-                    })
-                    .icon(crate::assets::IconName::Pencil),
+                    .disabled(
+                        workspace
+                            .as_ref()
+                            .is_none_or(|w| w.read(cx).files.is_empty()),
+                    )
+                    .icon(crate::assets::IconName::SquarePlay),
                 );
-            if key.imported {
-                menu
-            } else {
-                menu.item(action("snippet.delete", Self::delete_command))
-            }
-        }))
+                let menu = if key.imported {
+                    menu
+                } else {
+                    menu.item(
+                        action(
+                            if pinned {
+                                "snippet.unpin_toolbar"
+                            } else {
+                                "snippet.pin_toolbar"
+                            },
+                            |s, key, _, cx| s.toggle_pinned(&key.name, cx),
+                        )
+                        .icon(crate::assets::IconName::Pin),
+                    )
+                };
+                let menu = menu
+                    .item(
+                        action("snippet.insert", |s, key, win, cx| {
+                            s.choose(key.clone(), win, cx);
+                            s.use_selected(SavedAction::Insert, win, cx);
+                        })
+                        .disabled(!can_insert),
+                    )
+                    .separator()
+                    .item(
+                        action("snippet.edit", |s, key, win, cx| {
+                            s.edit_command(Some(key.clone()), win, cx)
+                        })
+                        .icon(crate::assets::IconName::Pencil),
+                    );
+                if key.imported {
+                    menu
+                } else {
+                    menu.item(action("snippet.delete", Self::delete_command))
+                }
+            }))
+            .into_any_element(),
+        )
     }
 
     pub(super) fn command_list(&self, cx: &Context<Self>) -> Div {
@@ -236,6 +277,8 @@ impl Library {
         let list = div()
             .id("library-content")
             .test_support()
+            .track_focus(&self.list_focus)
+            .on_key_down(cx.listener(Self::selection_key))
             .relative()
             .flex_1()
             .min_h_0()
@@ -328,6 +371,7 @@ impl Library {
                             })),
                     ),
             )
+            .child(self.selection_bar(&query, cx))
             .child(list)
             .when_some(
                 self.selection()

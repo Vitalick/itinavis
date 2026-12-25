@@ -786,6 +786,14 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 Scroll the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. **Refresh** reloads saved commands and returns to the top. Click a sidebar button again to hide just its list.
 
+**Delete several saved commands**
+
+1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
+2. To select all search results, use the checkbox above the list. It includes matches in collapsed folders. Earlier selections outside the search remain checked. Use **Clear selection** to start over.
+3. Check the count. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
+
+To keep the commands and put them on the toolbar, use **Pin to top toolbar** instead. When all checked commands are pinned, the same button offers **Unpin from top toolbar**.
+
 **Review commands from a TOML file**
 
 1. In **Saved commands**, click **Open TOML** next to **New** and select a copy of `sessions.toml` that contains commands.
