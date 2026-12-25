@@ -12,7 +12,6 @@ pub(super) enum DragPreview {
         grabbed: TabId,
         offset: Point<Pixels>,
         bounds: Bounds<Pixels>,
-        compact: bool,
     },
 }
 
@@ -39,8 +38,13 @@ impl DragPreview {
         }
     }
 
-    pub(super) fn render(&self, win: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        let pointer = win.mouse_position();
+    pub(super) fn render(
+        &self,
+        pointer: Point<Pixels>,
+        foreign: Option<ForeignTarget>,
+        win: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
         let drag = cx.global::<DockDrag>();
         let (position, preview) = match self {
             Self::Pane { title, icons } => {
@@ -70,7 +74,7 @@ impl DragPreview {
                                 } else {
                                     cx.theme().tab
                                 })
-                                .child(Icon::new(icon.clone()).xsmall())
+                                .child(Icon::new(*icon).xsmall())
                         }),
                     ))
                     .child(
@@ -93,85 +97,92 @@ impl DragPreview {
                 grabbed,
                 offset,
                 bounds,
-                compact,
             } => {
                 // A different strip already renders a full preview at its insertion slot.
-                if drag.over.get().is_some_and(|(other, _)| other != *group) {
+                if foreign.is_none() && drag.over.get().is_some_and(|(other, _)| other != *group) {
                     return None;
                 }
                 let count = drag.moving.len();
+                let rem = win.rem_size();
+                let available = (win.viewport_size().width - px(16.)).max(px(1.));
+                let limit = ((available - rem * 3.) / (rem * FIXED_WIDTH + TAB_GAP))
+                    .floor()
+                    .clamp(1., 3.) as usize;
                 let first = drag
                     .moving
                     .iter()
                     .position(|id| id == grabbed)?
-                    .saturating_sub(2);
-                let visible = &drag.moving[first..(first + 3).min(count)];
+                    .saturating_sub(limit - 1);
+                let visible = &drag.moving[first..(first + limit).min(count)];
                 let index = visible.iter().position(|id| id == grabbed)?;
-                let room = (win.viewport_size().width
-                    - px(16.)
-                    - win.rem_size() * if count > 3 { 3. } else { 0. })
+                let room = (available
+                    - TAB_GAP * (visible.len() - 1) as f32
+                    - if count > limit { rem * 3. } else { px(0.) })
                     / visible.len() as f32;
-                let width = bounds.size.width.min(room.max(px(1.)));
-                let x = if offset.x >= px(0.) && offset.x < width {
-                    offset.x
-                } else {
-                    width * 0.5
-                };
+                // Keep the grab point relative to the title even if its compact
+                // source slot has to expand to fit the icon and full protocol.
+                let workspace = owner.upgrade()?;
+                let w = workspace.read(cx);
+                w.groups.get(group)?;
+                let mut width = bounds.size.width.max(rem * FIXED_WIDTH);
+                for &id in visible {
+                    w.files.get(&id)?;
+                    let full =
+                        w.full_tab_width(id, win, cx) + if count > 1 { rem * 1.5 } else { px(0.) };
+                    width = width.max(full.min(rem * 20.));
+                }
+                let width = width.min(room.max(px(1.)));
+                let x = width * (offset.x / bounds.size.width.max(px(1.))).clamp(0., 1.);
                 let y = offset.y.clamp(px(0.), win.rem_size() * 2.25);
                 let mut position = pointer - point(x + (width + TAB_GAP) * index as f32, y);
-                let in_strip =
-                    pointer.y >= bounds.top() - px(6.) && pointer.y <= bounds.bottom() + px(6.);
+                let strip = match foreign {
+                    Some(t) => (t.area.size.width == windows::INSERTION_WIDTH).then_some(t.area),
+                    None => (pointer.y >= bounds.top() - px(6.)
+                        && pointer.y <= bounds.bottom() + px(6.))
+                    .then_some(*bounds),
+                };
                 let visible = visible.to_vec();
-                let preview = owner
-                    .update(cx, |w, cx| {
-                        if !w.groups.contains_key(group)
-                            || !visible.iter().all(|id| w.files.contains_key(id))
-                        {
-                            return None;
-                        }
-                        let layout = if in_strip {
-                            position.y = if w.settings.tab_bar.bottom {
-                                bounds.top()
-                            } else {
-                                bounds.bottom() - win.rem_size() * 2.25
-                            };
-                            TabLayout::Floating
+                let preview = workspace.update(cx, |w, cx| {
+                    let layout = if let Some(strip) = strip {
+                        position.y = if w.settings.tab_bar.bottom {
+                            strip.top()
                         } else {
-                            TabLayout::Detached
+                            strip.bottom() - win.rem_size() * 2.25
                         };
-                        Some(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(TAB_GAP)
-                                .children(visible.iter().map(|&id| {
-                                    let face = TabFace {
-                                        width,
-                                        slot_width: Some(width),
-                                        compact: *compact || width < win.rem_size() * 7.,
-                                        dx: px(0.),
-                                        preview: true,
-                                        vacated: false,
-                                        marked: count > 1,
-                                        selected: true,
-                                        focused: id == *grabbed,
-                                        lift: 1.,
-                                    };
-                                    w.tab_button(*group, id, face, layout, win, cx)
-                                }))
-                                .when(count > visible.len(), |d| {
-                                    d.child(
-                                        div()
-                                            .text_xs()
-                                            .px_1()
-                                            .rounded_sm()
-                                            .bg(cx.theme().popover)
-                                            .child(format!("+{}", count - visible.len())),
-                                    )
-                                }),
-                        )
-                    })
-                    .ok()??;
+                        TabLayout::Floating
+                    } else {
+                        TabLayout::Detached
+                    };
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(TAB_GAP)
+                        .children(visible.iter().map(|&id| {
+                            let face = TabFace {
+                                width,
+                                slot_width: Some(width),
+                                compact: false,
+                                dx: px(0.),
+                                preview: true,
+                                vacated: false,
+                                marked: count > 1 || w.groups[group].marked.contains(&id),
+                                selected: true,
+                                focused: id == *grabbed,
+                                lift: 1.,
+                            };
+                            w.tab_button(*group, id, face, layout, win, cx)
+                        }))
+                        .when(count > visible.len(), |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .px_1()
+                                    .rounded_sm()
+                                    .bg(cx.theme().popover)
+                                    .child(format!("+{}", count - visible.len())),
+                            )
+                        })
+                });
                 (position, preview.into_any_element())
             }
         };

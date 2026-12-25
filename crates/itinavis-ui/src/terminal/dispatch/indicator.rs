@@ -189,7 +189,7 @@ impl Workspace {
             }));
         // The active tab stripe lives on the outer edge. Recipients are
         // marked on the edge facing the pane, even when badges become dots.
-        let tab = if checked {
+        let tab = if checked && !preview {
             tab.child(
                 div()
                     .id(("recipient-underline", id))

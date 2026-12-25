@@ -507,10 +507,7 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
         assert!(cx.theme().is_dark());
         let badge = win.find(("floating-tab", 0usize)).bounds();
         assert_eq!(badge, win.find("tab-drag-title").bounds());
-        assert_eq!(
-            badge.size.width,
-            win.find(("tab", 0usize)).bounds().size.width
-        );
+        assert!(badge.size.width >= win.find(("tab", 0usize)).bounds().size.width - px(1.));
         assert!(badge.right() < win.viewport_size().width);
         let painted = badge.scale(win.scale_factor());
         assert!(win.painted_quads().iter().any(|q| {

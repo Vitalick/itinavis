@@ -186,12 +186,17 @@ async fn dragging_a_pane_shows_its_number_and_a_tab_keeps_its_face(cx: &mut Test
     });
     strip.release(cx, target);
     strip.begin(cx, tab.center());
-    strip.drag(cx, point(tab.center().x + px(8.), tab.center().y));
+    strip.drag(cx, point(tab.center().x + px(8.), tab.center().y + px(3.)));
+    strip.frame(cx, 0, |win, _| {
+        let moving = win.find(("floating-tab", 1usize)).bounds();
+        assert!((moving.center().x - tab.center().x - px(8.)).abs() <= px(1.));
+        assert!((moving.bottom() - tab.bottom()).abs() <= px(1.));
+    });
     strip.drag(cx, target);
     strip.frame(cx, 0, |win, cx| {
         let preview = win.find(("floating-tab", 1usize));
         assert_eq!(preview.label(), Some("A longer folder name"));
-        assert!((preview.bounds().size.width - tab.size.width).abs() <= px(1.));
+        assert!(preview.bounds().size.width >= tab.size.width - px(1.));
         assert!(preview.bounds().contains(&target));
         assert!(win.try_find("pane-drag-preview").is_none());
         win.press("escape", cx);
@@ -202,6 +207,69 @@ async fn dragging_a_pane_shows_its_number_and_a_tab_keeps_its_face(cx: &mut Test
         assert!(win.try_find("tab-drag-title").is_none());
         assert!(win.find(("tab", 1usize)).visible());
     });
+}
+
+#[gpui_kit::test]
+async fn window_preview_returns_cancels_and_promotes_without_reopening_tabs(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 4).await;
+    cx.update(|cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.groups.get_mut(&0).unwrap().set_marks(&[0, 2], 0);
+            cx.notify();
+        })
+    });
+    let [first] = strip.tabs(cx, 150, [0]);
+    let outside = point(px(-115.), px(140.));
+    for action in ["return", "escape", "drop"] {
+        strip.begin(cx, first.center());
+        strip.drag(cx, first.center() + point(px(12.), px(0.)));
+        strip.drag(cx, outside);
+        cx.run_until_parked();
+        let other = cx.update(|cx| {
+            assert_eq!(Workspace::workspaces(cx).count(), 1);
+            assert_eq!(cx.windows().len(), 2);
+            cx.windows()
+                .into_iter()
+                .find(|h| *h != strip.window)
+                .unwrap()
+        });
+        cx.update_window(other, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("detached-content").visible());
+            assert!(win.find(("floating-tab", 0usize)).visible());
+            assert!(win.find(("floating-tab", 2usize)).visible());
+            assert!(win.try_find(("floating-tab", 1usize)).is_none());
+        })
+        .unwrap();
+        assert_eq!(strip.order(cx, 0), [0, 1, 2, 3]);
+        if action == "drop" {
+            strip.release(cx, outside);
+            assert_eq!(strip.order(cx, 0), [1, 3]);
+            cx.update_window(other, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.try_find("detached-content").is_none());
+                assert_eq!(Workspace::workspaces(cx).count(), 2);
+                let target = Workspace::workspaces(cx)
+                    .find(|w| w.entity_id() != strip.workspace.entity_id())
+                    .unwrap();
+                let group = target.read(cx).group(target.read(cx).active);
+                assert!(win.find(("strip", group)).visible());
+            })
+            .unwrap();
+            break;
+        }
+        if action == "return" {
+            strip.drag(cx, first.center());
+            cx.run_until_parked();
+            cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+        }
+        strip.frame(cx, 0, |win, cx| win.press("escape", cx));
+        strip.release(cx, first.center());
+        cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+        assert_eq!(strip.order(cx, 0), [0, 1, 2, 3]);
+    }
 }
 
 #[gpui_kit::test]

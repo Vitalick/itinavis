@@ -111,7 +111,7 @@ Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a com
 
 The main window remembers its display, position, size and maximized or full-screen state independently of tab restoration. If that display is disconnected, the window opens on an available display. On macOS, the system menu bar shows commands for the active Itinavis window. The title bar keeps the action buttons on the right. In full screen, move the pointer to the top of the display to reveal the macOS window controls. On Windows and Linux, the menus stay in the window.
 
-**Ctrl+Alt+N** opens a window. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work. On Windows a placeholder follows the tab outside the window.
+**Ctrl+Alt+N** opens an empty window ready to receive tabs. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work.
 
 The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Check the recipients before sending. Recipient tabs are underlined at every width. Click the terminal icon to add or remove a recipient. When space runs out, file and terminal icons disappear together. Click the colored dot on a compact terminal tab instead. Green means ready, yellow means waiting, red indicates an error or disconnection and blue indicates unread output. Sending from the field itself requires no confirmation. Send a line to all recipients at once or in order with a 150 ms delay between recipients.
 
@@ -362,7 +362,16 @@ Click the **×** on a selected tab, middle-click it or choose **Close selected t
 
 Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
-Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. The tab follows the pointer along the strip. Over a pane it floats with rounded corners and shading shows where the content will open. Drag the numbered handle to move a whole pane. Check the miniature tabs and pane number under the pointer. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
+Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. The tab follows the pointer along the strip. Over a pane it floats with rounded corners and shading shows where the content will open. Even compact tabs show an icon, a full badge and the title while floating. The active and recipient stripes disappear during the drag. Drag the numbered handle to move a whole pane. Check the miniature tabs and pane number under the pointer. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
+
+![The compact bash (1) tab expands to show its icon and green LOCAL badge during a drag](images/tab-drag-en.png)
+
+**Move tabs between windows**
+
+1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
+2. Move outside the window while holding the mouse button. A new window shows the dragged tab. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
+3. Release outside to keep the new window. With only one tab, dragging it moves the window itself. To move it into another window, drop it on that window's tab strip or in a pane. You can also drop it into an empty window opened with **Ctrl+Alt+N**.
+4. Check that the same folder or terminal is active at the destination. Moving the last tab into another window closes the emptied window, including the original main window. Unsaved editor work stays accessible. The last window stays open.
 
 **Choose a default local shell**
 
@@ -376,7 +385,7 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 
 1. Click inside a terminal. The line along the outer edge of the current tab marks the active pane in both terminal and file views. With tabs hidden, look for the line on the pane header. When the command bar has focus, its caret shows where typing goes.
 2. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the terminal. With the strip hidden, **Ctrl+Shift+T** still opens the content menu. On Windows and Linux, press and release **Alt** and choose **File > New tab** with the arrow keys to open a tab in the current pane. Press **Esc** to dismiss the menu and repeat the expand shortcut to restore the panes.
-3. Drag the tab outside the window or right-click it and choose **Move to new window**. Scroll back in the new window to check earlier output. The same shell or SSH session stays connected.
+3. With at least two tabs, drag the terminal outside the window. You can also right-click it and choose **Move to new window**. Scroll back in the new window to check earlier output. The same shell or SSH session stays connected.
 
 **Find the tools for a pane**
 

@@ -3,7 +3,7 @@ use super::*;
 mod empty;
 mod hit;
 pub(crate) use hit::WindowAreas;
-pub(super) use hit::{Landing, Release};
+pub(super) use hit::{INSERTION_WIDTH, Landing, Release};
 
 #[derive(Clone)]
 pub(super) struct Target {
@@ -15,6 +15,8 @@ pub(super) struct Target {
 struct Windows(Vec<Target>);
 impl Global for Windows {}
 
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod drag_test;
 #[cfg(all(test, windows))]
 mod native_test;
 #[cfg(test)]
@@ -90,16 +92,53 @@ impl Workspace {
         });
         let options = crate::workspace_options(bounds, display_id);
         gpui_kit::open_window(options, cx, move |win, cx| {
-            let workspace = cx.new(|cx| Self::init_workspace(folder, true, empty, win, cx));
-            let closing = workspace.downgrade();
-            win.on_window_should_close(cx, move |win, cx| {
-                closing
-                    .update(cx, |w, cx| w.request_exit(win, cx))
-                    .unwrap_or(true)
-            });
-            win.activate_window();
-            workspace
+            Self::build_window(folder, empty, win, cx)
         })
+    }
+
+    fn build_window(folder: Location, empty: bool, win: &mut Window, cx: &mut App) -> Entity<Self> {
+        let workspace = cx.new(|cx| Self::init_workspace(folder, true, empty, win, cx));
+        let closing = workspace.downgrade();
+        win.on_window_should_close(cx, move |win, cx| {
+            closing
+                .update(cx, |w, cx| w.request_exit(win, cx))
+                .unwrap_or(true)
+        });
+        win.activate_window();
+        workspace
+    }
+
+    // Promote the exact window shown during the gesture. Until now it has
+    // owned neither a registered workspace nor any terminal connection.
+    pub(super) fn drop_into_preview(
+        &mut self,
+        tab: TabId,
+        handle: AnyWindowHandle,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.detach_selection(tab, cx).is_none() {
+            let _ = handle.update(cx, |_, other, _| other.remove_window());
+            return;
+        }
+        let folder = self.local.clone();
+        let Ok(destination) = handle.update(cx, |_, other, cx| {
+            let workspace = Self::build_window(folder, true, other, cx);
+            other.replace_root(cx, |win, cx| {
+                gpui_kit::base::Root::new(workspace.clone(), win, cx)
+            });
+            workspace
+        }) else {
+            return;
+        };
+        let target = Target {
+            handle,
+            owner: destination.downgrade(),
+        };
+        self.transfer_to_window(tab, &target, None, win, cx);
+        if destination.read(cx).files.is_empty() {
+            let _ = handle.update(cx, |_, other, _| other.remove_window());
+        }
     }
 
     pub(crate) fn new_window(
@@ -405,7 +444,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let m = key.modifiers;
-        if key.key == "escape" && cx.stop_active_drag(win) {
+        if key.key == "escape" && cx.has_active_drag() {
+            Self::cancel_tab_capture(win, cx);
+            cx.stop_active_drag(win);
             return true;
         }
         let command = m.platform && cx.platform_info().is_mac() && !m.control;

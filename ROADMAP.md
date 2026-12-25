@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **IN PROGRESS** · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **CHECKING** · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.4 - Settings and tools
 
-**IN PROGRESS**
+**CHECKING**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -98,12 +98,12 @@ When dragging a tab, show its icon, protocol badge and title under the pointer. 
 
 ### Move tabs between windows
 
-**IN PROGRESS**
+**CHECKING**
 
-Keep tabs under the pointer along the strip and round all corners when floating above a pane. Outside the window, show the new window with its tab content before release. Remove it on return or cancellation. Dragging the only tab moves its window. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
+Keep tabs under the pointer along the strip. Above a pane, round all corners and show the icon, full protocol badge and title even when dragging from a compact strip. Hide the active and recipient stripes on floating tabs. Outside the window, show the new window with its tab content before release. Remove it on return or cancellation. Dragging the only tab moves its window. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
 
-- [ ] Windows - check mouse capture, single and multiple tabs, return, cancellation and closing the emptied window.
-- [ ] Linux - use Xvfb in Docker to check X11 window movement and tab transfer between windows.
+- [x] Windows - 0.5.4 debug, verified return, cancellation, multi-tab order and terminal identity. Native Win32 tests covered captured input, dropping into an empty window, source closure and moving a window by its only tab.
+- [x] Linux - 0.5.4 debug in Docker with Xvfb, verified preview opening and cancellation, moving an X11 window by its only tab and returning the same pane to the original window.
 - [ ] macOS - check AppKit window movement and transfer of the last tab to another window.
 
 ### Choose command recipients from the tab strip

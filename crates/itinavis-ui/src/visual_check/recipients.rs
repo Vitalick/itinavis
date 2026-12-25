@@ -84,5 +84,62 @@ pub(super) async fn check(
         })
         .map_err(|e| e.to_string())??;
     }
+    use gpui_kit::component::ActiveTheme;
+    // Show the actual floating tab at the same density in both languages.
+    cx.update_window(window, |_, win, cx| {
+        use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+        win.press("escape", cx);
+        win.render_frame(cx);
+        let start = win.find(("tab", 1usize)).bounds().center();
+        let end = point(start.x + px(44.), start.y + px(106.));
+        win.simulate_mouse_move(start, cx);
+        win.render_frame(cx);
+        win.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: start,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        for position in [start + point(px(12.), px(0.)), end] {
+            win.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    pressed_button: Some(MouseButton::Left),
+                    position,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+        }
+        let tab = win.find(("floating-tab", 1usize)).bounds();
+        assert!(tab.contains(&end));
+        assert!(tab.size.width > win.find(("tab", 1usize)).bounds().size.width);
+        let bounds = tab.scale(win.scale_factor());
+        assert!(!win.painted_quads().iter().any(|q| {
+            bounds.contains(&q.bounds.center())
+                && q.bounds.size.width.as_f32() > bounds.size.width.as_f32() * 0.6
+                && q.bounds.size.height.as_f32() <= 2.5 * win.scale_factor()
+                && matches!(q.background.as_solid(), Some(color) if color == cx.theme().primary || color == cx.theme().link)
+        }));
+        win.render_to_image()
+            .map_err(|e| e.to_string())?
+            .save(output.join(format!("tab-drag-{language}.png")))
+            .map_err(|e| e.to_string())?;
+        Workspace::cancel_tab_capture(win, cx);
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: end,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        Ok::<(), String>(())
+    })
+    .map_err(|e| e.to_string())??;
     Ok(())
 }

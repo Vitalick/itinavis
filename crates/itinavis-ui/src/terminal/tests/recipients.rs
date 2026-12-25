@@ -115,6 +115,91 @@ impl Terminals {
 }
 
 #[gpui_kit::test]
+async fn previewing_a_terminal_keeps_the_pty_and_recipient_until_drop(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
+    };
+    let tabs = Terminals::open(cx).await;
+    let shell = cx.update(|cx| tabs.workspace.read(cx).files[&0].shell.clone().unwrap());
+    let original = cx.update(|cx| shell.read(cx).parser.screen().size());
+    let outside = point(px(1400.), px(240.));
+    let button = MouseButton::Left;
+    for cancel in [true, false] {
+        tabs.act(cx, |win, cx| {
+            let start = win.find(("tab", 0usize)).bounds().center();
+            win.simulate_mouse_move(start, cx);
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button,
+                    position: start,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            for position in [start + point(px(14.), px(0.)), outside] {
+                win.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        pressed_button: Some(button),
+                        position,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+            }
+        });
+        let preview = cx.update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find(|h| *h != tabs.window)
+                .unwrap()
+        });
+        cx.update_window(preview, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("detached-content").visible());
+            assert!(win.try_find(("recipient-underline", 0usize)).is_none());
+            assert!(win.find(("tab-command-target", 0usize)).visible());
+            assert!(win.find(("tab-status", 0usize)).bounds().size.width > win.rem_size());
+            assert_eq!(shell.read(cx).parser.screen().size(), original);
+            assert_eq!(
+                tabs.workspace.read(cx).files[&0].shell.as_ref(),
+                Some(&shell)
+            );
+        })
+        .unwrap();
+        tabs.act(cx, |win, cx| {
+            if cancel {
+                win.press("escape", cx);
+            }
+            win.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button,
+                    position: outside,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        });
+        assert!(tabs.receivers.iter().all(Receiver::is_empty));
+        if cancel {
+            tabs.assert_draft_targets(cx, &[0]);
+            cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+        } else {
+            cx.update(|cx| {
+                assert!(!tabs.workspace.read(cx).files.contains_key(&0));
+                let target = Workspace::workspaces(cx)
+                    .find(|w| w.entity_id() != tabs.workspace.entity_id())
+                    .unwrap();
+                let w = target.read(cx);
+                assert_eq!(w.files[&w.active].shell.as_ref(), Some(&shell));
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn renaming_a_recipient_updates_the_command_bar(cx: &mut TestAppContext) {
     let tabs = Terminals::open(cx).await;
     tabs.act(cx, |win, cx| win.double_click(("tab", 0usize), cx));

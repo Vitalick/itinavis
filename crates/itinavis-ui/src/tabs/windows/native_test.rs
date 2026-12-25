@@ -22,14 +22,14 @@ use windows_sys::Win32::{
 };
 
 #[test]
-#[ignore = "Run alone on a Windows desktop. Opens three temporary, visible windows."]
+#[ignore = "Run alone on a Windows desktop. Opens two temporary, visible windows."]
 fn captured_tab_release_moves_between_native_windows() {
     check_drag(true);
 }
 
 #[test]
 #[ignore = "Run alone on Windows. Sends a forwarded release directly to the second test window."]
-fn forwarded_tab_release_moves_between_windows_and_detaches() {
+fn forwarded_release_transfers_the_last_tab_and_moves_its_window() {
     check_drag(false);
 }
 
@@ -150,9 +150,6 @@ fn begin_drag(
         }
         win.render_frame(cx);
     }
-    if !Workspace::drag_placeholder_visible(cx) {
-        return Err("No desktop placeholder during captured tab drag".into());
-    }
     Ok(())
 }
 
@@ -168,9 +165,6 @@ fn release(win: &mut Window, end: Point<gpui_kit::Pixels>, cx: &mut App) -> Resu
     );
     if cx.has_active_drag() {
         return Err("Active drag survived mouse-up".into());
-    }
-    if Workspace::drag_placeholder_visible(cx) {
-        return Err("Desktop placeholder survived mouse-up".into());
     }
     Ok(())
 }
@@ -322,42 +316,35 @@ fn run(captured_release: bool) -> Result<(), String> {
                 }
                 wait_for_pair(right, left, original, true, cx).await?;
                 let source = right;
-                // Release above both title bars. No third window exists until
-                // the source handles this drop. The newly created window must
-                // receive just the original live pane, with no placeholder.
+                // The only remaining tab moves its own window, including when
+                // the pointer travels beyond the original client rectangle.
+                let origin = cx
+                    .update_window(source.0, |_, win, cx| {
+                        let origin = win.bounds().origin;
+                        let p = point(px(120.), px(-36.));
+                        begin_drag(&source.1, p, win, cx)?;
+                        let end = win
+                            .find(("tab", source.1.read(cx).active))
+                            .bounds()
+                            .center();
+                        release(win, end, cx)?;
+                        Ok::<_, String>(origin)
+                    })
+                    .map_err(|e| e.to_string())??;
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
                 cx.update_window(source.0, |_, win, cx| {
-                    let mut end = POINT {
-                        x: 100,
-                        y: -(win.scale_factor() * 64.).round() as i32,
-                    };
-                    // SAFETY: the source is live and end is stack-owned.
-                    if unsafe { ClientToScreen(hwnd(win)?, &mut end) } == 0 {
-                        return Err("Could not locate space outside the windows".into());
-                    }
-                    drag(&source.1, end, win, cx)
+                    assert_ne!(win.bounds().origin, origin);
+                    assert_eq!(Workspace::workspaces(cx).count(), 1);
+                    assert_eq!(
+                        source.1.read(cx).files[&source.1.read(cx).active]
+                            .pane
+                            .entity_id(),
+                        original
+                    );
                 })
-                .map_err(|e| e.to_string())??;
-                let deadline = Instant::now() + Duration::from_secs(5);
-                let detached = loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(50))
-                        .await;
-                    if let Some(window) = cx.update(|cx| {
-                        let registry = cx.global::<super::Windows>();
-                        let new = registry
-                            .0
-                            .iter()
-                            .find(|t| t.handle != left.0 && t.handle != right.0)?;
-                        Some((new.handle, new.owner.upgrade()?))
-                    }) {
-                        break window;
-                    }
-                    if Instant::now() >= deadline {
-                        return Err("Outside release failed to open a new window".into());
-                    }
-                };
-                wait_for_pair(&detached, source, original, true, cx).await?;
-                active.push(detached);
+                .map_err(|e| e.to_string())?;
                 Ok::<_, String>(())
             }
             .await;

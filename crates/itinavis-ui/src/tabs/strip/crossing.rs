@@ -7,14 +7,16 @@ impl DockDrag {
     fn finish(cx: &mut App) {
         // GPUI may hold onto the rendered badge until the next frame, which
         // won't arrive if this window just sent its final tab elsewhere.
-        #[cfg(windows)]
         if let Some(badge) = cx.global::<Self>().badge.upgrade() {
-            badge.update(cx, |b, _| b.placeholder = None);
+            badge.update(cx, |b, cx| {
+                b.close_preview(cx);
+                b.whole = None;
+            });
         }
         Self::show_target(None, cx);
     }
 
-    pub(super) fn show_target(next: Option<(AnyWindowHandle, Bounds<Pixels>)>, cx: &mut App) {
+    pub(super) fn show_target(next: Option<ForeignTarget>, cx: &mut App) {
         let Some(drag) = cx.try_global::<Self>() else {
             return;
         };
@@ -27,43 +29,72 @@ impl DockDrag {
         {
             cx.notify(source.owner.entity_id());
         }
-        for (window, _) in old.into_iter().chain(next) {
-            if let Some(target) = Target::for_handle(window, cx) {
+        for window in old.into_iter().chain(next) {
+            if let Some(target) = Target::for_handle(window.handle, cx) {
                 cx.notify(target.owner.entity_id());
             }
         }
     }
 
-    fn destination(win: &mut Window, p: Point<Pixels>, cx: &mut App) -> Release {
-        if win.window_handle() == cx.global::<Self>().origin {
-            Release::resolve(win, p, cx)
+    fn resolve(win: &Window, p: Point<Pixels>, cx: &mut App) -> Release {
+        let drag = cx.global::<Self>();
+        let preview = drag
+            .badge
+            .upgrade()
+            .and_then(|b| b.read(cx).detach.as_ref()?.handle());
+        Release::resolve(win, p, drag.whole_window, preview, cx)
+    }
+
+    pub(super) fn follow(win: &mut Window, p: Point<Pixels>, cx: &mut App) {
+        let drag = cx.global::<Self>();
+        let Some(badge) = drag.badge.upgrade() else {
+            return;
+        };
+        let local = drag.origin == win.window_handle();
+        let drop = if local {
+            Self::resolve(win, p, cx)
         } else if let Some(target) = Target::for_handle(win.window_handle(), cx) {
             target.at(p, win, cx)
         } else {
-            Release::Here
-        }
+            return;
+        };
+        badge.update(cx, |b, cx| {
+            if let Some(whole) = &b.whole {
+                if local && !matches!(drop, Release::Window(..)) {
+                    whole.follow(win, p);
+                }
+            } else if let Release::Outside(Some(pos)) = drop {
+                b.show_preview(pos, cx);
+            } else {
+                b.close_preview(cx);
+            }
+        });
+        Self::show_target(
+            match drop {
+                Release::Window(target, _, area, pointer) => Some(ForeignTarget {
+                    handle: target.handle,
+                    area,
+                    pointer,
+                }),
+                _ => None,
+            },
+            cx,
+        );
     }
 }
 
 impl Workspace {
-    #[cfg(all(test, windows))]
-    pub(in crate::tabs) fn drag_placeholder_visible(cx: &App) -> bool {
-        cx.try_global::<DockDrag>()
-            .and_then(|d| d.badge.upgrade())
-            .is_some_and(|b| {
-                b.read(cx)
-                    .placeholder
-                    .as_ref()
-                    .is_some_and(placeholder::Placeholder::visible)
-            })
-    }
-
     pub(crate) fn cancel_tab_capture(win: &mut Window, cx: &mut App) {
         if cx.has_active_drag()
             && cx
                 .try_global::<DockDrag>()
                 .is_some_and(|d| d.origin == win.window_handle() && d.badge.upgrade().is_some())
         {
+            if let Some(badge) = cx.global::<DockDrag>().badge.upgrade()
+                && let Some(whole) = &badge.read(cx).whole
+            {
+                whole.restore(win);
+            }
             DockDrag::finish(cx);
             cx.stop_active_drag(win);
         }
@@ -78,30 +109,7 @@ impl Workspace {
                 return;
             }
             if let Drag::Tab(_) = event.drag(cx) {
-                #[cfg(windows)]
-                if let Some(badge) = cx.global::<DockDrag>().badge.upgrade() {
-                    let p = event.event.position;
-                    let outside = !Bounds::new(Point::default(), win.viewport_size()).contains(&p);
-                    if outside || badge.read(cx).placeholder.is_some() {
-                        badge.update(cx, |b, cx| {
-                            if outside {
-                                placeholder::Placeholder::follow(
-                                    &mut b.placeholder,
-                                    win,
-                                    p,
-                                    cx.theme().is_dark(),
-                                );
-                            } else {
-                                b.placeholder = None;
-                            }
-                        });
-                    }
-                }
-                let next = match DockDrag::destination(win, event.event.position, cx) {
-                    Release::Window(target, _, area) => Some((target.handle, area)),
-                    _ => None,
-                };
-                DockDrag::show_target(next, cx);
+                DockDrag::follow(win, event.event.position, cx);
             }
         })
         .capture_any_mouse_up(cx.listener(Self::finish_window_drag))
@@ -120,18 +128,30 @@ impl Workspace {
         };
         let origin = drag.origin;
         let here = origin == win.window_handle();
-        if here && Bounds::new(Point::default(), win.viewport_size()).contains(&e.position) {
+        let whole = drag.whole_window;
+        if here
+            && !whole
+            && Bounds::new(Point::default(), win.viewport_size()).contains(&e.position)
+        {
             DockDrag::finish(cx);
             return; // Normal in-window split, merge or reorder.
         }
         let source = drag.source;
         let drop = if here {
-            Release::resolve(win, e.position, cx)
+            DockDrag::resolve(win, e.position, cx)
         } else if let Some(target) = Target::for_handle(win.window_handle(), cx) {
             let (to, area) = self.landing(e.position, win.viewport_size());
-            Release::Window(target, to, area)
+            Release::Window(target, to, area, e.position)
         } else {
             Release::Here
+        };
+        let preview = if here && matches!(drop, Release::Outside(_)) {
+            cx.global::<DockDrag>()
+                .badge
+                .upgrade()
+                .and_then(|badge| badge.update(cx, |b, _| b.detach.take()?.handle()))
+        } else {
+            None
         };
         DockDrag::finish(cx);
         cx.stop_active_drag(win);
@@ -139,13 +159,20 @@ impl Workspace {
         let Drag::Tab(tab) = source else { return };
         if here {
             match drop {
-                Release::Outside(pos) => self.new_window_at(Some(tab), pos, win, cx),
-                Release::Window(target, to, _) => {
+                Release::Outside(_) if whole => {}
+                Release::Outside(pos) => {
+                    if let Some(handle) = preview {
+                        self.drop_into_preview(tab, handle, win, cx);
+                    } else {
+                        self.new_window_at(Some(tab), pos, win, cx);
+                    }
+                }
+                Release::Window(target, to, ..) => {
                     self.transfer_to_window(tab, &target, to, win, cx)
                 }
                 Release::Here => {}
             }
-        } else if let Release::Window(target, to, _) = drop
+        } else if let Release::Window(target, to, ..) = drop
             && let Some(source) = Target::for_handle(origin, cx)
         {
             // On platforms forwarding the release to the destination, wait

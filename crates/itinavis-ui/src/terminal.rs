@@ -975,6 +975,30 @@ pub(crate) fn preview_with(appearance: &Appearance, palette: &Palette, cx: &App)
         .text_color(rgb(palette.plain().foreground()))
 }
 
+impl Shell {
+    /// Paint the current screen in a drag window without rebinding focus,
+    /// consuming unread output or resizing the live PTY.
+    pub(crate) fn drag_preview(&self, win: &Window, cx: &App) -> Div {
+        if self.locked() {
+            return div().child(label("terminal.lock.locked"));
+        }
+        let palette = self.appearance.palette(self.scheme, cx);
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .bg(rgb(palette.plain().background()))
+            .child(frame::Display::default().view(
+                self.parser.screen(),
+                !self.closed,
+                &palette,
+                self.pointer.selected,
+                &self.appearance,
+                win,
+            ))
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A detached tab can be drawn once more by the previous window.

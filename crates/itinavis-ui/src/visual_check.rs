@@ -533,7 +533,7 @@ fn workspace_snapshots(sample: Sample) {
                                 assert!(cx.has_active_drag());
                                 let title = win.find("tab-drag-title").bounds();
                                 assert!(title.contains(&position), "{title:?} at {position:?}");
-                                assert!((title.size.width - tab.size.width).abs() <= px(1.));
+                                assert!(title.size.width >= tab.size.width - px(1.));
                                 assert!(win.find(("floating-tab", 0usize)).visible());
                                 let image = win.render_to_image();
                                 // At the lower right the nearest caption edge must

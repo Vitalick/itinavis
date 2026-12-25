@@ -2,6 +2,8 @@
 use super::*;
 use std::{cell::RefCell, rc::Rc};
 
+pub(in crate::tabs) const INSERTION_WIDTH: Pixels = px(4.);
+
 #[derive(Clone, Copy)]
 pub(in crate::tabs) struct Landing {
     pub(in crate::tabs) group: PaneId,
@@ -22,7 +24,7 @@ impl Landing {
 pub(in crate::tabs) enum Release {
     Here,
     Outside(Option<(WindowBounds, DisplayId)>),
-    Window(Target, Option<Landing>, Bounds<Pixels>),
+    Window(Target, Option<Landing>, Bounds<Pixels>, Point<Pixels>),
 }
 
 #[derive(Default)]
@@ -132,8 +134,8 @@ impl Workspace {
                 let x =
                     before.map_or_else(|| area.tabs.last().unwrap().1.right(), |(_, r)| r.left());
                 let marker = Bounds::new(
-                    point(x - px(2.), first.top()),
-                    size(px(4.), first.size.height),
+                    point(x - INSERTION_WIDTH * 0.5, first.top()),
+                    size(INSERTION_WIDTH, first.size.height),
                 );
                 return (Some(to), marker);
             }
@@ -182,7 +184,7 @@ impl Target {
             return Release::Here;
         };
         let (to, area) = owner.read(cx).landing(p, win.viewport_size());
-        Release::Window(self.clone(), to, area)
+        Release::Window(self.clone(), to, area, p)
     }
 }
 
@@ -199,12 +201,18 @@ fn placement(screen: &dyn PlatformDisplay, p: Point<Pixels>) -> (WindowBounds, D
 }
 
 impl Release {
-    pub(in crate::tabs) fn resolve(win: &Window, p: Point<Pixels>, cx: &mut App) -> Self {
-        if Bounds::new(Point::default(), win.viewport_size()).contains(&p) {
+    pub(in crate::tabs) fn resolve(
+        win: &Window,
+        p: Point<Pixels>,
+        moving_window: bool,
+        preview: Option<AnyWindowHandle>,
+        cx: &mut App,
+    ) -> Self {
+        if !moving_window && Bounds::new(Point::default(), win.viewport_size()).contains(&p) {
             return Self::Here;
         }
         #[cfg(windows)]
-        if let Some(result) = native::resolve(win, p, cx) {
+        if let Some(result) = native::resolve(win, p, moving_window, preview, cx) {
             return result;
         }
         // Some platforms deliver the release directly to the destination.
@@ -214,7 +222,7 @@ impl Release {
             cursor.y += win.bounds().size.height - win.viewport_size().height;
         }
         for handle in cx.window_stack().unwrap_or_default() {
-            if handle == win.window_handle() {
+            if handle == win.window_handle() || Some(handle) == preview {
                 continue;
             }
             let hit = handle.update(cx, |_, other, cx| {
@@ -246,12 +254,15 @@ mod native {
     use super::*;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::{
-        Foundation::{HWND, POINT},
+        Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::{
             ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
             MonitorFromPoint, ScreenToClient,
         },
-        UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint},
+        UI::WindowsAndMessaging::{
+            GA_ROOT, GW_HWNDNEXT, GetAncestor, GetWindow, GetWindowRect, IsIconic, IsWindowVisible,
+            WindowFromPoint,
+        },
     };
 
     fn hwnd(win: &Window) -> Option<HWND> {
@@ -261,7 +272,37 @@ mod native {
         }
     }
 
-    pub(super) fn resolve(win: &Window, pt: Point<Pixels>, cx: &mut App) -> Option<Release> {
+    // The following frame may cover the receiver. Look behind just that frame,
+    // respecting unrelated desktop windows and the actual stacking order.
+    fn behind(frame: HWND, p: POINT) -> HWND {
+        let mut current = frame;
+        let mut rect = RECT::default();
+        // SAFETY: user32 validates each borrowed handle, rect is stack-owned.
+        // Bound the walk even if the desktop is restacked during hit testing.
+        unsafe {
+            for _ in 0..512 {
+                current = GetWindow(current, GW_HWNDNEXT);
+                if current.is_null()
+                    || (IsWindowVisible(current) != 0
+                        && IsIconic(current) == 0
+                        && GetWindowRect(current, &mut rect) != 0
+                        && (rect.left..rect.right).contains(&p.x)
+                        && (rect.top..rect.bottom).contains(&p.y))
+                {
+                    return current;
+                }
+            }
+        }
+        std::ptr::null_mut()
+    }
+
+    pub(super) fn resolve(
+        win: &Window,
+        pt: Point<Pixels>,
+        moving_window: bool,
+        preview: Option<AnyWindowHandle>,
+        cx: &mut App,
+    ) -> Option<Release> {
         let source = hwnd(win)?;
         let mut point_px = POINT {
             x: (f32::from(pt.x) * win.scale_factor()).round() as i32,
@@ -272,7 +313,15 @@ mod native {
         if unsafe { ClientToScreen(source, &mut point_px) } == 0 {
             return Some(Release::Here);
         }
-        let top = unsafe { GetAncestor(WindowFromPoint(point_px), GA_ROOT) };
+        let mut top = unsafe { GetAncestor(WindowFromPoint(point_px), GA_ROOT) };
+        let covered = preview.is_some_and(|handle| {
+            handle
+                .update(cx, |_, other, _| hwnd(other) == Some(top))
+                .unwrap_or(false)
+        });
+        if covered || (moving_window && top == source) {
+            top = behind(top, point_px);
+        }
         if source == top {
             return Some(Release::Here);
         }

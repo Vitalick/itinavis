@@ -23,8 +23,8 @@ enum TabLayout {
 
 struct Badge {
     preview: DragPreview,
-    #[cfg(windows)]
-    placeholder: Option<placeholder::Placeholder>,
+    detach: Option<Rc<detach::Detach>>,
+    whole: Option<motion::WholeWindow>,
 }
 
 mod crossing;
@@ -34,8 +34,8 @@ use drag_preview::DragPreview;
 mod equalize;
 mod grid;
 pub(crate) use divider::DividerDrag;
-#[cfg(windows)]
-mod placeholder;
+mod detach;
+mod motion;
 mod receive;
 mod scroll;
 pub(super) use scroll::TabScroll;
@@ -76,11 +76,19 @@ fn insertion(tabs: &[Bounds<Pixels>], x: Pixels) -> usize {
     tabs.partition_point(|tab| tab.center().x < x)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct ForeignTarget {
+    handle: AnyWindowHandle,
+    area: Bounds<Pixels>,
+    pointer: Point<Pixels>,
+}
+
 struct DockDrag {
     origin: AnyWindowHandle,
-    foreign: Cell<Option<(AnyWindowHandle, Bounds<Pixels>)>>,
+    foreign: Cell<Option<ForeignTarget>>,
     badge: WeakEntity<Badge>,
     source: Drag,
+    whole_window: bool,
     moving: Vec<TabId>,
     stationary: Option<PaneId>,
     // Measure the whole pane before its child hit regions are prepainted.
@@ -144,12 +152,35 @@ impl Badge {
         source: Drag,
         moving: Vec<TabId>,
         stationary: Option<PaneId>,
-        win: &Window,
+        win: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
+        let whole = match &preview {
+            DragPreview::Tabs {
+                owner,
+                bounds,
+                offset,
+                ..
+            } if owner.upgrade().is_some_and(|w| w.read(cx).files.len() == 1) => {
+                Some(motion::WholeWindow::new(win, bounds.origin + *offset))
+            }
+            _ => None,
+        };
+        let whole_window = whole.is_some();
         let badge = cx.new(|cx| {
             let id = cx.entity_id();
-            cx.on_release(move |_, cx| {
+            cx.on_release(move |badge: &mut Self, cx| {
+                badge.close_preview(cx);
+                if let Some(whole) = badge.whole.take()
+                    && let Some(drag) = cx
+                        .try_global::<DockDrag>()
+                        .filter(|d| d.badge.entity_id() == id)
+                {
+                    let origin = drag.origin;
+                    cx.defer(move |cx| {
+                        let _ = origin.update(cx, |_, win, _| whole.restore(win));
+                    });
+                }
                 if cx
                     .try_global::<DockDrag>()
                     .is_some_and(|d| d.badge.entity_id() == id)
@@ -160,8 +191,8 @@ impl Badge {
             .detach();
             Self {
                 preview,
-                #[cfg(windows)]
-                placeholder: None,
+                detach: None,
+                whole,
             }
         });
         cx.set_global(DockDrag {
@@ -169,6 +200,7 @@ impl Badge {
             foreign: Cell::new(None),
             badge: badge.downgrade(),
             source,
+            whole_window,
             moving,
             stationary,
             pane: Cell::default(),
@@ -179,6 +211,11 @@ impl Badge {
             slides: RefCell::default(),
             receivers: RefCell::default(),
         });
+        if matches!(source, Drag::Tab(_)) {
+            // The threshold-crossing event can already be outside the window.
+            // No second mouse move is required to begin the preview.
+            DockDrag::follow(win, win.mouse_position(), cx);
+        }
         badge
     }
 
@@ -198,21 +235,19 @@ impl Render for Badge {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let drag = cx.global::<DockDrag>();
         let local = drag.origin == win.window_handle();
+        let whole = drag.whole_window;
+        let foreign = drag
+            .foreign
+            .get()
+            .filter(|t| t.handle == win.window_handle());
         let target = if local {
             drag.target.take()
         } else {
-            drag.foreign
-                .get()
-                .filter(|(w, _)| *w == win.window_handle())
-                .map(|(_, rect)| rect)
+            foreign.map(|t| t.area)
         };
-        let pointer = win.mouse_position();
+        let pointer = foreign.map_or_else(|| win.mouse_position(), |t| t.pointer);
         let viewport = win.viewport_size();
         let inside = Bounds::new(Point::default(), viewport).contains(&pointer);
-        let external = local && !inside && matches!(drag.source, Drag::Tab(_));
-        #[cfg(windows)]
-        let external = external && self.placeholder.is_none();
-
         div()
             .when_some(target, |d, target| {
                 // A single, pointer-transparent outline can move between panes
@@ -240,41 +275,8 @@ impl Render for Badge {
                     .inset_0(),
                 )
             })
-            // Compositors without a desktop popup still get a compact marker
-            // attached to the nearest edge of the source window.
-            .when(external, |d| {
-                d.child(
-                    anchored()
-                        .position(point(
-                            pointer.x.clamp(px(0.), viewport.width),
-                            pointer.y.clamp(px(0.), viewport.height),
-                        ))
-                        .snap_to_window_with_margin(px(5.))
-                        .child(
-                            div()
-                                .id("tab-drag-placeholder")
-                                .test_support()
-                                .w(px(128.))
-                                .h(px(76.))
-                                .rounded_md()
-                                .shadow_md()
-                                .bg(cx.theme().popover.opacity(0.9))
-                                .p_2()
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .children([42., 100., 77., 59.].map(|w| {
-                                    div()
-                                        .w(px(w))
-                                        .h(px(6.))
-                                        .rounded_sm()
-                                        .bg(cx.theme().popover_foreground.opacity(0.35))
-                                })),
-                        ),
-                )
-            })
-            .when(local && inside, |d| {
-                d.children(self.preview.render(win, cx))
+            .when((local && inside && !whole) || foreign.is_some(), |d| {
+                d.children(self.preview.render(pointer, foreign, win, cx))
             })
     }
 }
@@ -301,12 +303,15 @@ impl Workspace {
             return None;
         };
         if drag.origin != win.window_handle()
+            || drag.whole_window
             || drag.badge.upgrade().is_none()
             || !self.groups[&group].tabs.contains(&tab)
         {
             return None;
         }
-        let elsewhere = drag.foreign.get().is_some()
+        let elsewhere = !Bounds::new(Point::default(), win.viewport_size())
+            .contains(&win.mouse_position())
+            || drag.foreign.get().is_some()
             || self
                 .landing(win.mouse_position(), win.viewport_size())
                 .0
@@ -473,6 +478,20 @@ impl Workspace {
         view.truncate().child(name).into_any_element()
     }
 
+    fn full_tab_width(&self, id: TabId, win: &Window, cx: &App) -> Pixels {
+        let rem = win.rem_size();
+        let slot = &self.files[&id];
+        let tag = slot
+            .tab_badge(cx)
+            .map_or(px(0.), |b| text_width(win, b.tag, rem * 0.625) + rem);
+        let extra = if slot.privilege_marker(cx).is_some() || slot.connection_number > 1 {
+            rem
+        } else {
+            px(0.)
+        };
+        text_width(win, &self.display_name(id, cx), rem * 0.75) + tag + rem * 4.75 + extra
+    }
+
     fn active_tab_indicator(&self, cx: &App) -> Div {
         div()
             .absolute()
@@ -617,7 +636,9 @@ impl Workspace {
             .when(selected, |d| {
                 d.text_color(cx.theme().tab_active_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(focused, |d| d.child(self.active_tab_indicator(cx)))
+                    .when(focused && !floating, |d| {
+                        d.child(self.active_tab_indicator(cx))
+                    })
             })
             .when(marked, |d| {
                 d.when(!floating, |d| d.bg(cx.theme().foreground.opacity(0.06)))
@@ -656,11 +677,19 @@ impl Workspace {
                         || self.locked(id, cx)),
                 |d| {
                     if marked && !slot.pinned && !self.locked(id, cx) {
-                        return d.child(
-                            Icon::new(IconName::Check)
-                                .small()
-                                .text_color(cx.theme().muted_foreground),
-                        );
+                        return d
+                            .child(
+                                Icon::new(IconName::Check)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
+                            .when(floating && !slot.terminal_tab, |d| {
+                                if icon == assets::IconName::Folder {
+                                    d.child(slot.pane.read(cx).current_folder_icon())
+                                } else {
+                                    d.child(Icon::new(icon).small())
+                                }
+                            });
                     }
                     if icon == assets::IconName::Folder {
                         d.child(slot.pane.read(cx).current_folder_icon())
@@ -764,7 +793,6 @@ impl Workspace {
                         grabbed: id,
                         bounds,
                         offset: press - bounds.origin,
-                        compact,
                     };
                     cx.stop_propagation();
                     win.refresh();
@@ -1009,6 +1037,7 @@ impl Workspace {
                 cx.has_active_drag()
                     && drag.origin == win.window_handle()
                     && drag.badge.upgrade().is_some()
+                    && !drag.whole_window
                     && matches!(drag.source, Drag::Tab(t) if data.tabs.contains(&t))
             })
             .map_or(&[][..], |d| d.moving.as_slice());
@@ -1032,22 +1061,7 @@ impl Workspace {
                 // Equal widths stop growing once the longest visible title fits.
                 TabWidth::Equal => order
                     .iter()
-                    .map(|&id| {
-                        let slot = &self.files[&id];
-                        let tag = slot
-                            .tab_badge(cx)
-                            .map_or(px(0.), |b| text_width(win, b.tag, rem * 0.625) + rem);
-                        let extra =
-                            if slot.privilege_marker(cx).is_some() || slot.connection_number > 1 {
-                                rem
-                            } else {
-                                px(0.)
-                            };
-                        text_width(win, &self.display_name(id, cx), rem * 0.75)
-                            + tag
-                            + rem * 4.75
-                            + extra
-                    })
+                    .map(|&id| self.full_tab_width(id, win, cx))
                     .fold(rem * 6., Pixels::max),
             };
             for (index, &tab) in order.iter().enumerate() {
