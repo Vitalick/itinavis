@@ -348,6 +348,15 @@ Before implementing the Docker plugin, check whether the [plugin SDK](PLUGINS.md
 
 Reuse the filesystem and SSH APIs. Add only the missing operations to the SDK in this release. If an incompatible change is necessary, document which plugins it affects and how to migrate them.
 
+### Register sidebar sections through the plugin SDK
+
+The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
+
+- Let a native plugin register a button and its panel alongside the two built-in lists. The plugin supplies a stable ID, localized title, icon, list or tree and actions for its items. The app renders the section and handles keyboard navigation, pinning and visibility.
+- Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
+
+**Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
+
 ### Open Docker locally or on a server
 
 Add a native plugin that exposes a virtual **Docker** folder. Users can inspect the selected host without typing commands. A possible library name is `multi-docker` if the plugin provides both filesystem and terminal features.
@@ -355,6 +364,8 @@ Add a native plugin that exposes a virtual **Docker** folder. Users can inspect 
 - On Windows, Linux and macOS, open Docker from a local file pane even when the SSH plugin is disabled.
 - From an SSH terminal or SFTP tab, use the existing SSH connection to check the current user's access to Docker on that server. Show the host in the file pane so users can distinguish local and remote resources with the same name.
 - If the server only allows SFTP, Docker is unavailable or the user lacks permission, explain why the folder cannot open. Keep the current session usable.
+
+One option is to add a **Docker** button next to **Server list** and **Saved commands** in the sidebar. Show the computer name for a local tab or the server name for an SSH or SFTP tab. Below it, show a tree with **Containers**, **Images** and **Volumes**. Selecting an item in the tree opens its folder in a file pane.
 
 ### Browse containers, images and volumes
 
