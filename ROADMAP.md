@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **IN PROGRESS** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.3 - Terminal controls
 
+**IN PROGRESS**
+
 ### UAC prompt for all-users updates on Windows
+
+**IN PROGRESS**
 
 On an installation set up **For all users**, the update from 0.5.1 to 0.5.2 failed again with Windows Installer error `1639` (“Invalid command line argument”). Selecting **Install and restart** did not bring up a UAC prompt. The installed version, 0.5.1, supplies the MSI arguments. The fix for paths containing spaces applies to updates started from 0.5.2 or later.
 
@@ -27,11 +31,15 @@ Fix how Itinavis launches the installer so Windows displays a UAC prompt when el
 
 ### Special symbols and emoji in the terminal
 
+**IN PROGRESS**
+
 On macOS, the Itinavis shell prompt shows a boxed question mark instead of the Git branch icon before `master`. Some emoji are also missing. Check Powerline symbols, shell font icons, arrows and emoji. Use a suitable installed fallback when the selected font lacks a glyph. Keep adjacent characters aligned to the grid, the cursor in place and the original text intact when copied.
 
 **Verification.** Open the same Git directory in Itinavis and macOS Terminal with the same shell settings, prompt theme and font. Compare the icon before `master` and the prompt separators. In local and SSH terminals, check `AB`, `A🙂B` and `A👩‍💻B` at different font sizes. Compare the copied text with the original.
 
 ### Fewer buttons in all tabs, panes and dialogs
+
+**IN PROGRESS**
 
 In every layout, remove **New tab** and the expand/restore toggle wherever they appear on toolbars inside tabs, panes and dialogs.
 
@@ -44,11 +52,15 @@ In every layout, remove **New tab** and the expand/restore toggle wherever they 
 
 ### One active pane indicator for files and terminals
 
+**IN PROGRESS**
+
 The line on the current tab marks the active pane. Local and SSH terminals also highlight their left edge when they have keyboard focus. File panes have no such stripe. Try removing the terminal stripe and using the same tab indicator for both. Keep it on the top edge for tabs above the pane and on the bottom edge for tabs below it.
 
 **Verification.** Open a file pane beside two terminals. Move focus between the panes and the command bar. Check that the line marks only the active pane’s current tab and that it is clear which field or terminal will receive keystrokes. Hide the tab strip and check keyboard focus again before removing the stripe permanently.
 
 ### Shell names in local terminal tab titles
+
+**IN PROGRESS**
 
 Use the name of the shell launched for each local terminal as its default tab title. Keep custom tab titles and the numbering of tabs that run the same shell.
 
@@ -59,11 +71,15 @@ Use the name of the shell launched for each local terminal as its default tab ti
 
 ### Show the Windows shell name before launch
 
+**IN PROGRESS**
+
 The **+** and **File > New tab** menus only say **Local terminal**. Show which shell will launch, using the same name as the default tab title. If the saved shell is unavailable, show the name of the shell that will open instead. Keep the shell picker available through **Ctrl+Alt+P**.
 
 **Verification.** On Windows, use **Ctrl+Alt+P** to select **CMD**, enable **Remember the shell and emulation** and start the terminal. Check that both menus show **CMD** and that choosing it opens a **CMD** tab. Repeat with PowerShell.
 
 ### Command bar and recipient picker
+
+**IN PROGRESS**
 
 - Keep three labeled controls visible in the bottom bar even with one terminal open. Right-clicking the bar should also open a menu with the same settings.
 - **Recipients** - add a dropdown arrow and label the button with the server name for one recipient (`Recipients · build-01 ▾`) or the number of terminals for several (`Recipients · 3 terminals ▾`). List all selected names at the top of the picker.
@@ -73,6 +89,8 @@ The **+** and **File > New tab** menus only say **Local terminal**. Show which s
 Arrange recipient groups by pane position in the workspace. Replace internal labels such as “Group 19” with the pane location and show the pane color if set. For a partial selection, show the count, for example `2 of 3`.
 
 ### Changing recipients during direct input
+
+**IN PROGRESS**
 
 Let users change recipients without leaving direct input mode. Keep the selection when the mode is turned off.
 
@@ -85,11 +103,15 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 ### Saved commands sidebar design
 
+**IN PROGRESS**
+
 **Saved commands** currently shows four entries per page. Folder names are part of each label, and the editor opens in place of the list. Start with the [folder tree and separate preview](docs/images/roadmap/sidebar-trees.webp). Keep one row per command so a long script leaves room to browse other names.
 
 Before implementation, try the layout with **Server list** pinned above it, a multiline command and a parameter prompt. Keep editing inside **Saved commands** without changing the workspace width. Keep the selected command and its folder visible while reading the command.
 
 ### Finding and using saved commands
+
+**IN PROGRESS**
 
 - Implement the chosen layout. Show the folder structure of existing names such as `Git/Status`. Keep commands without a folder easy to find. Search names and command text across folders and show the folder for each match.
 - Keep creating and editing templates separate from using them. Show the full command below the tree with line breaks, indentation and scrolling. Keep the parameter field near **Insert into draft** when needed. Preserve the text and line breaks in the draft and leave it unsent.
@@ -98,6 +120,8 @@ Before implementation, try the layout with **Server list** pinned above it, a mu
 **Verification.** In a narrow sidebar, find two commands named `Status` in different folders. Choose the multiline one, insert it into a draft and compare every line with the preview. Clear the search and check that the same command is still selected in its folder.
 
 ### Prompts for saved command parameters
+
+**IN PROGRESS**
 
 Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
 
