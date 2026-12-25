@@ -179,7 +179,7 @@ Long rows of text buttons take space away from the document when they wrap. Befo
 
 ### Disk usage analyzer
 
-**CHECKING**
+**DONE**
 
 - Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
 - Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
@@ -188,7 +188,7 @@ Long rows of text buttons take space away from the document when they wrap. Befo
 
 - [x] Windows - 0.5.4 debug, two changed branches matched a full scan. An unmarked branch, zoom and cursor were preserved.
 - [x] Linux - 0.5.4 debug in Docker, checked Unix directory identities. Two paths to the same folder counted once, while separate folders with hard links remained distinct.
-- [ ] macOS - on APFS rescan two branches with a shared directory, compare counts and bytes with a full scan and check that the directory is counted once.
+- [x] macOS - 0.5.4 debug on APFS, rescanned two changed branches via `/System/Volumes/Data`. The tree matched a full scan via `/private` with 7 bytes, 2 files and 4 folders. The shared directory counted once.
 
 ## 0.5.5 - Documentation and screenshots
 

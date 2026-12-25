@@ -199,6 +199,50 @@ fn rescan_folders_replaces_only_the_marked_branches_and_folds_all_parents() {
     assert!(old.rescan_folders(&root, 0, &ids, &scan).is_err());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "Requires /private and its APFS Data volume path"]
+fn rescan_folders_recognizes_the_same_directory_through_apfs_firmlinks() {
+    let temp = tempfile::tempdir_in("/private/tmp").unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let data =
+        root.at(Path::new("/System/Volumes/Data").join(root.path.strip_prefix("/").unwrap()));
+    let shared = root.path.join("left/shared");
+    let alias = data.path.join("left/shared");
+    fs::create_dir_all(&shared).unwrap();
+    fs::create_dir(root.path.join("right")).unwrap();
+    assert_eq!(
+        directory_id(&shared).unwrap(),
+        directory_id(&alias).unwrap()
+    );
+    std::os::unix::fs::symlink(&alias, root.path.join("right/shared")).unwrap();
+    fs::write(shared.join("one"), b"a").unwrap();
+    let old = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+
+    fs::write(shared.join("one"), b"abcd").unwrap();
+    fs::write(root.path.join("right/two"), b"xyz").unwrap();
+    let selected = old.nodes[0].children.iter().copied().collect();
+    let mut updated = old
+        .rescan_folders(&data, 0, &selected, &Scan::default())
+        .unwrap();
+    let full = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    assert_eq!(updated.progress, full.progress);
+    assert_eq!(snapshot(&updated), snapshot(&full));
+    let totals = updated.progress;
+    assert_eq!((totals.bytes, totals.files, totals.folders), (7, 2, 4));
+    // The link is excluded. A subsequent visit through the firmlink must also
+    // recognize the directory already indexed through the Data volume.
+    assert!(
+        updated
+            .visit_directory(&shared, &mut HashMap::new())
+            .unwrap()
+            .is_none()
+    );
+}
+
 #[test]
 fn nested_folders_include_empty_ones_and_non_ascii_names() {
     let temp = tempfile::tempdir().unwrap();
