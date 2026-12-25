@@ -260,6 +260,13 @@ Show what readers can do with two short examples. Give each a task heading, one 
 - **Copy a file to a server.** In the light theme, show a local folder and an SFTP folder side by side. Make it clear which file is selected, where it is going and where to see transfer progress.
 - **Run a command on several servers.** In the dark theme, show several SSH terminals, the selected recipients and the shared command bar. Use `hostname` to show how each server's response appears in its own pane.
 
+### GitHub repository description and topics
+
+When revising the README, prepare a short English **Description** and a list of **Topics** for the repository's **About** section. Share them separately in chat for the maintainer to paste into GitHub.
+
+- Lead with the dual-pane file manager and SSH client for Windows, macOS and Linux. Highlight working with local files, SFTP and S3 in one window and running a command on several servers at once.
+- Choose topics people would use to find the app, such as `file-manager`, `ssh-client` and `sftp-client`. Check the description and topics against the latest release so they cover only available features.
+
 ### User guide - how to complete a task
 
 - Rework the long sections of the existing [user guide](docs/USER_GUIDE.md). Start with a short walkthrough for first-time users and a table of contents organized by task. Split larger topics such as file management, connections, transfers and terminals into separate files under `docs/` as needed. Link each section back to the contents.
