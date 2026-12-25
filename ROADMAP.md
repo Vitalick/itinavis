@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **IN PROGRESS** · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -14,6 +14,8 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
 ## 0.5.4 - Settings and tools
+
+**IN PROGRESS**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -34,6 +36,8 @@ In 0.5.3, local and SSH terminals on all three platforms preserved the original 
 
 ### Finding a settings page
 
+**IN PROGRESS**
+
 In the dark theme, headings such as **Application** are easy to miss. In the light theme, adjacent groups of controls blend together. Use the [light](docs/images/roadmap/terminal-font-light.webp) and [dark](docs/images/roadmap/terminal-font-dark.webp) mockups to try the layout with all settings present. Compare how easily users can find a page and tell which controls belong together before implementing the layout.
 
 - Review every page in **Application**, **Extensions**, **File panes** and **Tools**. Group pages by the task they support. Move **Terminal** from **Tools** to **Application**. Keep search results and direct links to settings working after the move.
@@ -44,11 +48,15 @@ In the dark theme, headings such as **Application** are easy to miss. In the lig
 
 ### Compact controls in settings
 
+**IN PROGRESS**
+
 Use the same icon and selection conventions in settings and the editor toolbar. Start with **Terminal profiles > Font > Style**. Try a row of independent buttons for **Italic**, **Underline** and **Strikethrough**. Give each a styled letter, a short label and a checkmark when enabled. Show the combined effect in the preview. Keep font weight separate.
 
 Keep **Smooth text** as a separate checkbox below the style buttons. Preserve size, weight, spacing and all other controls even when a mockup omits them. Apply the same conventions to other groups where icons help users recognize the choices. Give each button an accessible name and a visible keyboard focus indicator.
 
 ### Search and samples in the terminal font picker
+
+**IN PROGRESS**
 
 On Windows, the list currently shows only font names. In **Terminal profiles > Font**, let users search installed monospaced fonts by part of the name. Show a sample beside each name in that font, using the same text throughout, for example `0O 1Il Aa {} ->`. Mark the current font and update the terminal preview on selection.
 
@@ -66,11 +74,15 @@ Today, users have to delete saved commands one at a time. Give **Saved commands*
 
 ### Number tab panes by position
 
+**IN PROGRESS**
+
 Fit the pane number inside the existing drag handle to the left of the tabs. Keep the handle and tab strip the same size and preserve dragging. Show the same number in **Recipients** so users can match each group of terminals to its pane.
 
 Start numbering at one in the top left of each window and continue left to right, row by row. In a four-pane grid the top row is **1, 2** and the bottom row is **3, 4**. Recalculate the numbers without gaps when panes are added, closed, moved or swapped. Keep recipients tied to the selected terminal sessions even when their pane numbers change.
 
 ### Choose command recipients from the tab strip
+
+**IN PROGRESS**
 
 The current **Direct input to selected tabs** action also switches the input mode. Let the command bar alone control whether users edit a draft or send keystrokes directly. Choosing recipients must leave the mode and draft intact and send nothing.
 
@@ -79,6 +91,8 @@ The current **Direct input to selected tabs** action also switches the input mod
 - Remove the keyboard button and the **×** with the selection count to the right of the tabs. Keep **Clear tab selection** in the context menu, the recipient indicators on individual tabs, their close buttons and the **+** button.
 
 ### Command recipient picker
+
+**IN PROGRESS**
 
 Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
 
@@ -91,6 +105,8 @@ Long names in the header and large buttons take up several lines. In the open **
 
 ### Choose what to import from SecureCRT XML
 
+**IN PROGRESS**
+
 The import preview lets users select individual servers, but a single checkbox controls all saved commands. Before importing, let users enable or skip each section independently and choose what to include within it.
 
 | Section | What users can select |
@@ -102,6 +118,8 @@ The import preview lets users select individual servers, but a single checkbox c
 Show the selection for each section in the import summary. Allow a commands-only import even when some servers need attention. Leave unchecked settings unchanged.
 
 ### Resolve name conflicts and choose a sign-in method per server
+
+**IN PROGRESS**
 
 The importer currently skips a server if its name is taken in the destination folder. It adds a number to a command name if the text differs. Let users resolve each conflict in the preview.
 
@@ -118,6 +136,8 @@ Long rows of text buttons take space away from the document when they wrap. Befo
 - Group file actions, editing, search and version comparison. Use consistent icon sizes and spacing. Make toggles such as **Wrap lines** show their state even without color. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
 
 ### Disk usage analyzer
+
+**IN PROGRESS**
 
 - Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
 - Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
