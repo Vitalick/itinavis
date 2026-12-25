@@ -249,7 +249,7 @@ impl Release {
         if cfg!(target_os = "macos") {
             cursor.y += win.bounds().size.height - win.viewport_size().height;
         }
-        for handle in cx.window_stack().unwrap_or_default() {
+        for handle in super::super::strip::motion::window_stack(win, cx) {
             if handle == win.window_handle() || Some(handle) == preview {
                 continue;
             }

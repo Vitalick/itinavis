@@ -5,6 +5,7 @@ use super::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, QuitMode, Settings, Target, Window,
     WindowBounds, Workspace, application, point, px, size,
 };
+use crate::tabs::strip::motion::PointerGrab;
 use gpui_kit::test::TestWindowExt;
 use std::{sync::mpsc, time::Duration};
 
@@ -74,6 +75,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
             cx.set_quit_mode(QuitMode::Explicit);
             let mut settings = Settings::read();
             settings.configured = true;
+            settings.command = true;
             settings.restore_layout = false;
             settings.tab_bar.hide_single = false;
             settings.show_tabs = true;
@@ -103,15 +105,24 @@ fn detach_return_and_move_last_tab_on_desktop() {
                     })
                     .unwrap();
                 settle(cx).await;
-                let outside = point(px(550.), px(-64.));
-                for cancel in [true, false] {
-                    let start = cx
+                for (bottom, return_to_strip) in [(true, true), (false, false)] {
+                    let (start, outside, pointer) = cx
                         .update_window(source, |_, win, cx| {
+                            workspace.update(cx, |w, cx| {
+                                w.settings.tab_bar.bottom = bottom;
+                                cx.notify();
+                            });
                             win.render_frame(cx);
+                            let y = if bottom {
+                                win.viewport_size().height + px(42.)
+                            } else {
+                                px(-64.)
+                            };
+                            let outside = point(px(550.), y);
                             let tab = win.find(("tab", 0usize)).bounds().center();
                             press(win, tab, cx);
                             drag(win, outside, cx);
-                            tab
+                            (tab, outside, win.bounds().origin + outside)
                         })
                         .unwrap();
                     settle(cx).await;
@@ -126,12 +137,11 @@ fn detach_return_and_move_last_tab_on_desktop() {
                     cx.update_window(other, |_, win, cx| {
                         win.render_frame(cx);
                         assert!(win.is_visible());
-                        assert!(win.find("detached-content").visible());
-                        assert!(win.find(("floating-tab", 0usize)).visible());
+                        check_preview(win, bottom, pointer);
                     })
                     .unwrap();
                     cx.update_window(source, |_, win, cx| {
-                        if cancel {
+                        if return_to_strip {
                             drag(win, start, cx);
                             release(win, start, cx);
                         } else {
@@ -140,7 +150,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
                     })
                     .unwrap();
                     settle(cx).await;
-                    if cancel {
+                    if return_to_strip {
                         cx.update(|cx| {
                             assert_eq!(cx.windows().len(), 1);
                             assert_eq!(workspace.read(cx).files.len(), 2);
@@ -173,26 +183,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
                     })
                     .unwrap();
                     settle(cx).await;
-                    // A forwarded release into the original strip must close only
-                    // the emptied window and keep the original pane identity.
-                    cx.update_window(other, |_, win, cx| {
-                        win.render_frame(cx);
-                        let p = win
-                            .find(("tab", detached.read(cx).active))
-                            .bounds()
-                            .center();
-                        press(win, p, cx);
-                    })
-                    .unwrap();
-                    cx.update_window(source, |_, win, cx| {
-                        let p = win
-                            .find(("tab", workspace.read(cx).active))
-                            .bounds()
-                            .center();
-                        release(win, p, cx);
-                    })
-                    .unwrap();
-                    settle(cx).await;
+                    return_last_tab(cx, source, &workspace, other, &detached, pointer).await;
                     cx.update(|cx| {
                         assert_eq!(Workspace::workspaces(cx).count(), 1);
                         assert_eq!(cx.windows().len(), 1);
@@ -212,4 +203,94 @@ fn detach_return_and_move_last_tab_on_desktop() {
             .detach();
         });
     receive.try_recv().expect("native drag test did not finish");
+}
+
+async fn return_last_tab(
+    cx: &mut AsyncApp,
+    source: gpui_kit::AnyWindowHandle,
+    workspace: &gpui_kit::Entity<Workspace>,
+    other: gpui_kit::AnyWindowHandle,
+    detached: &gpui_kit::Entity<Workspace>,
+    pointer: Point<Pixels>,
+) {
+    let target = cx
+        .update_window(source, |_, win, cx| {
+            win.render_frame(cx);
+            win.bounds().origin
+                + win
+                    .find(("tab", workspace.read(cx).active))
+                    .bounds()
+                    .center()
+        })
+        .unwrap();
+    for cancel in [true, false] {
+        let (before, active, capture) = cx
+            .update_window(other, |_, win, cx| {
+                win.render_frame(cx);
+                let before = win.bounds().origin;
+                let active = detached.read(cx).active;
+                let p = win.find(("tab", active)).bounds().center();
+                let capture = PointerGrab::start(win);
+                press(win, p, cx);
+                drag(win, target - win.bounds().origin, cx);
+                capture.assert_concealed(true);
+                (before, active, capture)
+            })
+            .unwrap();
+        cx.update_window(source, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(("floating-tab", active)).visible());
+        })
+        .unwrap();
+        if cancel {
+            cx.update_window(other, |_, win, cx| {
+                drag(win, pointer - win.bounds().origin, cx);
+                capture.assert_concealed(false);
+            })
+            .unwrap();
+            settle(cx).await;
+            cx.update_window(other, |_, win, cx| {
+                drag(win, target - win.bounds().origin, cx);
+                capture.assert_concealed(true);
+                win.press("escape", cx);
+                assert!(!cx.has_active_drag());
+                capture.assert_concealed(false);
+            })
+            .unwrap();
+            drop(capture);
+            settle(cx).await;
+            cx.update_window(other, |_, win, _| {
+                assert_eq!(win.bounds().origin, before);
+            })
+            .unwrap();
+        } else {
+            // The source still owns capture when releasing over the receiver.
+            cx.update_window(other, |_, win, cx| {
+                release(win, target - win.bounds().origin, cx);
+            })
+            .unwrap();
+            drop(capture);
+            settle(cx).await;
+        }
+    }
+}
+
+fn check_preview(win: &Window, bottom: bool, pointer: Point<Pixels>) {
+    let content = win.find("detached-content").bounds();
+    let strip = win.find("detached-strip").bounds();
+    assert!(if bottom {
+        strip.top() >= content.bottom()
+    } else {
+        strip.bottom() <= content.top()
+    });
+    assert!(win.find("command-footer").bounds().top() >= content.bottom());
+    let tab = win.find(("floating-tab", 0usize));
+    assert!(tab.visible());
+    let center = win.bounds().origin + tab.bounds().center();
+    assert!(
+        (center.x - pointer.x).abs() <= px(2.) && (center.y - pointer.y).abs() <= px(2.),
+        "bottom={bottom}, tab={center:?}, pointer={pointer:?}, frame={:?}, viewport={:?}",
+        win.bounds(),
+        win.viewport_size()
+    );
 }

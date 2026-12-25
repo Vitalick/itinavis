@@ -15,11 +15,20 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos::Desktop;
 
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::tabs) use linux::PointerGrab;
+#[cfg(all(test, windows))]
+pub(in crate::tabs) use windows::PointerGrab;
+
 trait WindowMotion: Default {
     fn place(&self, win: &Window, origin: Point<Pixels>);
 
     fn accepts_drop(win: &Window) -> bool {
         win.is_visible()
+    }
+
+    fn window_stack(_win: &Window, cx: &mut App) -> Vec<AnyWindowHandle> {
+        cx.window_stack().unwrap_or_default()
     }
 
     // Platforms without a capture-preserving way to conceal a window
@@ -29,6 +38,10 @@ trait WindowMotion: Default {
     }
 
     fn set_over_target(&mut self, _over: bool) {}
+}
+
+pub(in crate::tabs) fn window_stack(win: &Window, cx: &mut App) -> Vec<AnyWindowHandle> {
+    Desktop::window_stack(win, cx)
 }
 
 pub(in crate::tabs) fn accepts_drop(win: &Window) -> bool {

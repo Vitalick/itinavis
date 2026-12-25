@@ -86,7 +86,7 @@ impl DockDrag {
 }
 
 impl Workspace {
-    pub(crate) fn cancel_tab_capture(win: &mut Window, cx: &mut App) {
+    pub(crate) fn cancel_tab_capture(win: &mut Window, cx: &mut App) -> bool {
         if cx.has_active_drag()
             && cx
                 .try_global::<DockDrag>()
@@ -98,8 +98,9 @@ impl Workspace {
                 whole.restore(win);
             }
             DockDrag::finish(cx);
-            cx.stop_active_drag(win);
+            return cx.stop_active_drag(win);
         }
+        false
     }
 
     pub(crate) fn window_tab_events(&self, root: Div, cx: &Context<Self>) -> Div {

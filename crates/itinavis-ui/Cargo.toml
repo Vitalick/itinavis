@@ -63,7 +63,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL", "NSGeometry", "NSObject", "NSUserDefaults", "NSPropertyList", "NSDictionary", "NSData", "NSError", "NSValue"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = "0.13"
+x11rb = { version = "0.13", features = ["shape"] }
 raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]

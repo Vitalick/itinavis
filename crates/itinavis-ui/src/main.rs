@@ -847,7 +847,8 @@ impl Workspace {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dismiss_sidebar(window, cx) {
+        // The Escape binding can run before the raw tab key handler.
+        if Self::cancel_tab_capture(window, cx) || self.dismiss_sidebar(window, cx) {
             return;
         }
         if cx.stop_active_drag(window) || self.divider.is_some() {

@@ -1,22 +1,117 @@
 use super::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::{
-    Foundation::RECT,
+    Foundation::{HWND, RECT},
+    Graphics::Gdi::{CreateRectRgn, DeleteObject, GetWindowRgn, HRGN, SetWindowRgn},
     UI::WindowsAndMessaging::{
         GetWindowRect, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
     },
 };
 
 #[derive(Default)]
-pub(super) struct Desktop;
+pub(super) struct Desktop {
+    source: HWND,
+    // Some(null) means the source originally used the default rectangular frame.
+    saved_region: Option<HRGN>,
+}
+
+#[cfg(test)]
+pub(in crate::tabs) struct PointerGrab(HWND);
+
+#[cfg(test)]
+impl PointerGrab {
+    pub(in crate::tabs) fn start(win: &Window) -> Self {
+        let hwnd = native_window(win).unwrap();
+        // SAFETY: this test owns the live source window on the current thread.
+        unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd) };
+        Self(hwnd)
+    }
+
+    #[track_caller]
+    pub(in crate::tabs) fn assert_concealed(&self, concealed: bool) {
+        use windows_sys::Win32::{
+            Graphics::Gdi::NULLREGION, UI::Input::KeyboardAndMouse::GetCapture,
+        };
+        // SAFETY: the source is live and the scratch region stays test-owned.
+        unsafe {
+            assert_eq!(GetCapture(), self.0);
+            let region = CreateRectRgn(0, 0, 0, 0);
+            assert!(!region.is_null());
+            let kind = GetWindowRgn(self.0, region);
+            DeleteObject(region);
+            assert_eq!(kind == NULLREGION, concealed);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for PointerGrab {
+    fn drop(&mut self) {
+        // SAFETY: release only the capture established by this test.
+        unsafe {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture};
+            if GetCapture() == self.0 {
+                ReleaseCapture();
+            }
+        }
+    }
+}
+
+fn native_window(win: &Window) -> Option<HWND> {
+    match HasWindowHandle::window_handle(win).ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
+        _ => None,
+    }
+}
 
 impl WindowMotion for Desktop {
+    fn for_drag(win: &Window) -> Self {
+        Self {
+            source: native_window(win).unwrap_or_default(),
+            saved_region: None,
+        }
+    }
+
+    fn set_over_target(&mut self, over: bool) {
+        if self.source.is_null() || over == self.saved_region.is_some() {
+            return;
+        }
+        // An empty region keeps the HWND mapped, focused and capturing mouse-up.
+        // SAFETY: user32 validates the borrowed HWND. SetWindowRgn takes ownership
+        // only on success. We own all other regions until transfer or deletion.
+        unsafe {
+            if let Some(saved) = self.saved_region {
+                if SetWindowRgn(self.source, saved, 1) != 0 {
+                    self.saved_region = None;
+                }
+                return;
+            }
+            let mut saved = CreateRectRgn(0, 0, 0, 0);
+            if saved.is_null() {
+                return;
+            }
+            if GetWindowRgn(self.source, saved) == 0 {
+                DeleteObject(saved);
+                saved = std::ptr::null_mut();
+            }
+            let empty = CreateRectRgn(0, 0, 0, 0);
+            if !empty.is_null() && SetWindowRgn(self.source, empty, 1) != 0 {
+                self.saved_region = Some(saved);
+            } else {
+                if !saved.is_null() {
+                    DeleteObject(saved);
+                }
+                if !empty.is_null() {
+                    DeleteObject(empty);
+                }
+            }
+        }
+    }
+
     fn place(&self, win: &Window, origin: Point<Pixels>) {
-        let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(win).map(|h| h.as_raw())
-        else {
+        let Some(hwnd) = native_window(win) else {
             return;
         };
-        let hwnd = h.hwnd.get() as _;
         let mut rect = RECT::default();
         let delta = origin - win.bounds().origin;
         let physical = |d: Pixels| (f32::from(d) * win.scale_factor()).round() as i32;
@@ -34,6 +129,16 @@ impl WindowMotion for Desktop {
                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE,
                 );
             }
+        }
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        self.set_over_target(false);
+        if let Some(saved) = self.saved_region.take().filter(|r| !r.is_null()) {
+            // SAFETY: restoration failed (e.g. HWND destroyed), so we still own it.
+            unsafe { DeleteObject(saved) };
         }
     }
 }

@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **IN PROGRESS** · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **DONE** · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.4 - Settings and tools
 
-**IN PROGRESS**
+**DONE**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -101,15 +101,15 @@ When dragging a tab, show its icon, protocol badge and title under the pointer. 
 
 ### Move tabs between windows
 
-**IN PROGRESS**
+**DONE**
 
 Keep tabs under the pointer along the strip. Above a pane, round all corners and show the icon, full protocol badge and title even when dragging from a compact strip. Hide the active stripe and recipient underline on floating tabs. Outside, show the full Itinavis window with the grabbed tab under the pointer. Dragging the only tab moves its window. On entering another window, hide the moving window and show only a floating tab. Restore the window on leaving or cancellation. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
 
 - [x] Windows - 0.5.4 debug, verified return, cancellation, multi-tab order and terminal identity. Native Win32 tests covered captured input, dropping into an empty window, source closure and moving a window by its only tab.
 - [x] Linux - 0.5.4 debug in Docker with Xvfb, verified preview opening and cancellation, moving an X11 window by its only tab and returning the same pane to the original window.
 - [x] macOS - 0.5.4 debug, verified the full window and pointer alignment with both strip positions in AppKit. The source disappeared over another window, leaving a floating tab. Moving out and pressing Esc restored the window. Both fast and delayed release preserved the original pane.
-- [ ] Windows - Win32 still leaves the window in place when dragging its last tab over another window. Hide it without losing mouse capture. Verify the full preview and pointer alignment with the strip at the top and bottom, return on leaving, Esc and dropping into the destination.
-- [ ] Linux - X11 still leaves the window in place when dragging its last tab over another window. Hide it while keeping the pointer grab. In Docker with Xvfb check preview placement, entry, exit, Esc and release over the destination.
+- [x] Windows - 0.5.4 debug, verified the full Win32 preview with the tab under the pointer on both top and bottom strips. Only the floating tab remained over the destination. Mouse capture held, leaving and Esc restored the window, and dropping moved the original pane and closed the empty source.
+- [x] Linux - 0.5.4 debug in Docker with Xvfb, verified alignment on both strips and the floating tab over the receiver. The X11 source stayed mapped with the pointer grabbed while hidden. Leaving and Esc restored it. Releasing moved the same pane and closed the empty source.
 
 ### Choose command recipients from the tab strip
 
