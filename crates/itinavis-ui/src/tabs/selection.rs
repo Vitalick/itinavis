@@ -126,23 +126,9 @@ impl Workspace {
             .when(!tabs.marked.is_empty(), |m| {
                 m.item(item(label("tabs.clear_selection"), Action::Clear))
             });
-        let menu = if tabs.marked.contains(&id)
-            && let Some(selected) = self.marked_terminals(Some(group), cx)
-        {
-            let owner = cx.weak_entity();
-            menu.item(
-                PopupMenuItem::new(selected.caption("command.dispatch.direct_selected"))
-                    .icon(MenuIcon::Keyboard)
-                    .disabled(self.sending_commands(cx))
-                    .on_click(move |_, win, cx| {
-                        let _ = owner.update(cx, |w, cx| {
-                            w.direct_input_to_selection(group, &selected, win, cx)
-                        });
-                    }),
-            )
-        } else {
-            menu
-        };
+        let menu = menu.when(tabs.marked.contains(&id), |menu| {
+            self.marked_recipient_menu(group, menu, cx)
+        });
         if ids.len() == 1 {
             return menu;
         }

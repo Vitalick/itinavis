@@ -16,12 +16,15 @@ use targets::Recipient;
 pub(crate) struct Dispatch {
     owner: WeakEntity<Workspace>,
     active: PaneId,
+    pane_order: Vec<PaneId>,
+    // The session owning the draft can stay put when a pane move changes focus.
     current: Option<PaneId>,
     targets: Vec<Recipient>,
     input: Entity<TextareaState>,
     error: Option<String>,
     manual: bool,
     picker: bool,
+    picker_focus: FocusHandle,
     picker_x: Option<Pixels>,
     switch_enter: bool,
     serial: bool,
@@ -92,6 +95,7 @@ impl Dispatch {
         if count == 0 {
             self.error = Some(label("terminal.missing"));
             self.picker = true;
+            self.focus(win, cx);
             cx.notify();
             return;
         }
@@ -117,7 +121,9 @@ impl Dispatch {
     }
 
     fn focus(&self, win: &mut Window, cx: &mut App) {
-        if self.direct {
+        if self.picker {
+            win.focus(&self.picker_focus, cx);
+        } else if self.direct {
             win.focus(&self.keys, cx);
         } else {
             win.focus(&self.input.focus_handle(cx), cx);

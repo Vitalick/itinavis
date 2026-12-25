@@ -78,15 +78,17 @@ Today, users have to delete saved commands one at a time. Give **Saved commands*
 
 ### Number tab panes by position
 
-**IN PROGRESS**
+**DONE**
 
 Fit the pane number inside the existing drag handle to the left of the tabs. Keep the handle and tab strip the same size and preserve dragging. Show the same number in **Recipients** so users can match each group of terminals to its pane.
 
 Start numbering at one in the top left of each window and continue left to right, row by row. In a four-pane grid the top row is **1, 2** and the bottom row is **3, 4**. Recalculate the numbers without gaps when panes are added, closed, moved or swapped. Keep recipients tied to the selected terminal sessions even when their pane numbers change.
 
+- [x] Windows - 0.5.4 debug, four panes followed row order after drag, swap and close. Recipients kept the same sessions.
+
 ### Choose command recipients from the tab strip
 
-**IN PROGRESS**
+**DONE**
 
 The current **Direct input to selected tabs** action also switches the input mode. Let the command bar alone control whether users edit a draft or send keystrokes directly. Choosing recipients must leave the mode and draft intact and send nothing.
 
@@ -94,9 +96,11 @@ The current **Direct input to selected tabs** action also switches the input mod
 - Right-click the numbered drag handle to choose **Send commands here** for the whole pane. Use the same selection behavior as the pane checkbox in **Recipients**. Skip file tabs and disconnected or locked terminals.
 - Remove the keyboard button and the **×** with the selection count to the right of the tabs. Keep **Clear tab selection** in the context menu, the recipient indicators on individual tabs, their close buttons and the **+** button.
 
+- [x] Windows - 0.5.4 debug, tab and handle menus skipped ineligible tabs, preserved the draft and kept direct input paused.
+
 ### Command recipient picker
 
-**IN PROGRESS**
+**DONE**
 
 Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
 
@@ -106,6 +110,8 @@ Long names in the header and large buttons take up several lines. In the open **
 - Scroll only the list. Separate the send shortcut and delivery settings from the selection controls. Keep the warning about passwords visible.
 
 **Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
+
+- [x] Windows - 0.5.4 debug, checked four long names, pane selection and keyboard focus. D3D11 showed the actions and warning in both languages at narrow and wide sizes.
 
 ### Choose what to import from SecureCRT XML
 

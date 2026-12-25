@@ -791,7 +791,14 @@ async fn plain_click_clears_marks_and_starts_the_next_range_at_the_clicked_tab(
         win.click_with_modifiers(("tab", 4usize), shift, cx);
         win.render_frame(cx);
         assert_eq!(strip.workspace.read(cx).groups[&0].marked, [2, 3, 4].into());
-        win.click(("clear-tab-selection", 0usize), cx);
+        assert!(win.try_find(("clear-tab-selection", 0usize)).is_none());
+        win.right_click(("tab", 3usize), cx);
+    });
+    cx.run_until_parked();
+    strip.frame(cx, 150, |win, cx| {
+        let mut menu = win.within("popup-menu");
+        let item = menu.find_by_label(&itinavis::label("tabs.clear_selection"));
+        menu.click(item.path().last().unwrap().clone(), cx);
         let w = strip.workspace.read(cx);
         assert!(w.groups[&0].marked.is_empty());
         assert_eq!(w.active, 2);

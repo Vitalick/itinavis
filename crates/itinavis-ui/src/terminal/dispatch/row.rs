@@ -1,54 +1,36 @@
 use super::*;
 use crate::controls::Checkbox;
-use gpui_kit::component::{Icon, input::Textarea};
+use gpui_kit::{
+    base::FocusTrapElement,
+    component::{Icon, input::Textarea, scroll::ScrollableElement},
+};
+use itinavis_ui_components::ButtonGroup;
 
-fn pane_position(layout: &Layout, group: PaneId) -> Option<String> {
-    match layout {
-        Layout::Pane(id) => (*id == group).then(String::new),
-        Layout::Split { axis, children } => {
-            let keys = match axis {
-                SplitAxis::Columns => ["command.dispatch.left", "command.dispatch.right"],
-                SplitAxis::Rows => ["command.dispatch.top", "command.dispatch.bottom"],
-            };
-            children.iter().zip(keys).find_map(|(child, key)| {
-                let tail = pane_position(child, group)?;
-                let position = label(key);
-                Some(if tail.is_empty() {
-                    position
-                } else {
-                    format!("{position} › {tail}")
-                })
-            })
-        }
-    }
+fn terminal_count(count: usize) -> String {
+    crate::controls::count_label(
+        count as u64,
+        [
+            "command.dispatch.terminal_one",
+            "command.dispatch.terminal_few",
+            "command.dispatch.terminal_many",
+        ],
+    )
 }
 
 impl Dispatch {
-    fn pane_label(&self, group: PaneId, cx: &App) -> (String, Option<u32>) {
-        let Some(owner) = self.owner.upgrade() else {
-            return (String::new(), None);
-        };
-        let w = owner.read(cx);
-        let name = pane_position(&w.layout, group)
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| label("command.dispatch.pane"));
-        let color = w
-            .groups
-            .get(&group)
-            .and_then(|tabs| w.files.get(&tabs.active))
-            .and_then(|slot| {
-                if let Some(shell) = &slot.shell {
-                    shell.read(cx).appearance.colors.background
-                } else {
-                    let columns = slot.pane.read(cx).columns();
-                    if cx.theme().is_dark() {
-                        columns.dark.background
-                    } else {
-                        columns.light.background
-                    }
-                }
-            });
-        (name, color)
+    fn pane_color(&self, group: PaneId, cx: &App) -> Option<u32> {
+        let w = self.owner.upgrade()?.read(cx);
+        let slot = w.files.get(&w.groups.get(&group)?.active)?;
+        if let Some(shell) = &slot.shell {
+            shell.read(cx).appearance.colors.background
+        } else {
+            let columns = slot.pane.read(cx).columns();
+            if cx.theme().is_dark() {
+                columns.dark.background
+            } else {
+                columns.light.background
+            }
+        }
     }
 
     fn direct_button(&self, id: &'static str, win: &Window, cx: &Context<Self>) -> Button {
@@ -101,145 +83,161 @@ impl Dispatch {
         })
     }
 
+    fn recipient_actions(&self, win: &Window, cx: &Context<Self>) -> ButtonGroup {
+        use assets::IconName as Icon;
+        let owner = self.owner.upgrade();
+        let active = owner
+            .as_ref()
+            .and_then(|w| w.read(cx).current_recipient(cx));
+        let marked = owner.as_ref().and_then(|w| w.read(cx).marked_terminals(cx));
+        let show_labels = win.viewport_size().width > win.rem_size() * 27.;
+        let action = |id: &'static str, key: &str, icon: Icon| {
+            let title = label(key);
+            Button::new(id)
+                .icon(icon)
+                .accessibility_label(title.clone())
+                .tooltip(title)
+        };
+        ButtonGroup::new("recipient-actions")
+            .small()
+            .compact()
+            .child(
+                action("active", "command.dispatch.active", Icon::MonitorDot)
+                    .when(show_labels, |b| b.label(label("command.dispatch.active")))
+                    .disabled(active.is_none())
+                    .on_click(
+                        cx.listener(move |s, _, _, cx| s.choose(|r| Some(r.id) == active, cx)),
+                    ),
+            )
+            .child(
+                action(
+                    "marked-recipients",
+                    "command.dispatch.marked",
+                    Icon::ListChecks,
+                )
+                .when(show_labels, |b| b.label(label("command.dispatch.marked")))
+                .disabled(marked.is_none())
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    if let Some(marked) = &marked {
+                        s.choose(|r| marked.contains(r), cx)
+                    }
+                })),
+            )
+            .child(
+                action("visible", "command.dispatch.visible", Icon::Eye)
+                    .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
+            )
+            .child(
+                action("all", "command.dispatch.all", Icon::CheckCheck)
+                    .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
+            )
+            .child(
+                action("command-clear", "command.dispatch.none", Icon::Eraser)
+                    .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
+            )
+    }
+
     fn recipient_list(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
-        let active = self.current;
-        let marked = self
-            .owner
-            .upgrade()
-            .and_then(|w| w.read(cx).marked_terminals(None, cx));
         let mut list = div()
+            .min_h_0()
+            .max_h(rems(14.))
+            .overflow_y_scrollbar()
             .id("targets")
-            .max_h(rems(10.))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap_1();
-        let mut previous = None;
-        for t in &self.targets {
-            if previous != Some(t.group) {
-                let group = t.group;
-                previous = Some(group);
-                let members = self.targets.iter().filter(|r| r.group == group);
-                let total = members.clone().count();
-                let checked = members.filter(|r| r.checked).count();
-                let (mut name, color) = self.pane_label(group, cx);
-                if checked > 0 && checked < total {
-                    name = format!(
-                        "{name} · {checked} {} {total}",
-                        label("command.dispatch.of")
-                    );
-                }
-                list = list.child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            Checkbox::new(("group", group))
-                                .label(name)
-                                .checked(checked == total)
-                                .mixed(checked != 0 && checked != total)
+            .gap_2()
+            .pr_2();
+        for members in self.targets.chunk_by(|a, b| a.group == b.group) {
+            let group = members[0].group;
+            let Some(index) = self.pane_order.iter().position(|&id| id == group) else {
+                continue;
+            };
+            let number = index + 1;
+            let total = members.len();
+            let checked = members.iter().filter(|r| r.checked).count();
+            let heading = format!(
+                "{} {number} · {checked} {} {total}",
+                label("command.dispatch.pane"),
+                label("command.dispatch.of")
+            );
+            let header = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(
+                    Checkbox::new(("group", group))
+                        .list_row()
+                        .label(heading)
+                        .checked(checked == total)
+                        .mixed(checked != 0 && checked != total)
+                        .on_change(cx.listener(move |s, checked: &bool, _, cx| {
+                            s.choose_pane(group, *checked, cx);
+                        })),
+                )
+                .when_some(self.pane_color(group, cx), |d, color| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .size_3()
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(rgb(color)),
+                    )
+                });
+            list = list.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .child(header)
+                    .children(members.iter().map(|t| {
+                        let id = t.id;
+                        div().pl_4().min_w_0().child(
+                            Checkbox::new(("destination", id))
+                                .list_row()
+                                .label(t.name.clone())
+                                .checked(t.checked)
                                 .on_change(cx.listener(move |s, checked: &bool, _, cx| {
-                                    s.choose(
-                                        |r| {
-                                            if r.group == group {
-                                                *checked
-                                            } else {
-                                                r.checked
-                                            }
-                                        },
-                                        cx,
-                                    );
+                                    s.choose(|r| if r.id == id { *checked } else { r.checked }, cx);
                                 })),
                         )
-                        .when_some(color, |d, color| {
-                            d.child(
-                                div()
-                                    .size_3()
-                                    .rounded_sm()
-                                    .border_1()
-                                    .border_color(cx.theme().border)
-                                    .bg(rgb(color)),
-                            )
-                        }),
-                );
-            }
-            let id = t.id;
-            list = list.child(
-                div().pl_4().child(
-                    Checkbox::new(("destination", id))
-                        .label(t.name.clone())
-                        .checked(t.checked)
-                        .on_change(cx.listener(move |s, checked: &bool, _, cx| {
-                            s.choose(|r| if r.id == id { *checked } else { r.checked }, cx);
-                        })),
-                ),
+                    })),
             );
         }
+        let count = terminal_count(self.selected().count());
         div()
             .id("command-recipients")
             .test_support()
             .flex()
             .flex_col()
-            .gap_1()
-            .py_1()
+            .gap_2()
+            .max_h(win.viewport_size().height * 0.72)
             .child(
                 div()
                     .id("selected-recipients")
                     .test_support()
-                    .max_h(rems(4.5))
-                    .overflow_y_scroll()
+                    .role(Role::Status)
+                    .aria_label(count.clone())
+                    .flex_none()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!(
-                        "{} · {}",
-                        label("command.dispatch.recipients"),
-                        self.recipients()
-                    )),
+                    .child(count),
             )
+            .child(self.recipient_actions(win, cx).flex_none())
+            .child(list)
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .flex_wrap()
-                    .gap_1()
                     .items_center()
-                    .child(
-                        Button::new("active")
-                            .small()
-                            .disabled(active.is_none())
-                            .label(label("command.dispatch.active"))
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.choose(|r| Some(r.id) == active, cx)
-                            })),
-                    )
-                    .when_some(marked, |d, selected| {
-                        d.child(
-                            Button::new("marked-recipients")
-                                .small()
-                                .label(selected.caption("command.dispatch.marked"))
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    s.choose(|r| selected.contains(r), cx)
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("visible")
-                            .small()
-                            .label(label("command.dispatch.visible"))
-                            .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
-                    )
-                    .child(
-                        Button::new("all")
-                            .small()
-                            .label(label("command.dispatch.all"))
-                            .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
-                    )
-                    .child(
-                        Button::new("command-clear")
-                            .small()
-                            .label(label("command.dispatch.none"))
-                            .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
-                    )
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .pt_1()
+                    .gap_1()
                     .child(
                         Checkbox::new("switch-enter")
                             .label(label("command.dispatch.switch_enter"))
@@ -248,23 +246,32 @@ impl Dispatch {
                                 s.switch_enter = *value;
                                 cx.notify();
                             })),
-                    ),
-            )
-            .child(list)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(self.direct_button("picker-direct", win, cx))
+                    )
                     .child(self.delivery_button("picker-delivery", cx)),
             )
             .child(
                 div()
+                    .id("recipient-warning")
+                    .test_support()
+                    .flex_none()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(label("command.dispatch.no_secrets")),
             )
+            .capture_key_down(cx.listener(|s, e: &KeyDownEvent, win, cx| {
+                let key = &e.keystroke;
+                if key.key == "escape"
+                    || (key.key == "m"
+                        && key.modifiers.shift
+                        && !key.modifiers.alt
+                        && (key.modifiers.control || key.modifiers.secondary(cx)))
+                {
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    s.toggle_picker(win, cx);
+                }
+            }))
+            .focus_trap("command-recipients", &self.picker_focus)
             .into_any_element()
     }
 
@@ -372,17 +379,7 @@ impl Render for Dispatch {
         let summary = match count {
             0 => recipients,
             1 => format!("{recipients} · {names}"),
-            _ => format!(
-                "{recipients} · {}",
-                crate::controls::count_label(
-                    count as u64,
-                    [
-                        "command.dispatch.terminal_one",
-                        "command.dispatch.terminal_few",
-                        "command.dispatch.terminal_many"
-                    ]
-                )
-            ),
+            _ => format!("{recipients} · {}", terminal_count(count)),
         };
         let busy = self.sending();
         let targets = format!(
@@ -561,9 +558,6 @@ impl Render for Dispatch {
                                     .border_color(cx.theme().border)
                                     .bg(cx.theme().popover)
                                     .text_color(cx.theme().popover_foreground)
-                                    .id("command-picker-scroll")
-                                    .max_h(viewport.height * 0.72)
-                                    .overflow_y_scroll()
                                     .child(self.recipient_list(win, cx))
                                     .relative()
                                     .with_animation(

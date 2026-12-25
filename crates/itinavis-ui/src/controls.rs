@@ -150,6 +150,7 @@ pub(crate) struct Checkbox {
     accessibility_label: Option<SharedString>,
     checked: bool,
     mixed: bool,
+    list_row: bool,
     disabled: bool,
     change: Option<Change<bool>>,
 }
@@ -162,6 +163,7 @@ impl Checkbox {
             accessibility_label: None,
             checked: false,
             mixed: false,
+            list_row: false,
             disabled: false,
             change: None,
         }
@@ -176,6 +178,12 @@ impl Checkbox {
     }
     pub(crate) fn mixed(mut self, value: bool) -> Self {
         self.mixed = value;
+        self
+    }
+    /// Keep a full-width hit area, keyboard outline and accessible full label
+    /// even when the visible text has to be shortened.
+    pub(crate) fn list_row(mut self) -> Self {
+        self.list_row = true;
         self
     }
     pub(crate) fn checked(mut self, value: bool) -> Self {
@@ -227,7 +235,22 @@ impl RenderOnce for Checkbox {
             .min_h(rems(1.35))
             .text_sm()
             .when(self.disabled, |c| c.opacity(0.55))
-            .when(focus.is_focused(win), |c| {
+            .when(self.list_row, |c| {
+                let name = self.name.clone();
+                c.w_full()
+                    .min_w_0()
+                    .px_1()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(transparent_black())
+                    .when(self.checked, |c| c.bg(cx.theme().list_active))
+                    .when(!self.checked, |c| c.hover(|c| c.bg(cx.theme().list_hover)))
+                    .focus_visible(|c| c.border_color(cx.theme().ring))
+                    .tooltip(move |win, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(win, cx)
+                    })
+            })
+            .when(!self.list_row && focus.is_focused(win), |c| {
                 c.rounded_sm().bg(cx.theme().accent)
             })
             .child(if self.mixed {
@@ -237,7 +260,13 @@ impl RenderOnce for Checkbox {
             } else {
                 indicator(self.checked, false, cx)
             })
-            .when(!self.name.is_empty(), |c| c.child(self.name))
+            .when(!self.name.is_empty(), |c| {
+                if self.list_row {
+                    c.child(div().flex_1().min_w_0().truncate().child(self.name))
+                } else {
+                    c.child(self.name)
+                }
+            })
     }
 }
 

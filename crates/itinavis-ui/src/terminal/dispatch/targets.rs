@@ -24,7 +24,7 @@ impl Recipient {
 impl Workspace {
     pub(super) fn command_session(&self, id: PaneId, cx: &App) -> Option<&Entity<Shell>> {
         let slot = self.files.get(&id)?;
-        if slot.attempt.is_some() || slot.resume.is_some() {
+        if !slot.terminal_tab || slot.attempt.is_some() || slot.resume.is_some() {
             return None;
         }
         slot.shell
@@ -62,7 +62,7 @@ impl Workspace {
         self.command_dispatch = None;
     }
 
-    fn current_recipient(&self, cx: &App) -> Option<PaneId> {
+    pub(super) fn current_recipient(&self, cx: &App) -> Option<PaneId> {
         if self.command_session(self.active, cx).is_some() {
             Some(self.active)
         } else {
@@ -71,10 +71,19 @@ impl Workspace {
     }
 
     pub(super) fn recipients(&self, current: Option<PaneId>, cx: &App) -> Vec<Recipient> {
+        self.ordered_recipients(&self.tab_pane_order(), current, cx)
+    }
+
+    fn ordered_recipients(
+        &self,
+        pane_order: &[PaneId],
+        current: Option<PaneId>,
+        cx: &App,
+    ) -> Vec<Recipient> {
         let mut targets = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         let current_shell = current.and_then(|id| self.command_session(id, cx));
-        for group in self.layout.panes() {
+        for &group in pane_order {
             let Some(tabs) = self.groups.get(&group) else {
                 continue;
             };
@@ -146,7 +155,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<Entity<Dispatch>> {
         let current = self.current_recipient(cx);
-        let targets = self.recipients(current, cx);
+        let pane_order = self.tab_pane_order();
+        let targets = self.ordered_recipients(&pane_order, current, cx);
         if targets.is_empty() || (!manual && !targets.iter().any(|r| r.checked)) {
             return None;
         }
@@ -159,11 +169,13 @@ impl Workspace {
             Dispatch {
                 owner,
                 active: self.active,
+                pane_order,
                 current,
                 targets,
                 input,
                 manual,
                 picker: manual,
+                picker_focus: cx.focus_handle(),
                 picker_x: None,
                 error: None,
                 switch_enter: false,
@@ -258,21 +270,46 @@ impl Workspace {
         let terminal = slot.shell.is_some();
         if let Some(form) = &self.command_dispatch {
             let bar = form.read(cx);
-            let stale = bar.active != self.active
-                || bar.current.is_some_and(|id| {
-                    !bar.targets
-                        .iter()
-                        .any(|r| r.id == id && r.live(self, cx).is_some())
-                });
-            // Keep the exact live audience while editing individual shells.
-            // Esc must still return to the new terminal's own unsent draft.
-            if !blocked
+            let draft_owner = bar.targets.iter().find(|r| Some(r.id) == bar.current);
+            let stale_draft =
+                bar.current.is_some() && draft_owner.is_none_or(|r| r.live(self, cx).is_none());
+            // A transfer rebinds the shell (and its draft) in another window.
+            // Only a closed tab may leave its draft with this window's bar.
+            let draft_closed = draft_owner.is_some_and(|r| {
+                !self.files.contains_key(&r.id)
+                    && r.shell
+                        .upgrade()
+                        .is_none_or(|s| s.read(cx).epoch == r.epoch)
+            });
+            let pane_order = self.tab_pane_order();
+            let layout_changed = bar.pane_order != pane_order;
+            // Docking can activate the dragged pane or the neighbour of a
+            // closed one. Keep the existing draft separate from that pane's
+            // own draft, and match recipients by live session, never number.
+            if layout_changed && !blocked && !bar.sending() && (!stale_draft || draft_closed) {
+                let current = bar.current.filter(|_| !draft_closed);
+                let targets = self.ordered_recipients(&pane_order, current, cx);
+                if targets.is_empty() {
+                    self.cancel_dispatch(cx);
+                } else {
+                    form.update(cx, |s, cx| {
+                        s.sync_targets(targets);
+                        s.pane_order = pane_order;
+                        s.active = self.active;
+                        s.current = current;
+                        s.manual |= !terminal;
+                        cx.notify();
+                    });
+                }
+            } else if !blocked
                 && bar.active != self.active
                 && bar.direct
                 && !bar.sending()
                 && self.command_session(self.active, cx).is_some()
                 && bar.selected().all(|r| r.live(self, cx).is_some())
             {
+                // Keep the live audience while editing individual shells.
+                // Esc must return to the new terminal's own unsent draft.
                 let input = self.command_draft(Some(self.active), win, cx);
                 let targets = self.recipients(Some(self.active), cx);
                 form.update(cx, |s, cx| {
@@ -282,7 +319,7 @@ impl Workspace {
                     s.input = input;
                     cx.notify();
                 });
-            } else if blocked || stale {
+            } else if blocked || stale_draft || bar.active != self.active {
                 self.cancel_dispatch(cx);
             }
         }

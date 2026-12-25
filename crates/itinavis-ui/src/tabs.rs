@@ -500,8 +500,9 @@ impl Workspace {
         }
         let group = self.group(id);
         if self.groups[&group].tabs.len() == 1 {
-            self.select_tab(id, win, cx);
-            self.close_active(win, cx);
+            // Opening a confirmation on another pane must not switch drafts
+            // or reset the command recipients before the layout changes.
+            self.request_close_group(group, win, cx);
             return;
         }
         let closes_session = self.files[&id].terminal_tab
@@ -664,10 +665,13 @@ impl Workspace {
     }
 
     pub(super) fn close_active(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.request_close_group(self.group(self.active), win, cx);
+    }
+
+    fn request_close_group(&mut self, group: PaneId, win: &mut Window, cx: &mut Context<Self>) {
         Self::cancel_tab_capture(win, cx);
         self.dismiss_preview();
         self.expanded = false;
-        let group = self.group(self.active);
         let tabs = &self.groups[&group].tabs;
         if tabs
             .iter()
@@ -711,10 +715,9 @@ impl Workspace {
                     })
             });
         } else if self.settings.confirm_close_tab
-            && (self.files[&self.active].session.is_some()
-                || self.files[&self.active].shell.is_some())
+            && (self.files[&tabs[0]].session.is_some() || self.files[&tabs[0]].shell.is_some())
         {
-            self.confirm_close_tab(group, self.active, win, cx);
+            self.confirm_close_tab(group, tabs[0], win, cx);
         } else {
             self.close_group(group, win, cx);
         }

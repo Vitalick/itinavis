@@ -3,6 +3,7 @@
 mod browser;
 mod grid;
 mod input;
+mod recipients;
 mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};
 use gpui_kit::{
@@ -170,6 +171,7 @@ fn saved_commands_ru() {
 enum Sample {
     Workspace,
     Plugins,
+    Recipients(&'static str),
     Servers(&'static str),
     SavedCommands(&'static str),
 }
@@ -235,6 +237,10 @@ fn workspace_snapshots(sample: Sample) {
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
+            Sample::Recipients(language) => {
+                settings.command = true;
+                language
+            }
             Sample::Servers(language) | Sample::SavedCommands(language) => {
                 server_samples(language);
                 settings.command = true;
@@ -257,7 +263,7 @@ fn workspace_snapshots(sample: Sample) {
             ))),
             ..Default::default()
         };
-        let english = matches!(sample,Sample::Servers("en") | Sample::SavedCommands("en"));
+        let english = settings.language == "en";
         let opened = gpui_kit::open_window(options, cx, move |win, cx| {
             let source = Arc::new(Examples);
             let folder = |path: &str| Location {
@@ -268,6 +274,10 @@ fn workspace_snapshots(sample: Sample) {
             let root = if english {"/Projects/Editor"} else {"/Проекты/Редактор"};
             let w = cx.new(|cx| Workspace::open_workspace(folder(root),true,win,cx));
             w.update(cx, |w, cx| {
+                if matches!(sample, Sample::Recipients(_)) {
+                    recipients::populate(w, win, cx);
+                    return;
+                }
                 let right = w.split_leaf(0, Axis::Columns);
                 w.ratios.insert(right, 0.54);
                 w.add_files(right, folder("/Материалы/Дизайн"), win, cx);
@@ -342,6 +352,9 @@ fn workspace_snapshots(sample: Sample) {
                     });
                 });
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+                if let Sample::Recipients(language) = sample {
+                    return recipients::check(cx, window, &output.join("debug"), language).await;
+                }
                 if let Sample::Servers(language) | Sample::SavedCommands(language) = sample {
                     return server_snapshots(cx, window, &workspace, &output, language, matches!(sample, Sample::SavedCommands(_))).await;
                 }

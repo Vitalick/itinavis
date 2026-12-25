@@ -35,6 +35,7 @@ use surface::TabFace;
 struct LayoutFrame<'a> {
     aura: Option<&'a Arc<RenderImage>>,
     grid: Rc<grid::Grid>,
+    pane_order: Vec<PaneId>,
     viewport: Rc<Cell<Bounds<Pixels>>>,
     ratios: &'a grid::Ratios,
     isolated: bool,
@@ -788,9 +789,21 @@ impl Workspace {
             .into_any_element()
     }
 
+    pub(crate) fn tab_pane_order(&self) -> Vec<PaneId> {
+        self.tab_groups_in(&grid::Grid::new(&self.layout, &self.ratios))
+    }
+
+    fn tab_groups_in(&self, grid: &grid::Grid) -> Vec<PaneId> {
+        // A temporary file preview occupies space but has no tab strip.
+        let mut order = grid.pane_order();
+        order.retain(|group| self.groups.contains_key(group));
+        order
+    }
+
     fn strip(
         &self,
         group: PaneId,
+        number: usize,
         width: Pixels,
         aura: Option<&Arc<RenderImage>>,
         win: &mut Window,
@@ -798,6 +811,11 @@ impl Workspace {
     ) -> AnyElement {
         let data = &self.groups[&group];
         let id = data.active;
+        let grip_label = format!(
+            "{} {number} · {}",
+            label("command.dispatch.pane"),
+            label("pane.drag")
+        );
         let name = self.display_name(id, cx);
         let owner = cx.weak_entity();
         let drag_group = move |drag: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
@@ -868,15 +886,7 @@ impl Workspace {
             6.75
         };
         // Leave space for the grip, new tab button and overflow menu.
-        let selected_terminals = self.marked_terminals(Some(group), cx);
-        let tools = if view.marked.is_empty() {
-            7.
-        } else if selected_terminals.is_some() {
-            13.
-        } else {
-            10.
-        };
-        let room = (width - rem * tools).max(px(0.));
+        let room = (width - rem * 7.).max(px(0.));
         let limit =
             ((room / (rem * min + TAB_GAP)).floor() as usize).max(if has_tools { 2 } else { 1 });
         let ix = shown_tabs
@@ -1160,20 +1170,34 @@ impl Workspace {
                     .w_5()
                     .flex_none()
                     .flex()
+                    .flex_col()
                     .items_center()
                     .justify_center()
                     .cursor_move()
-                    .aria_label(label("pane.drag"))
-                    .tooltip(|win, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(label("pane.drag"))
+                    .tab_stop(true)
+                    .focus_visible(|d| d.rounded_sm().bg(cx.theme().accent))
+                    .aria_label(grip_label.clone())
+                    .tooltip(move |win, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(grip_label.clone())
                             .build(win, cx)
                     })
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(cx.theme().foreground)
+                    .child(number.to_string())
                     .child(
-                        Icon::new(assets::IconName::GripVertical)
-                            .small()
+                        Icon::new(assets::IconName::GripHorizontal)
+                            .xsmall()
                             .text_color(cx.theme().muted_foreground),
                     )
-                    .on_drag(Drag::Group(group), drag_group.clone()),
+                    .on_drag(Drag::Group(group), drag_group.clone())
+                    .context_menu({
+                        let owner = owner.clone();
+                        move |menu, _, cx| {
+                            let Some(owner) = owner.upgrade() else { return menu };
+                            owner.update(cx, |w, cx| w.pane_recipient_menu(group, menu, cx))
+                        }
+                    }),
             )
             .map(|strip| {
                 if overflowing {
@@ -1230,31 +1254,6 @@ impl Workspace {
                         }),
                 )
             })
-            .when_some(selected_terminals, |d, selected| {
-                let caption = selected.caption("command.dispatch.direct_selected");
-                d.child(
-                    Button::new(("direct-selected", group))
-                        .xsmall()
-                        .ghost()
-                        .icon(assets::IconName::Keyboard)
-                        .disabled(self.sending_commands(cx))
-                        .tooltip(caption.clone())
-                        .accessibility_label(caption)
-                        .on_click(cx.listener(move |w, _, win, cx| {
-                            w.direct_input_to_selection(group, &selected, win, cx)
-                        }))
-                )
-            })
-            .when(!view.marked.is_empty(), |d| d.child(
-                Button::new(("clear-tab-selection", group))
-                    .xsmall()
-                    .ghost()
-                    .icon(IconName::Close)
-                    .label(view.marked.len().to_string())
-                    .tooltip(label("tabs.clear_selection"))
-                    .accessibility_label(label("tabs.clear_selection"))
-                    .on_click(cx.listener(move |w, _, _, cx| w.clear_tab_marks(group, cx)))
-            ))
             .child(self.new_tab_button(id, cx))
             .child(
                 div()
@@ -1393,11 +1392,17 @@ impl Workspace {
             .map_or((layout, &self.ratios), |(layout, ratios, _)| {
                 (layout, ratios)
             });
+        let grid = Rc::new(grid::Grid::new(layout, ratios));
         let frame = LayoutFrame {
             aura,
             ratios,
             isolated,
-            grid: Rc::new(grid::Grid::new(layout, ratios)),
+            pane_order: if isolated {
+                self.tab_pane_order()
+            } else {
+                self.tab_groups_in(&grid)
+            },
+            grid,
             viewport: Rc::default(),
         };
         let body = self.layout_branch(layout, toolbar, &frame, win, cx);
@@ -1554,6 +1559,7 @@ impl Workspace {
                         .into_any_element();
                 }
                 let id = self.groups[&group].active;
+                let number = frame.pane_order.iter().position(|&id| id == group).unwrap() + 1;
                 let slot = &self.files[&id];
                 let areas = self.window_areas.clone();
                 let dragging = Badge::active(group, win, cx);
@@ -1565,7 +1571,7 @@ impl Workspace {
                     let aura = aura.cloned();
                     container_query(move |size, win, cx| {
                         owner.update(cx, |w, cx| {
-                            w.strip(group, size.width, aura.as_ref(), win, cx)
+                            w.strip(group, number, size.width, aura.as_ref(), win, cx)
                         })
                     })
                     .h_10()

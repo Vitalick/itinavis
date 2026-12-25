@@ -10,6 +10,18 @@ use std::{
 };
 
 impl Shell {
+    pub(crate) fn for_recipient_snapshot(
+        owner: WeakEntity<Workspace>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> Self {
+        let mut shell = Self::for_visual_check(owner, cx);
+        shell.title = "bash".into();
+        shell
+            .parser
+            .process(b"\x1b[32mdev@build\x1b[0m:\x1b[36m~/src\x1b[0m$ ");
+        shell
+    }
+
     pub(crate) fn for_visual_check(
         owner: WeakEntity<Workspace>,
         cx: &mut gpui_kit::Context<Self>,

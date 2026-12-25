@@ -113,15 +113,18 @@ The command bar sits above the function keys and follows the active tab. Press *
 
 **Send input to several terminals**
 
-For a quick start, open several terminals in one pane.
+Open several connected terminals with the command bar visible. In draft mode, type `hostname` in the field and leave it unsent.
 
 1. Hold **Ctrl** (**⌘** on Mac) while clicking tab titles, or select a range with **Shift**. Selection alone leaves recipients unchanged.
-2. Click the keyboard beside the selection count or choose **Direct input to selected tabs** in the context menu. Only tabs receiving keystrokes show the highlight and keyboard. Folders and disconnected sessions are skipped.
-3. Type `hostname` without Enter and press **Esc**. Only the chosen terminals echo it. Your draft stays intact. For a prepared command, choose **Recipients > Selected tabs** to include selected terminals across the window's panes.
+2. Right-click a selected tab and choose **Send commands here**. Check the send icons on the selected terminals in that pane. The draft stays in the field. The command also leaves paused direct input paused.
+3. To include selected tabs from every pane in this window, open **Recipients** and choose **Selected tabs**. Hover over a button to see its name. File tabs and disconnected or locked terminals are skipped.
+4. To choose a whole pane, click **Clear selection** in **Recipients**, then right-click the number to the left of the pane's tabs and choose **Send commands here**. This checks the pane just like its checkbox. Skip **Clear selection** to keep recipients in other panes.
+5. Reopen **Recipients**. Check the total at the top and the selected count in each pane heading. A dash in a checkbox means only some terminals are selected. Hover over a shortened name to see it in full.
+6. Press **Esc**. Drag a numbered handle to the center of another pane to swap them. Numbers run left to right, row by row, starting at 1 in each window. Check that the numbers in **Recipients** match the handles and the same terminals are still checked. The draft stays unsent.
 
 To pick individual recipients and check the delivery modes, follow these steps.
 
-1. Open three connected terminal tabs in one window and start with an empty draft. Click **Recipients** or press **Ctrl+Shift+M**. Right-clicking the bar opens the same controls. Select the first two terminals and check their names at the top. Press **Esc** to close the list.
+1. Open three connected terminal tabs in one window and start with an empty draft. Click **Recipients** or press **Ctrl+Shift+M**. Right-clicking the bar opens the same controls. Select the first two terminals. Check their highlighted rows and the **2 terminals** heading. Press **Esc** to close the list.
 2. Click **All at once** to switch to **One at a time · 150 ms**. The delay applies only between deliveries of a complete command.
 3. Click **Direct input · off**. Any existing draft goes to the recipients immediately without Enter. When **Direct input · on** and the caret are visible, every keystroke goes straight to the marked terminals. The field stays empty. Keep passwords out of this field.
 4. Click the indicator on the second tab to remove it, then the indicator on the third to add it. Check the keyboard icons on the first and third tabs. Type `hostname` without Enter. Only those two shells should echo it. The active tab stays in place.
@@ -337,7 +340,7 @@ In the tab context menu, **Open** groups new tabs and connections. **Move** send
 
 **Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
 
-Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, click **×** beside the count. Right-click a selected tab to group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
+Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, right-click a selected tab and choose **Clear tab selection**. The same menu lets you group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
 
 Click the **×** on a selected tab, middle-click it or choose **Close selected tabs** to review and close the selection in one step. Pinned tabs, locked terminals and tabs with a rename in progress stay open. Closing a tab outside the selection affects only that tab.
 

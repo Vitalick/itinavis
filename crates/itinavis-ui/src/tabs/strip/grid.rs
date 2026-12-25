@@ -60,6 +60,18 @@ impl Grid {
         grid
     }
 
+    // Visiting the split tree directly gives column-major order when each
+    // column is split into rows. Use the same geometry as the dividers.
+    pub(super) fn pane_order(&self) -> Vec<PaneId> {
+        let mut tiles: Vec<_> = self.tiles.iter().collect();
+        tiles.sort_by(|a, b| a.span[1].start.total_cmp(&b.span[1].start));
+        // A shared edge can be reached through different nested ratios.
+        for row in tiles.chunk_by_mut(|a, b| (a.span[1].start - b.span[1].start).abs() <= EPS) {
+            row.sort_by(|a, b| a.span[0].start.total_cmp(&b.span[0].start));
+        }
+        tiles.into_iter().map(|t| t.id).collect()
+    }
+
     fn collect(&mut self, layout: &Layout, ratios: &Ratios, span: [Span; 2]) {
         match layout {
             Layout::Pane(id) => self.tiles.push(Tile { id: *id, span }),
@@ -209,6 +221,24 @@ impl Grid {
 mod tests {
     use super::*;
     use SplitAxis::{Columns, Rows};
+
+    #[test]
+    fn pane_numbers_follow_rows_after_resizing_docking_and_closing() {
+        let mut layout = Layout::Pane(8);
+        layout.split(8, 3, Columns);
+        layout.split(8, 5, Rows);
+        layout.split(3, 1, Rows);
+        let order = |layout: &Layout| Grid::new(layout, &Ratios::new()).pane_order();
+        assert_eq!(order(&layout), [8, 3, 5, 1]);
+        let ratios = Ratios::from([(1, 0.4)]);
+        assert_eq!(Grid::new(&layout, &ratios).pane_order(), [8, 3, 1, 5]);
+        assert!(layout.dock(3, 5, None));
+        assert_eq!(order(&layout), [8, 5, 3, 1]);
+        assert!(layout.close(8));
+        assert_eq!(order(&layout), [3, 5, 1]);
+        assert!(layout.dock(1, 3, Some((Rows, true))));
+        assert_eq!(order(&layout), [1, 5, 3]);
+    }
 
     #[test]
     fn reject_a_gap_or_overlap_instead_of_committing_a_partial_grid() {

@@ -1,53 +1,103 @@
 use super::*;
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, menu::PopupMenu};
 
 /// Keep the session identity as well as the tab number while a menu is open.
 #[derive(PartialEq)]
-pub(crate) struct MarkedTerminals(BTreeMap<PaneId, (EntityId, u64)>);
+pub(super) struct TabTerminals(BTreeMap<PaneId, (EntityId, u64)>);
 
-impl MarkedTerminals {
-    pub(crate) fn caption(&self, key: &str) -> String {
-        format!("{} · {}", label(key), self.0.len())
-    }
-
+impl TabTerminals {
     pub(super) fn contains(&self, r: &Recipient) -> bool {
         self.0.get(&r.id) == Some(&(r.shell.entity_id(), r.epoch))
     }
 }
 
+#[derive(Clone, Copy)]
+enum TabScope {
+    Pane(PaneId),
+    Marked(Option<PaneId>),
+}
+
 impl Workspace {
-    pub(crate) fn marked_terminals(
-        &self,
-        group: Option<PaneId>,
-        cx: &App,
-    ) -> Option<MarkedTerminals> {
+    pub(super) fn marked_terminals(&self, cx: &App) -> Option<TabTerminals> {
+        self.tab_terminals(TabScope::Marked(None), cx)
+    }
+
+    fn tab_terminals(&self, scope: TabScope, cx: &App) -> Option<TabTerminals> {
         if !self.settings.command || self.dispatch_blocked(cx) {
             return None;
         }
         let mut selected = BTreeMap::new();
+        let group = match scope {
+            TabScope::Pane(id) => Some(id),
+            TabScope::Marked(group) => group,
+        };
         for (&panel, tabs) in &self.groups {
             if group.is_some_and(|id| id != panel) {
                 continue;
             }
-            for &id in &tabs.marked {
+            for &id in &tabs.tabs {
+                if matches!(scope, TabScope::Marked(_)) && !tabs.marked.contains(&id) {
+                    continue;
+                }
                 if let Some(shell) = self.command_session(id, cx) {
                     selected.insert(id, (shell.entity_id(), shell.read(cx).epoch));
                 }
             }
         }
-        (!selected.is_empty()).then_some(MarkedTerminals(selected))
+        (!selected.is_empty()).then_some(TabTerminals(selected))
     }
 
-    pub(crate) fn direct_input_to_selection(
-        &mut self,
+    pub(crate) fn pane_recipient_menu(
+        &self,
         group: PaneId,
-        selected: &MarkedTerminals,
+        menu: PopupMenu,
+        cx: &Context<Self>,
+    ) -> PopupMenu {
+        self.tab_recipient_menu(TabScope::Pane(group), menu, cx)
+    }
+
+    pub(crate) fn marked_recipient_menu(
+        &self,
+        group: PaneId,
+        menu: PopupMenu,
+        cx: &Context<Self>,
+    ) -> PopupMenu {
+        self.tab_recipient_menu(TabScope::Marked(Some(group)), menu, cx)
+    }
+
+    fn tab_recipient_menu(
+        &self,
+        scope: TabScope,
+        menu: PopupMenu,
+        cx: &Context<Self>,
+    ) -> PopupMenu {
+        let selected = self.tab_terminals(scope, cx);
+        if selected.is_none() && matches!(scope, TabScope::Marked(_)) {
+            return menu;
+        }
+        let owner = cx.weak_entity();
+        menu.item(
+            PopupMenuItem::new(label("command.dispatch.send_here"))
+                .icon(assets::IconName::Send)
+                .disabled(selected.is_none() || self.sending_commands(cx))
+                .on_click(move |_, win, cx| {
+                    if let Some(selected) = &selected {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.choose_tab_recipients(scope, selected, win, cx)
+                        });
+                    }
+                }),
+        )
+    }
+
+    fn choose_tab_recipients(
+        &mut self,
+        scope: TabScope,
+        selected: &TabTerminals,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.sending_commands(cx)
-            || self.marked_terminals(Some(group), cx).as_ref() != Some(selected)
-        {
+        if self.sending_commands(cx) || self.tab_terminals(scope, cx).as_ref() != Some(selected) {
             return;
         }
         if self.command_dispatch.is_none() {
@@ -62,13 +112,14 @@ impl Workspace {
         }
         let targets = self.recipients(bar.current, cx);
         form.update(cx, |bar, cx| {
-            bar.targets = targets;
-            bar.choose(|r| selected.contains(r), cx);
-            // This action starts forwarding future keys. The draft belongs
-            // to the editor and was never submitted by the tab selection.
+            bar.sync_targets(targets);
+            // Leave focus alone. Focusing a paused direct input field would
+            // start forwarding the next keystroke.
             bar.picker = false;
-            bar.direct = true;
-            bar.focus(win, cx);
+            match scope {
+                TabScope::Pane(group) => bar.choose_pane(group, true, cx),
+                TabScope::Marked(_) => bar.choose(|r| selected.contains(r), cx),
+            }
         });
         cx.notify();
     }
@@ -181,6 +232,10 @@ impl Workspace {
 }
 
 impl Dispatch {
+    pub(super) fn choose_pane(&mut self, group: PaneId, checked: bool, cx: &mut Context<Self>) {
+        self.choose(|r| if r.group == group { checked } else { r.checked }, cx);
+    }
+
     pub(super) fn live(&self, win: &Window) -> bool {
         self.direct && !self.picker && !self.sending() && self.keys.is_focused(win)
     }
