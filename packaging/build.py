@@ -40,6 +40,7 @@ DOCUMENTS = (
     "docs/images/saved-commands-en.png", "docs/images/saved-commands-ru.png",
     "docs/images/server-menu-en.png", "docs/images/server-menu-ru.png",
     "docs/images/sidebar-selection-en.png", "docs/images/sidebar-selection-ru.png",
+    "docs/images/tab-drag-en.png", "docs/images/tab-drag-ru.png",
     "docs/images/update-en.png", "docs/images/update-ru.png",
     "docs/images/update-check-en.png", "docs/images/update-check-ru.png",
     "docs/images/workspace-en.png", "docs/images/workspace-ru.png",
