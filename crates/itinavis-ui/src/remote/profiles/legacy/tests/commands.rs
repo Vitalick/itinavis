@@ -1,4 +1,4 @@
-use super::{Catalog, Plan, Preview, Source, open_manager};
+use super::{Catalog, Entry, Plan, Preview, Source, open_manager};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 
 const COMMANDS: &str = r#"<key name="Commands"><key name="__Commands__"><array name="Default">
@@ -17,7 +17,7 @@ async fn xml_commands_are_optional_and_can_be_saved_without_any_servers(cx: &mut
     std::fs::write(&source, format!("<VanDyke>{COMMANDS}</VanDyke>")).unwrap();
     let before = Catalog::default();
     let plan = Plan::read_xml(&source, &before).unwrap();
-    assert!(plan.rows.is_empty() && plan.import_commands);
+    assert!(plan.rows.is_empty() && plan.commands.iter().all(|c| c.checked));
     assert_eq!(plan.commands.len(), 2);
     assert_eq!(plan.skipped_commands, 1);
     assert!(plan.excluded.is_empty());
@@ -41,10 +41,10 @@ async fn xml_commands_are_optional_and_can_be_saved_without_any_servers(cx: &mut
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click("legacy-clear", cx);
-        assert!(!preview.read(cx).plan.import_commands);
+        assert!(preview.read(cx).plan.commands.iter().all(|c| !c.checked));
         win.render_frame(cx);
         win.click("legacy-commands", cx);
-        assert!(preview.read(cx).plan.import_commands);
+        assert!(preview.read(cx).plan.commands.iter().all(|c| c.checked));
         assert!(!commands.exists());
         win.render_frame(cx);
         win.click("legacy-apply", cx);
@@ -101,7 +101,7 @@ async fn mixed_import_keeps_profiles_unchanged_if_the_library_cannot_be_read(
     )
     .unwrap();
     let before = Catalog::default();
-    let plan = Plan::read_xml(&source, &before).unwrap();
+    let mut plan = Plan::read_xml(&source, &before).unwrap();
     let next = plan.apply(&before).unwrap();
     assert_eq!(next.profiles.len(), 1);
     let (window, owner) = open_manager(cx, &path).await;
@@ -116,6 +116,9 @@ async fn mixed_import_keeps_profiles_unchanged_if_the_library_cannot_be_read(
     assert_eq!(std::fs::read_to_string(&commands).unwrap(), "invalid");
 
     std::fs::write(&commands, r#"{"Default/Prefix":"local"}"#).unwrap();
+    plan.check_library(&commands, &before);
+    assert_eq!(plan.apply(&before).unwrap_err(), "legacy.xml.name_taken");
+    plan.rename(&before, Entry::Command(1), "Remote").unwrap();
     cx.update_window(window, |_, win, cx| {
         owner.update(cx, |m, cx| {
             m.commit_legacy(&before, plan.apply(&before).unwrap(), Some(&plan), win, cx);
@@ -130,7 +133,7 @@ async fn mixed_import_keeps_profiles_unchanged_if_the_library_cannot_be_read(
         serde_json::from_slice(&std::fs::read(&commands).unwrap()).unwrap();
     assert_eq!(saved["Default/Multiline"], "first\nsecond\n");
     assert_eq!(saved["Default/Prefix"], "local");
-    assert_eq!(saved["Default/Prefix (2)"], "echo ");
+    assert_eq!(saved["Default/Remote"], "echo ");
 }
 
 #[test]
@@ -157,5 +160,5 @@ fn local_xml_import_preview() {
         plan.commands.len(),
         plan.skipped_commands
     );
-    assert!(plan.import_commands && !plan.commands.is_empty());
+    assert!(!plan.commands.is_empty() && plan.commands.iter().all(|c| c.checked));
 }

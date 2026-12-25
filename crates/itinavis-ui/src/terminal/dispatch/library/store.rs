@@ -150,8 +150,8 @@ pub(super) fn update(path: &Path, expected: &Entries, entries: &Entries) -> io::
     itinavis_config::write_config(path, &bytes)
 }
 
-/// Keep local templates (including their prompts). Importing the same
-/// export twice must also recognize a previously renamed conflict.
+/// The user approved exact names in the preview. If a later edit took one
+/// of them, reject the batch before writing anything. Keep local templates.
 pub(super) fn import_commands(
     path: &Path,
     commands: &[(String, String)],
@@ -163,23 +163,13 @@ pub(super) fn import_commands(
         if !valid(name, body) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut key = name.clone();
-        let mut suffix = 2;
-        while let Some(existing) = next.get(&key) {
-            if existing.body() == body {
-                break;
+        if let Some(existing) = next.get(name) {
+            if existing.body() != body {
+                return Err(io::ErrorKind::AlreadyExists.into());
             }
-            let tail = format!(" ({suffix})");
-            let prefix = &name[..name.floor_char_boundary(256 - tail.len())];
-            key = if prefix.ends_with('/') {
-                format!("{prefix}({suffix})")
-            } else {
-                format!("{prefix}{tail}")
-            };
-            suffix += 1;
+            continue;
         }
-        next.entry(key)
-            .or_insert_with(|| Command::Plain(body.clone()));
+        next.insert(name.clone(), Command::Plain(body.clone()));
         if next.len() > 2000 {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -255,19 +245,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn xml_commands_disambiguate_utf8_names_at_the_size_limit() {
+    fn xml_commands_reject_unresolved_collisions_without_changing_names() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("commands.json");
         let name = format!("A{}/тэ", "я".repeat(125));
         assert_eq!(name.len(), 256);
         let incoming = [(name.clone(), "one".into()), (name.clone(), "two".into())];
-        let merged = import_commands(&path, &incoming, || Ok(())).unwrap();
-        assert_eq!(merged[&name].body(), "one");
-        assert_eq!(merged[&format!("A{}/(2)", "я".repeat(125))].body(), "two");
         assert_eq!(
-            import_commands(&path, &incoming, || Ok(())).unwrap(),
-            merged
+            import_commands(&path, &incoming, || Ok(()))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists
         );
+        assert!(!path.exists());
+        let saved = import_commands(&path, &incoming[..1], || Ok(())).unwrap();
+        assert_eq!(saved[&name].body(), "one");
+        assert!(import_commands(&path, &incoming[1..], || Ok(())).is_err());
+        assert_eq!(load(&path).unwrap(), saved);
     }
 
     #[test]
@@ -277,7 +271,8 @@ mod tests {
         let before = Entries::from([("Team/Run".into(), Command::new("{{value}}".into(), "Name"))]);
         update(&path, &Entries::new(), &before).unwrap();
         let incoming = [
-            ("Team/Run".into(), "echo 1\n".into()),
+            ("Team/Run".into(), "{{value}}".into()),
+            ("Team/Alternate".into(), "echo 1\n".into()),
             ("Tools/Next".into(), "echo ".into()),
         ];
         assert!(
@@ -290,7 +285,7 @@ mod tests {
         let merged = import_commands(&path, &incoming, || Ok(())).unwrap();
         assert_eq!(merged.len(), 3);
         assert_eq!(merged["Team/Run"].prompt(), Some("Name"));
-        assert_eq!(merged["Team/Run (2)"].body(), "echo 1\n");
+        assert_eq!(merged["Team/Alternate"].body(), "echo 1\n");
         assert_eq!(merged["Tools/Next"].body(), "echo ");
         assert_eq!(
             import_commands(&path, &incoming, || Ok(())).unwrap(),

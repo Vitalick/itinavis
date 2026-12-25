@@ -82,6 +82,15 @@ fn named_appearance_is_shared_only_by_explicit_references() {
             .iter()
             .all(|p| p.prefs.terminal_profile.is_none())
     );
+    plan.rows[1].report.omitted.remove(&Part::Size);
+    let mut partial = plan.apply(&base).unwrap();
+    plan.link_designs(&mut partial.profiles, &mut settings);
+    let prefs = &partial.profiles[0].prefs;
+    assert!(settings.terminal_profiles.is_empty());
+    assert!(
+        prefs.terminal_profile.is_none() && prefs.font_family.is_none() && prefs.face.is_none()
+    );
+    assert_eq!(prefs.font_size, Some(21));
 }
 
 #[test]

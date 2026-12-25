@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 struct Branch {
     name: String,
     nested: BTreeMap<String, usize>,
-    sessions: Vec<usize>,
+    entries: Vec<usize>,
     descendants: Vec<usize>,
     expanded: bool,
     issues_collapsed: bool,
@@ -36,15 +36,15 @@ pub(super) struct Tree(Vec<Branch>);
 #[derive(Clone, Copy)]
 enum Row {
     Folder(usize),
-    Session(usize),
+    Entry(usize),
 }
 
 impl Tree {
-    pub(super) fn new(rows: &[Choice]) -> Self {
+    pub(super) fn new<'a>(groups: impl Iterator<Item = &'a str>) -> Self {
         let mut branches = vec![Branch::default()];
-        for (i, row) in rows.iter().enumerate() {
+        for (i, group) in groups.enumerate() {
             let mut id = 0;
-            for name in row.group.split('/').filter(|n| !n.is_empty()) {
+            for name in group.split('/').filter(|n| !n.is_empty()) {
                 id = if let Some(&next) = branches[id].nested.get(name) {
                     next
                 } else {
@@ -58,56 +58,58 @@ impl Tree {
                 };
                 branches[id].descendants.push(i);
             }
-            branches[id].sessions.push(i);
+            branches[id].entries.push(i);
         }
         Self(branches)
     }
 
-    fn visible(&self, rows: &[Choice], issues: bool) -> Vec<(Row, usize)> {
+    fn visible(&self, preview: &Preview) -> Vec<(Row, usize)> {
         let mut out = vec![];
-        self.flatten(0, 0, rows, issues, &mut out);
+        self.flatten(0, 0, preview, &mut out);
         out
     }
 
-    fn flatten(
-        &self,
-        id: usize,
-        level: usize,
-        rows: &[Choice],
-        issues: bool,
-        out: &mut Vec<(Row, usize)>,
-    ) {
+    fn flatten(&self, id: usize, level: usize, preview: &Preview, out: &mut Vec<(Row, usize)>) {
         let branch = &self.0[id];
+        let issues = preview.issues_only;
+        let has_issue = |i| preview.section.entry(i).state(&preview.plan).issue;
         for &sub in branch.nested.values() {
             let item = &self.0[sub];
-            if issues && !item.descendants.iter().any(|&i| rows[i].reason.is_some()) {
+            if issues && !item.descendants.iter().any(|&i| has_issue(i)) {
                 continue;
             }
             out.push((Row::Folder(sub), level));
             if item.open(issues) {
-                self.flatten(sub, level + 1, rows, issues, out);
+                self.flatten(sub, level + 1, preview, out);
             }
         }
-        for &i in &branch.sessions {
-            if !issues || rows[i].reason.is_some() {
-                out.push((Row::Session(i), level));
+        for &i in &branch.entries {
+            if !issues || has_issue(i) {
+                out.push((Row::Entry(i), level));
             }
         }
     }
 }
 
 impl Preview {
+    fn active_tree(&self) -> &Tree {
+        match self.section {
+            Section::Servers => &self.tree,
+            Section::Commands => &self.command_tree,
+        }
+    }
+
     fn branch_row(&self, id: usize, level: usize, cx: &Context<Self>) -> Stateful<Div> {
-        let group = &self.tree.0[id];
+        let group = &self.active_tree().0[id];
         let open = group.open(self.issues_only);
         let visible = group
             .descendants
             .iter()
-            .map(|&i| &self.plan.rows[i])
-            .filter(|row| !self.issues_only || row.reason.is_some());
+            .map(|&i| self.section.entry(i).state(&self.plan))
+            .filter(|row| !self.issues_only || row.issue);
         let count = visible.clone().count();
-        let issues = visible.clone().filter(|row| row.reason.is_some()).count();
-        let selectable = visible.clone().filter(|row| row.selectable()).count();
+        let issues = visible.clone().filter(|row| row.issue).count();
+        let selectable = visible.clone().filter(|row| row.selectable).count();
         let selected = visible.filter(|row| row.checked).count();
         let summary = format!("{selected}/{count}");
         self.line(("legacy-folder", id), level, cx)
@@ -120,13 +122,14 @@ impl Preview {
                     .mixed(selected > 0 && selected < selectable)
                     .checked(selectable > 0 && selected == selectable)
                     .on_change(cx.listener(move |v, on, _, cx| {
-                        for &idx in &v.tree.0[id].descendants {
-                            let row = &mut v.plan.rows[idx];
-                            if row.in_scope(v.issues_only) {
-                                row.checked = *on;
-                            }
-                        }
-                        cx.notify();
+                        let descendants = v.active_tree().0[id].descendants.clone();
+                        let section = v.section;
+                        v.mark_entries(
+                            descendants.into_iter().map(|i| section.entry(i)),
+                            v.issues_only,
+                            *on,
+                            cx,
+                        );
                     })),
             )
             .child(
@@ -173,7 +176,10 @@ impl Preview {
                                 )
                             })
                             .on_click(cx.listener(move |v, _, _, cx| {
-                                let branch = &mut v.tree.0[id];
+                                let branch = match v.section {
+                                    Section::Servers => &mut v.tree.0[id],
+                                    Section::Commands => &mut v.command_tree.0[id],
+                                };
                                 if v.issues_only {
                                     branch.issues_collapsed = !branch.issues_collapsed;
                                 } else {
@@ -218,8 +224,7 @@ impl Preview {
                     .disabled(!row.selectable())
                     .checked(row.checked)
                     .on_change(cx.listener(move |p, on, _, cx| {
-                        p.plan.rows[i].checked = *on;
-                        cx.notify();
+                        p.mark_entries([Entry::Server(i)], false, *on, cx);
                     })),
             )
             .child(
@@ -248,7 +253,7 @@ impl Preview {
                     .flex_1()
                     .truncate()
                     .text_xs()
-                    .text_color(if row.reason.is_some() {
+                    .text_color(if row.has_issue() {
                         cx.theme().danger
                     } else {
                         cx.theme().muted_foreground
@@ -266,13 +271,62 @@ impl Preview {
             })
     }
 
+    fn command_row(&self, i: usize, level: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let command = &self.plan.commands[i];
+        self.line(("legacy-command", i), level, cx)
+            .aria_label(command.path())
+            .aria_selected(command.checked)
+            .child(
+                Checkbox::new(("legacy-check-command", i))
+                    .accessibility_label(command.path())
+                    .disabled(!command.selectable())
+                    .checked(command.checked)
+                    .on_change(cx.listener(move |p, on, _, cx| {
+                        p.mark_entries([Entry::Command(i)], false, *on, cx);
+                    })),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .pl(rems(level.min(10) as f32 * 0.9 + 1.5))
+                    .truncate()
+                    .child(command.name.clone()),
+            )
+            .when_some(command.reason, |d, key| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .text_xs()
+                        .text_color(if command.selectable() {
+                            cx.theme().danger
+                        } else {
+                            cx.theme().muted_foreground
+                        })
+                        .child(label(key)),
+                )
+            })
+            .child(
+                Button::new(("legacy-command-details", i))
+                    .xsmall()
+                    .ghost()
+                    .label(label("legacy.review.title"))
+                    .on_click(cx.listener(move |v, _, win, cx| v.review_command(i, win, cx))),
+            )
+    }
+
     pub(super) fn tree_view(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let rows = self.tree.visible(&self.plan.rows, self.issues_only);
+        let rows = self.active_tree().visible(self);
         div()
             .id("legacy-tree")
             .test_support()
             .role(Role::Tree)
-            .aria_label(label("legacy.tree"))
+            .aria_label(label(match self.section {
+                Section::Servers => "legacy.tree",
+                Section::Commands => "legacy.xml.commands",
+            }))
             .min_h_0()
             .flex_1()
             .relative()
@@ -291,13 +345,19 @@ impl Preview {
             .when(!rows.is_empty(), |d| {
                 d.child(
                     uniform_list(
-                        "legacy-rows",
+                        match self.section {
+                            Section::Servers => "legacy-rows",
+                            Section::Commands => "legacy-command-rows",
+                        },
                         rows.len(),
                         cx.processor(move |p, range: std::ops::Range<usize>, _, cx| {
                             range
                                 .map(|index| match rows[index] {
                                     (Row::Folder(id), depth) => p.branch_row(id, depth, cx),
-                                    (Row::Session(i), depth) => p.session_row(i, depth, cx),
+                                    (Row::Entry(i), depth) => match p.section {
+                                        Section::Servers => p.session_row(i, depth, cx),
+                                        Section::Commands => p.command_row(i, depth, cx),
+                                    },
                                 })
                                 .map(|row| {
                                     itinavis_ui_components::motion::hover_fill(

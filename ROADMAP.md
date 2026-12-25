@@ -107,7 +107,7 @@ Long names in the header and large buttons take up several lines. In the open **
 
 ### Choose what to import from SecureCRT XML
 
-**IN PROGRESS**
+**CHECKING**
 
 The import preview lets users select individual servers, but a single checkbox controls all saved commands. Before importing, let users enable or skip each section independently and choose what to include within it.
 
@@ -119,9 +119,13 @@ The import preview lets users select individual servers, but a single checkbox c
 
 Show the selection for each section in the import summary. Allow a commands-only import even when some servers need attention. Leave unchecked settings unchanged.
 
+- [x] Windows - 0.5.4 debug, imported a nested command without servers, unchecked profile fields kept local values.
+- [x] Linux - 0.5.4 debug in Docker, imported a nested command without servers, unchecked profile fields kept local values.
+- [ ] macOS - import only nested commands from XML with invalid servers, verify the preview and unchanged settings.
+
 ### Resolve name conflicts and choose a sign-in method per server
 
-**IN PROGRESS**
+**CHECKING**
 
 The importer currently skips a server if its name is taken in the destination folder. It adds a number to a command name if the text differs. Let users resolve each conflict in the preview.
 
@@ -129,6 +133,10 @@ The importer currently skips a server if its name is taken in the destination fo
 - If the XML specifies an unknown SSH sign-in method, let the user choose a method in **Details** for that server alone, even if it also needs a new name. Keep the separate option to apply a method to multiple selected servers.
 
 **Verification.** Start with a saved server named `Web` and a command named `Status`. Open an XML file containing `Web` and `DB` with unknown sign-in methods and a `Status` command with different text. Rename the incoming `Web` and `Status`. Choose a method for the renamed server and check that `DB` still needs a choice. Deselect `DB` and finish the import. Both renamed entries should appear alongside the originals. The importer should skip `DB`.
+
+- [x] Windows - 0.5.4 debug, renamed Web and Status, set sign-in for Web only, skipped DB and kept both originals.
+- [x] Linux - 0.5.4 debug in Docker, renamed Web and Status, set sign-in for Web only, skipped DB and kept both originals.
+- [ ] macOS - repeat the Web, Status and DB scenario above with one per-server sign-in choice.
 
 ### Text editor toolbar
 

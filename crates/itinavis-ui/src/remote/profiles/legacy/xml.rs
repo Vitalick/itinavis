@@ -107,12 +107,16 @@ impl Plan {
             .take(rules::XML_LIMIT as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| INVALID)?;
-        Self::from_xml(&bytes, base).map(|plan| plan.filter_plugins(super::blocker))
+        let mut plan = Self::from_xml(&bytes, base)?.filter_plugins(super::blocker);
+        plan.refresh_names(base);
+        Ok(plan)
     }
 
     #[cfg(test)]
     fn xml(text: &str, base: &Catalog) -> Result<Self, &'static str> {
-        Self::from_xml(text.as_bytes(), base)
+        let mut plan = Self::from_xml(text.as_bytes(), base)?;
+        plan.refresh_names(base);
+        Ok(plan)
     }
 
     fn from_xml(bytes: &[u8], base: &Catalog) -> Result<Self, &'static str> {
@@ -142,8 +146,11 @@ impl Plan {
         let commands = export.commands.unwrap_or_default();
         let mut plan = Plan {
             xml: true,
-            import_commands: !commands.entries.is_empty(),
-            commands: commands.entries,
+            commands: commands
+                .entries
+                .into_iter()
+                .map(super::CommandChoice::from)
+                .collect(),
             skipped_commands: commands.skipped,
             excluded: export.excluded,
             unknown_sections: export.unknown_sections,
@@ -184,13 +191,6 @@ impl Plan {
                     rules::LOCAL => return Err("legacy.review.local_shell"),
                     rules::SSH | rules::SFTP | rules::FTP | rules::FTPS => (),
                     _ => return Err("legacy.unsupported"),
-                }
-                if draft
-                    .profiles
-                    .iter()
-                    .any(|p| p.group == group && p.name.to_lowercase() == name.to_lowercase())
-                {
-                    return Err("legacy.duplicate");
                 }
                 let mut profile = Session {
                     id: String::new(),
@@ -346,13 +346,13 @@ mod tests {
         );
         plan.rows[0].checked = false;
         assert_eq!(plan.apply(&base).unwrap().profiles.len(), 1);
+        let repeated = Plan::xml(EXPORT, &all).unwrap();
         assert!(
-            Plan::xml(EXPORT, &all)
-                .unwrap()
-                .rows
+            repeated.rows[..2]
                 .iter()
-                .all(|row| !row.checked)
+                .all(|row| row.report.name_conflict && row.selectable())
         );
+        assert_eq!(repeated.apply(&all).unwrap_err(), "legacy.xml.name_taken");
         assert!(Plan::xml(&format!("<!DOCTYPE VanDyke>{EXPORT}"), &base).is_err());
         assert!(Plan::xml("<VanDyke/>", &base).is_err());
     }
@@ -504,7 +504,13 @@ mod tests {
         assert!(draft.profiles.iter().all(|p| p.private_key.is_empty()));
         assert!(!draft.profiles.is_empty());
         let again = Plan::read_xml(Path::new(&file), &draft).unwrap();
-        assert!(again.rows.iter().all(|row| !row.checked));
+        assert!(
+            again
+                .rows
+                .iter()
+                .all(|row| !row.checked || row.report.name_conflict)
+        );
+        assert_eq!(again.apply(&draft).unwrap_err(), "legacy.xml.name_taken");
         eprintln!(
             "profiles={} groups={} skipped={}",
             draft.profiles.len(),

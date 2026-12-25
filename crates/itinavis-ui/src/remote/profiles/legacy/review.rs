@@ -7,6 +7,7 @@ pub(super) struct Summary<'a> {
     pub ready: usize,
     pub attention: usize,
     pub unknown: usize,
+    pub selected: BTreeMap<&'static str, usize>,
     pub omitted: std::collections::BTreeMap<&'static str, usize>,
     pub fields: std::collections::BTreeMap<&'a str, usize>,
 }
@@ -15,10 +16,16 @@ impl Plan {
     pub(super) fn summary(&self) -> Summary<'_> {
         let mut summary = Summary::default();
         for row in self.rows.iter().filter(|r| r.checked) {
-            if row.reason.is_none() {
+            if !row.has_issue() {
                 summary.ready += 1;
             } else {
                 summary.attention += 1;
+            }
+            for part in row
+                .fields()
+                .filter(|part| !row.report.omitted.contains(part))
+            {
+                *summary.selected.entry(part.key()).or_default() += 1;
             }
             for part in &row.report.omitted {
                 *summary.omitted.entry(part.key()).or_default() += 1;
@@ -38,6 +45,7 @@ impl Preview {
             ready,
             attention,
             unknown,
+            selected,
             omitted,
             fields,
         } = self.plan.summary();
@@ -45,7 +53,7 @@ impl Preview {
         let status = has_sessions.then(|| {
             format!(
                 "{} {}/{} · {} {} · {} {}",
-                label("legacy.selected"),
+                label("legacy.xml.servers"),
                 ready + attention,
                 self.plan.rows.len(),
                 label("legacy.review.ready"),
@@ -61,18 +69,39 @@ impl Preview {
             .iter()
             .filter_map(Choice::named_issue)
             .collect::<Vec<_>>();
+        let servers = self
+            .plan
+            .rows
+            .iter()
+            .filter(|r| r.checked)
+            .map(|r| r.title.clone())
+            .collect::<Vec<_>>();
         let commands = self
             .plan
             .commands
             .iter()
-            .map(|(name, _)| name.clone())
+            .filter(|command| command.checked)
+            .map(CommandChoice::path)
+            .collect::<Vec<_>>();
+        let commands_total = self.plan.commands.len();
+        let command_issues = self
+            .plan
+            .commands
+            .iter()
+            .filter_map(|command| {
+                command
+                    .reason
+                    .map(|key| format!("{} - {}", command.path(), label(key)))
+            })
             .collect::<Vec<_>>();
         let commands_skipped = self.plan.skipped_commands;
-        let selected_commands = if self.plan.import_commands {
-            commands.len()
-        } else {
-            0
-        };
+        let selected_fields = selected.values().sum::<usize>();
+        let total_fields = selected_fields + omitted.values().sum::<usize>();
+        let selected = selected
+            .into_iter()
+            .map(|(key, n)| format!("{} ({n})", label(key)))
+            .collect::<Vec<_>>()
+            .join(", ");
         let can_edit = self.plan.rows.iter().any(|r| r.profile.is_some());
         let mut excluded = self.plan.excluded.join(", ");
         if self.plan.unknown_sections > 0 {
@@ -126,13 +155,6 @@ impl Preview {
                             ),
                     )
                 })
-                .when(!omitted.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_sm()
-                            .child(format!("{} · {omitted}", label("legacy.fields.omitted"))),
-                    )
-                })
                 .when(!excluded.is_empty(), |d| {
                     d.child(
                         div()
@@ -148,22 +170,44 @@ impl Preview {
                         )
                         .overflow_y_scroll()
                         .text_xs()
+                        .when(has_sessions, |d| {
+                            d.child(div().text_sm().child(format!(
+                                "{} {selected_fields}/{total_fields}",
+                                label("legacy.xml.settings")
+                            )))
+                            .child(selected.clone())
+                            .when(!omitted.is_empty(), |d| {
+                                d.child(div().child(format!(
+                                    "{} · {omitted}",
+                                    label("legacy.fields.omitted")
+                                )))
+                            })
+                        })
+                        .when(commands_total > 0, |d| {
+                            d.child(div().text_sm().child(format!(
+                                "{} {}/{commands_total}",
+                                label("legacy.xml.commands"),
+                                commands.len()
+                            )))
+                            .children(commands.iter().cloned().map(|name| div().child(name)))
+                            .children(
+                                command_issues.iter().cloned().map(|issue| {
+                                    div().text_color(cx.theme().muted_foreground).child(issue)
+                                }),
+                            )
+                        })
+                        .when(commands_skipped > 0, |d| {
+                            d.child(format!("{} {commands_skipped}", label("legacy.commands")))
+                        })
+                        .when(!servers.is_empty(), |d| {
+                            d.child(div().text_sm().child(label("legacy.xml.servers")))
+                                .children(servers.iter().cloned().map(|name| div().child(name)))
+                        })
                         .when(!issues.is_empty(), |d| {
                             d.child(div().text_sm().child(label("legacy.review.servers")))
                                 .children(issues.iter().map(|issue| {
                                     div().text_color(cx.theme().danger).child(issue.clone())
                                 }))
-                        })
-                        .when(!commands.is_empty(), |d| {
-                            d.child(div().text_sm().child(format!(
-                                "{} ({selected_commands}/{})",
-                                label("legacy.xml.commands"),
-                                commands.len()
-                            )))
-                            .children(commands.iter().cloned().map(|name| div().child(name)))
-                        })
-                        .when(commands_skipped > 0, |d| {
-                            d.child(format!("{} {commands_skipped}", label("legacy.commands")))
                         })
                         .when(!fields.is_empty(), |d| {
                             d.child(div().text_sm().child(label("legacy.review.unmapped")))
@@ -322,7 +366,11 @@ impl Preview {
         if let Some(profile) = &row.effective() {
             let prefs = &profile.prefs;
             if profile.storage.is_none() {
-                source = Some(self.source_name(profile));
+                source = Some(if report.needs_method && profile.agent.is_none() {
+                    label("legacy.xml.choose_method")
+                } else {
+                    self.source_name(profile)
+                });
                 applied.push(format!(
                     "{} · {}{}",
                     label("ssh.user"),
@@ -342,7 +390,7 @@ impl Preview {
                     }
                 ));
                 let mut terminal = vec![];
-                if let Some(name) = &report.terminal_profile
+                if let Some(name) = report.design_name()
                     && (prefs.foreground.is_some()
                         || prefs.terminal_scheme.is_some()
                         || (report.profile_font
@@ -465,10 +513,11 @@ impl Preview {
         let warnings = report.review.iter().cloned().collect::<Vec<_>>().join(", ");
         let count = report.review.len() + report.unknown;
         let title = row.title.clone();
+        let destination = self.destination(Entry::Server(i), win, cx);
         let owner = cx.weak_entity();
         win.open_dialog(cx, move |d, win, cx| {
             let edit = owner.clone();
-            let mut d = d
+            let mut d = crate::controls::import_dialog_layout(d, 0.05, win, cx)
                 .title(label("legacy.review.title"))
                 .width(px(730.).min(win.viewport_size().width * 0.94))
                 .child(
@@ -494,10 +543,11 @@ impl Preview {
                     div()
                         .id("legacy-current")
                         .overflow_y_scroll()
-                        .max_h(win.viewport_size().height * 0.24)
+                        .max_h(win.viewport_size().height * 0.18)
                         .text_sm()
                         .children(applied.clone()),
-                );
+                )
+                .child(destination.clone());
             if let Some(title) = &source
                 && let Some(view) = owner.upgrade()
             {
@@ -519,7 +569,7 @@ impl Preview {
             .child(
                 div()
                     .id("unmapped-fields")
-                    .max_h(win.viewport_size().height * 0.24)
+                    .max_h(win.viewport_size().height * 0.15)
                     .overflow_y_scroll()
                     .text_xs()
                     .child(warnings.clone()),

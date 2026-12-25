@@ -29,31 +29,50 @@ pub(super) enum Part {
 }
 
 impl Part {
-    const APPEARANCE: [Self; 5] = [Self::Font, Self::Size, Self::Face, Self::Scheme, Self::Ansi];
+    const APPEARANCE: &[Self] = &[Self::Font, Self::Size, Self::Face, Self::Scheme, Self::Ansi];
 
-    const ALL: [Self; 21] = [
-        Self::Login,
-        Self::Mode,
-        Self::Local,
-        Self::Remote,
-        Self::Emulation,
-        Self::Grid,
-        Self::Scrollback,
-        Self::Font,
-        Self::Size,
-        Self::Face,
-        Self::Keymap,
-        Self::Logging,
-        Self::Scheme,
-        Self::Ansi,
-        Self::Timeout,
-        Self::Keepalive,
-        Self::KeepaliveMax,
-        Self::Delay,
-        Self::Compression,
-        Self::AddressFamily,
-        Self::Forwards,
+    const GROUPS: [(&'static str, &'static str, &'static [Self]); 4] = [
+        (
+            "legacy-connection",
+            "legacy.fields.connection",
+            &[Self::Login, Self::Mode, Self::Local, Self::Remote],
+        ),
+        (
+            "legacy-appearance",
+            "legacy.fields.appearance",
+            Self::APPEARANCE,
+        ),
+        (
+            "legacy-terminal",
+            "legacy.fields.terminal",
+            &[
+                Self::Emulation,
+                Self::Grid,
+                Self::Scrollback,
+                Self::Keymap,
+                Self::Logging,
+            ],
+        ),
+        (
+            "legacy-network",
+            "legacy.fields.network",
+            &[
+                Self::Timeout,
+                Self::Keepalive,
+                Self::KeepaliveMax,
+                Self::Delay,
+                Self::Compression,
+                Self::AddressFamily,
+                Self::Forwards,
+            ],
+        ),
     ];
+
+    fn all() -> impl Iterator<Item = Self> {
+        Self::GROUPS
+            .into_iter()
+            .flat_map(|(_, _, fields)| fields.iter().copied())
+    }
 
     pub(super) fn key(self) -> &'static str {
         match self {
@@ -100,10 +119,7 @@ impl Part {
             Self::Keymap => p.keymap.is_some(),
             Self::Logging => p.logging.is_some(),
             Self::Scheme => {
-                p.terminal_scheme.is_some()
-                    || p.background.is_some()
-                    || p.foreground.is_some()
-                    || p.ansi_colors.is_some()
+                p.terminal_scheme.is_some() || p.background.is_some() || p.foreground.is_some()
             }
             Self::Ansi => p.ansi_colors.is_some(),
             Self::Timeout => p.connect_timeout_secs.is_some(),
@@ -158,7 +174,24 @@ impl Part {
     }
 }
 
+impl Report {
+    /// A named design supplies every appearance field, including defaults
+    /// for missing values. Keep a partial selection as individual overrides
+    /// so unchecked fields still inherit future changes to local defaults.
+    pub(super) fn design_name(&self) -> Option<&String> {
+        self.terminal_profile.as_ref().filter(|_| {
+            !Part::APPEARANCE
+                .iter()
+                .any(|field| self.omitted.contains(field))
+        })
+    }
+}
+
 impl Choice {
+    pub(super) fn fields(&self) -> impl Iterator<Item = Part> + '_ {
+        Part::all().filter(|part| self.profile.as_ref().is_some_and(|p| part.present(p)))
+    }
+
     pub(super) fn effective(&self) -> Option<Profile> {
         let mut p = self.profile.clone()?;
         for part in &self.report.omitted {
@@ -184,24 +217,24 @@ struct Options {
 }
 
 impl Options {
-    fn appearance(&self) -> Option<(bool, bool)> {
-        let mut present = 0;
+    fn group_state(&self, parts: &[Part]) -> Option<(bool, bool)> {
         let mut yes = 0;
         let mut total = 0;
-        for field in Part::APPEARANCE {
+        for &field in parts {
             let (enabled, count) = self.state(field);
-            present += usize::from(count > 0);
             yes += enabled;
             total += count;
         }
-        (present > 1).then_some((yes == total, yes > 0 && yes < total))
+        (total > 0).then_some((yes == total, yes > 0 && yes < total))
     }
 
     fn choose(&mut self, part: Option<Part>, on: bool) {
         for row in self.rows.iter_mut().filter(|r| r.target) {
-            for &p in row.parts.iter().filter(|&&p| {
-                part.is_none_or(|key| key == p || (key == Part::Scheme && p == Part::Ansi))
-            }) {
+            for &p in row
+                .parts
+                .iter()
+                .filter(|&&p| part.is_none_or(|key| key == p))
+            {
                 if on {
                     row.omitted.remove(&p);
                 } else {
@@ -227,6 +260,29 @@ impl Options {
 }
 
 impl Preview {
+    pub(super) fn field_counts(&self) -> (usize, usize) {
+        let mut selected = 0;
+        let mut total = 0;
+        for row in &self.plan.rows {
+            for field in row.fields() {
+                selected += usize::from(!row.report.omitted.contains(&field));
+                total += 1;
+            }
+        }
+        (selected, total)
+    }
+
+    pub(super) fn set_fields(&mut self, checked: bool, cx: &mut Context<Self>) {
+        for row in &mut self.plan.rows {
+            row.report.omitted = if checked {
+                BTreeSet::new()
+            } else {
+                row.fields().collect()
+            };
+        }
+        cx.notify();
+    }
+
     pub(super) fn options(&self, single: Option<usize>, win: &mut Window, cx: &mut Context<Self>) {
         let rows = self
             .plan
@@ -237,7 +293,7 @@ impl Preview {
                 if single.is_some_and(|i| i != index) {
                     return None;
                 }
-                let p = r.profile.as_ref()?;
+                r.profile.as_ref()?;
                 Some(Row {
                     index,
                     title: if r.group.is_empty() {
@@ -247,10 +303,7 @@ impl Preview {
                     },
                     importing: r.checked,
                     target: single.is_some() || r.checked,
-                    parts: Part::ALL
-                        .into_iter()
-                        .filter(|part| part.present(p))
-                        .collect(),
+                    parts: r.fields().collect(),
                     omitted: r.report.omitted.clone(),
                 })
             })
@@ -367,20 +420,6 @@ impl Render for Options {
                     }),
                 ),
             )
-            .when_some(self.appearance(), |d, (all, mixed)| {
-                d.child(
-                    Checkbox::new("legacy-appearance")
-                        .label(label("legacy.fields.appearance"))
-                        .checked(all)
-                        .mixed(mixed)
-                        .on_change(cx.listener(|v, on, _, cx| {
-                            for field in Part::APPEARANCE {
-                                v.choose(Some(field), *on);
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
             .child(
                 div()
                     .id("legacy-parts")
@@ -396,34 +435,54 @@ impl Render for Options {
                                 .all(|r| r.parts.is_empty()),
                         |d| d.child(label("legacy.fields.no_fields")),
                     )
-                    .children(Part::ALL.into_iter().filter_map(|part| {
-                        let (yes, n) = self.state(part);
-                        if n == 0 {
-                            return None;
-                        }
+                    .children(Part::GROUPS.into_iter().filter_map(|(id, key, parts)| {
+                        let (all, mixed) = self.group_state(parts)?;
                         Some(
                             div()
-                                .flex()
-                                .py_1()
-                                .items_center()
-                                .gap_1()
+                                .pt_2()
                                 .child(
-                                    Checkbox::new(("legacy-part", part as usize))
-                                        .label(label(part.key()))
-                                        .checked(yes == n)
-                                        .mixed(yes > 0 && yes < n)
+                                    Checkbox::new(id)
+                                        .label(label(key))
+                                        .checked(all)
+                                        .mixed(mixed)
                                         .on_change(cx.listener(move |v, on, _, cx| {
-                                            v.choose(Some(part), *on);
+                                            for &field in parts {
+                                                v.choose(Some(field), *on);
+                                            }
                                             cx.notify();
                                         })),
                                 )
-                                .child(div().flex_1())
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(format!("{yes}/{n}")),
-                                ),
+                                .children(parts.iter().copied().filter_map(|part| {
+                                    let (yes, n) = self.state(part);
+                                    if n == 0 {
+                                        return None;
+                                    }
+                                    Some(
+                                        div()
+                                            .flex()
+                                            .pl_4()
+                                            .py_1()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                Checkbox::new(("legacy-part", part as usize))
+                                                    .label(label(part.key()))
+                                                    .checked(yes == n)
+                                                    .mixed(yes > 0 && yes < n)
+                                                    .on_change(cx.listener(move |v, on, _, cx| {
+                                                        v.choose(Some(part), *on);
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(div().flex_1())
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .child(format!("{yes}/{n}")),
+                                            ),
+                                    )
+                                })),
                         )
                     })),
             )

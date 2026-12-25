@@ -6,6 +6,7 @@ use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
 mod commands;
+mod selection;
 
 fn normal_font_xml() -> String {
     let mut font = [0; 96];
@@ -422,20 +423,17 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
     click("legacy.fields.fill_all".into(), cx);
     click(("legacy-target", 1usize).into(), cx);
     click("legacy-appearance".into(), cx);
-    for part in [
-        Part::Keymap,
-        Part::Logging,
-        Part::KeepaliveMax,
-        Part::Delay,
-        Part::AddressFamily,
-        Part::Compression,
-    ] {
+    click("legacy-network".into(), cx);
+    for part in [Part::Keymap, Part::Logging] {
         click(("legacy-part", part as usize).into(), cx);
     }
     click("legacy-options-apply".into(), cx);
     cx.update(|cx| {
         let p = preview.read(cx);
         let imported = p.plan.apply(&p.before).unwrap();
+        let report = p.plan.summary();
+        assert_eq!(report.selected[Part::Compression.key()], 1);
+        assert_eq!(report.selected[Part::Scrollback.key()], 2);
         assert_eq!(imported.profiles.len(), 2);
         assert!(imported.profiles[0].prefs.terminal_scheme.is_none());
         assert_eq!(imported.profiles[0].prefs.scrollback, Some(800));

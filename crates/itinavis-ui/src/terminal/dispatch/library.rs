@@ -350,6 +350,20 @@ impl Render for Library {
 }
 
 impl Library {
+    /// Compare XML records with the same validated file used for the final merge.
+    pub(crate) fn saved_command_bodies(
+        path: &std::path::Path,
+    ) -> std::io::Result<std::collections::BTreeMap<String, String>> {
+        Ok(store::load(path)?
+            .into_iter()
+            .map(|(name, command)| (name, command.body().to_owned()))
+            .collect())
+    }
+
+    pub(crate) fn valid_import_command(name: &str, body: &str) -> bool {
+        store::valid(name, body)
+    }
+
     pub(crate) fn import_commands(
         path: &std::path::Path,
         commands: &[(String, String)],
