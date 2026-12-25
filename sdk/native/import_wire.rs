@@ -1,6 +1,6 @@
 //! JSON response of the XML importer. E and F are the serialized emulation
 //! and port-forward records. The schema deliberately excludes secrets,
-//! executable commands, key paths, log paths and trust decisions.
+//! startup scripts, key paths, log paths and trust decisions.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,8 +8,19 @@ use std::collections::{BTreeMap, BTreeSet};
 #[serde(deny_unknown_fields)]
 pub struct Export<E, F> {
     pub rows: Vec<Session<E, F>>,
+    /// Only returned by the v2 entry point. Never run these on import or login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Commands>,
     pub excluded: Vec<String>,
     pub unknown_sections: usize,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Commands {
+    /// Library path and inert, multiline text for each saved command.
+    pub entries: Vec<(String, String)>,
+    pub skipped: usize,
 }
 
 #[derive(Deserialize, Serialize)]

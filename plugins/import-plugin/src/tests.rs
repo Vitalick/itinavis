@@ -28,12 +28,54 @@ unsafe extern "C" fn copy_result(ctx: *mut c_void, data: *const u8, len: usize) 
 }
 
 fn invoke(bytes: &[u8]) -> (u32, Vec<u8>) {
-    let parse: format::ReadXml = itinavis_import_xml_v1;
+    invoke_with(bytes, itinavis_import_xml_v1)
+}
+
+fn invoke_with(bytes: &[u8], parse: format::ReadXml) -> (u32, Vec<u8>) {
     let mut output = Vec::new();
     let ctx = std::ptr::from_mut(&mut output).cast::<c_void>();
     // SAFETY: the input and exclusive output slot outlive the synchronous parse.
     let status = unsafe { parse(bytes.as_ptr(), bytes.len(), ctx, copy_result) };
     (status, output)
+}
+
+#[test]
+fn command_manager_exports_only_deduplicated_saved_send_text_to_v2() {
+    let sample = r#"<VanDyke>
+      <key name="Commands"><key name="__Commands__"><array name="Default">
+        <string>SEND,first\\nsecond\\r\\n,Multiline,,,0,1,,</string>
+        <string>SEND,first\\nsecond\\r\\n,Multiline,,,0,1,,</string>
+        <string>SEND,echo a\,b ,Comma,,,0,1,,</string>
+        <string>SEND,"echo ""x,y"" &amp; z",Quoted,,,0,1,,</string>
+        <string>SCRIPT,SECRET_SCRIPT,Script,,,0,1,,</string>
+        <string>SEND,SECRET_INVALID,../name,,,0,1,,</string>
+        <string>SEND,SECRET_TRUNCATED</string>
+      </array></key>
+      <key name="Team"><key name="__Commands__"><array name="Tools">
+        <string>SEND,пример ,Команда,,,0,1,,</string>
+      </array></key></key></key>
+      <key name="ButtonBarV5"><array name="Default"><string>SEND,SECRET_BUTTON,Button,,,0,1,,</string></array></key>
+      <key name="Credentials"><string name="Command">SECRET_CREDENTIAL</string></key>
+    </VanDyke>"#;
+    assert_eq!(invoke(sample.as_bytes()), (INVALID_XML, vec![]));
+    let (status, bytes) = invoke_with(sample.as_bytes(), itinavis_import_xml_v2);
+    assert_eq!(status, SUCCESS);
+    assert!(!std::str::from_utf8(&bytes).unwrap().contains("SECRET_"));
+    let export: wire::Export<itinavis_terminal::Emulation, itinavis_ssh_api::PortForward> =
+        serde_json::from_slice(&bytes).unwrap();
+    assert!(export.rows.is_empty());
+    assert_eq!(export.excluded, ["ButtonBarV5"]);
+    let commands = export.commands.unwrap();
+    assert_eq!(commands.skipped, 3);
+    assert_eq!(
+        commands.entries,
+        [
+            ("Default/Comma".into(), "echo a,b ".into()),
+            ("Default/Multiline".into(), "first\nsecond\n".into()),
+            ("Default/Quoted".into(), "echo \"x,y\" & z".into()),
+            ("Team/Tools/Команда".into(), "пример ".into()),
+        ]
+    );
 }
 
 #[test]
@@ -79,6 +121,31 @@ fn nested_sessions_restore_the_parent_group_for_siblings() {
             .map(|r| r.group.as_str())
             .collect::<Vec<_>>(),
         ["parent/nested", "parent", ""]
+    );
+}
+
+#[test]
+#[ignore = "Set ITINAVIS_TEST_IMPORT_XML to a local unencrypted export. Prints counts only."]
+fn local_saved_command_export() {
+    let path = std::env::var_os("ITINAVIS_TEST_IMPORT_XML").unwrap();
+    let input = Zeroizing::new(std::fs::read(path).unwrap());
+    let (status, bytes) = invoke_with(&input, itinavis_import_xml_v2);
+    let bytes = Zeroizing::new(bytes);
+    assert_eq!(status, SUCCESS);
+    let export: wire::Export<itinavis_terminal::Emulation, itinavis_ssh_api::PortForward> =
+        serde_json::from_slice(&bytes).unwrap();
+    let commands = export.commands.unwrap();
+    assert!(!commands.entries.is_empty());
+    eprintln!(
+        "Sessions {}, saved commands {}, skipped commands {}, multiline commands {}",
+        export.rows.len(),
+        commands.entries.len(),
+        commands.skipped,
+        commands
+            .entries
+            .iter()
+            .filter(|(_, body)| body.contains('\n'))
+            .count()
     );
 }
 

@@ -4,6 +4,9 @@
 use std::ffi::c_void;
 
 pub const XML_SYMBOL: &[u8] = b"itinavis_import_xml_v1\0";
+/// Optional ReadXml entry point including saved command templates.
+pub const XML_COMMANDS_SYMBOL: &[u8] = b"itinavis_import_xml_v2\0";
+pub const MAX_COMMANDS: usize = 2000;
 pub const XML_LIMIT: usize = 32 * 1024 * 1024;
 pub const RESULT_LIMIT: usize = 64 * 1024 * 1024;
 pub const MAX_SESSIONS: usize = 4096;

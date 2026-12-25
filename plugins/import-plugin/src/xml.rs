@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod appearance;
 mod behavior;
+mod commands;
 mod network;
 
 type Preferences = wire::Preferences<Emulation, PortForward>;
@@ -133,7 +134,7 @@ fn field<'a>(node: Node<'a, '_>, tag: &str, name: &str) -> Option<&'a str> {
         .map(|child| child.text().unwrap_or("").trim())
 }
 
-pub(super) fn parse(text: &str) -> Result<Export, u32> {
+pub(super) fn parse(text: &str, include_commands: bool) -> Result<Export, u32> {
     let document = Document::parse_with_options(
         text,
         ParsingOptions {
@@ -149,9 +150,11 @@ pub(super) fn parse(text: &str) -> Result<Export, u32> {
     }
     let sessions = root
         .children()
-        .find(|n| n.has_tag_name("key") && n.attribute("name") == Some("Sessions"))
-        .ok_or(INVALID)?;
+        .find(|n| n.has_tag_name("key") && n.attribute("name") == Some("Sessions"));
     let mut plan = Export::default();
+    if include_commands {
+        plan.commands = commands::read(root);
+    }
     const SECTIONS: [&str; 10] = [
         "Security",
         "Global",
@@ -166,7 +169,9 @@ pub(super) fn parse(text: &str) -> Result<Export, u32> {
     ];
     for node in root.children().filter(|n| n.is_element()) {
         let name = node.attribute("name").unwrap_or("");
-        if matches!(name, "Sessions" | "Credentials" | "Terminal Profiles") {
+        if matches!(name, "Sessions" | "Credentials" | "Terminal Profiles")
+            || name == "Commands" && plan.commands.is_some()
+        {
             continue;
         }
         if let Some(section) = SECTIONS.iter().find(|k| **k == name) {
@@ -195,16 +200,18 @@ pub(super) fn parse(text: &str) -> Result<Export, u32> {
         colors: appearance::Colors::read(root),
     };
 
-    let mut budget = rules::RESULT_LIMIT;
-    folder_rows(
-        &mut plan,
-        sessions,
-        &mut String::new(),
-        0,
-        &references,
-        &mut budget,
-    )?;
-    if plan.rows.is_empty() {
+    if let Some(sessions) = sessions {
+        let mut budget = rules::RESULT_LIMIT;
+        folder_rows(
+            &mut plan,
+            sessions,
+            &mut String::new(),
+            0,
+            &references,
+            &mut budget,
+        )?;
+    }
+    if plan.rows.is_empty() && plan.commands.as_ref().is_none_or(|c| c.entries.is_empty()) {
         return Err(INVALID);
     }
     Ok(plan)

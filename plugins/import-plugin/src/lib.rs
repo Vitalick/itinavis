@@ -28,7 +28,7 @@ impl io::Write for Reply {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<Reply, u32> {
+fn decode(bytes: &[u8], include_commands: bool) -> Result<Reply, u32> {
     let mut decoded = Zeroizing::new(String::new());
     let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let decode = if bytes[0] == 0xff {
@@ -47,7 +47,7 @@ fn decode(bytes: &[u8]) -> Result<Reply, u32> {
     } else {
         std::str::from_utf8(bytes).map_err(|_| INVALID_XML)?
     };
-    let model = xml::parse(text.trim_start_matches('\u{feff}'))?;
+    let model = xml::parse(text.trim_start_matches('\u{feff}'), include_commands)?;
     let mut output = Reply(Zeroizing::new(Vec::new()));
     serde_json::to_writer(&mut output, &model).map_err(|_| INVALID_XML)?;
     Ok(output)
@@ -66,12 +66,39 @@ pub unsafe extern "C" fn itinavis_import_xml_v1(
     ctx: *mut c_void,
     sink: ResultSink,
 ) -> u32 {
+    // SAFETY: the two XML entry points have the same buffer and sink contract.
+    unsafe { read_xml(bytes, len, ctx, sink, false) }
+}
+
+/// Read session options and saved command text, including command-only exports.
+///
+/// # Safety
+/// The immutable input and exclusive sink context must be valid until return.
+/// The sink may neither retain the response pointer nor unwind through the ABI.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_import_xml_v2(
+    bytes: *const u8,
+    len: usize,
+    ctx: *mut c_void,
+    sink: ResultSink,
+) -> u32 {
+    // SAFETY: the two XML entry points have the same buffer and sink contract.
+    unsafe { read_xml(bytes, len, ctx, sink, true) }
+}
+
+unsafe fn read_xml(
+    bytes: *const u8,
+    len: usize,
+    ctx: *mut c_void,
+    sink: ResultSink,
+    include_commands: bool,
+) -> u32 {
     if bytes.is_null() || ctx.is_null() || len == 0 || len > XML_LIMIT {
         return INVALID_XML;
     }
     // SAFETY: the caller keeps the input live for this call and its length is bounded.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
-    let reply = match std::panic::catch_unwind(|| decode(bytes)) {
+    let reply = match std::panic::catch_unwind(|| decode(bytes, include_commands)) {
         Ok(Ok(reply)) => reply,
         Ok(Err(code)) => return code,
         Err(_) => return INVALID_XML,
