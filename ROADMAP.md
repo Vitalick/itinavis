@@ -112,7 +112,7 @@ Use the release position when dragging the edge of the servers and commands side
 
 Use the same icon for each action on the bottom toolbar, between panes and in the pane menu. Place the icon on the left of the command name and the shortcut on the right. Hide all names when one stops fitting. If any shortcut no longer fits, keep only the icons across the row. Always show the name and assigned shortcut on hover, including the reason when an action is unavailable.
 
-- [x] Windows - 0.5.2, GPUI tests in English and Russian covered widths from 336 to 1600 px at 100%, 125%, 150% and 200% scale. All F2-F8 buttons switched layouts together. Tooltips included the action and key, plus the reason for disabled commands.
+- [x] Windows - 0.5.2, GPUI tests in English and Russian covered widths from 336 to 1600 px at 100%, 125%, 150% and 200% scale. D3D11 snapshots at 150% showed all F2-F8 buttons switching layouts together without clipping text. Tooltips included the action and key, plus the reason for disabled commands.
 - [x] Linux - 0.5.2, in English and Russian Xvfb windows, narrowing from 1400 to 560 and 336 px hid titles first, then keys. Both returned when widened. The F2 tooltip requested a single item and enabled F3 showed its title and key.
 - [x] macOS - 0.5.2, from 336 to 1400 px the whole row switched together in both languages, with icons on the left and shortcuts on the right. Checked tooltips for enabled and disabled actions, reordered buttons, a command without a shortcut and matching icons between panes.
 
@@ -427,7 +427,7 @@ Explore opening a terminal in the selected running Docker container directly fro
 
 - [x] Release host - `uv run packaging/distribute.py verify v0.5.0` on `526a65d` reported `4 update signatures`. SHA-256 matched all eight GitHub assets. All four published signatures passed `--signed-packages` verification.
 - [x] In the test, `publish` downloaded the draft and stopped on a corrupt signature. With valid signatures, publication followed verification.
-- [ ] Release host - at the next release, check the `publish` log for `Verified 4 update signatures and matched all 8 GitHub draft files` before publication. GitHub Actions skipped v0.5.0 and the local publication log was unavailable.
+- [ ] Release host - at the next release, check the `publish` log for `Verified 4 update signatures and matched all 8 GitHub draft files` before publication. GitHub Actions skipped both v0.5.0 and v0.5.1. No local publication log was available.
 
 ### Pinch to zoom in a terminal on Windows
 
