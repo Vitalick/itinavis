@@ -66,6 +66,8 @@ Keep **System monospace** available and retain **System fonts…** on macOS. Cle
 
 ### Select and delete multiple saved commands
 
+**IN PROGRESS**
+
 Today, users have to delete saved commands one at a time. Give **Saved commands** the same selection controls as **Server list**.
 
 - Place **Show selection checkboxes**, **Clear selection** and the trash button above the list. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, the header checkbox selects all matches, including those in collapsed folders.
@@ -130,6 +132,8 @@ The importer currently skips a server if its name is taken in the destination fo
 
 ### Text editor toolbar
 
+**IN PROGRESS**
+
 Long rows of text buttons take space away from the document when they wrap. Before implementation, compare how rich text editors group actions, show active modes and handle limited space. Mock up **Preview** and **Edit** at wide and narrow widths. Keep the mode switch in the same place in both views.
 
 - Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
@@ -137,12 +141,16 @@ Long rows of text buttons take space away from the document when they wrap. Befo
 
 ### Disk usage analyzer
 
-**IN PROGRESS**
+**CHECKING**
 
 - Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
 - Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
 
 **Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
+
+- [x] Windows - 0.5.4 debug, two changed branches matched a full scan. An unmarked branch, zoom and cursor were preserved.
+- [x] Linux - 0.5.4 debug in Docker, the same tests and local directory alias checks passed.
+- [ ] macOS - on APFS rescan two branches with a shared directory, compare counts and bytes with a full scan and check that the directory is counted once.
 
 ## 0.5.5 - Documentation and screenshots
 

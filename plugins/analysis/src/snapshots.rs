@@ -179,10 +179,10 @@ impl Report {
         &mut self,
         path: &std::path::Path,
         cached: &mut HashMap<&std::path::Path, &Report>,
-    ) -> io::Result<bool> {
+    ) -> io::Result<Option<(u64, u64)>> {
         let id = super::directory_id(path)?;
         if self.directories.contains(&id) {
-            return Ok(false);
+            return Ok(None);
         }
         if let Some(branch) = cached.get(path) {
             // A cached total is indivisible. If only part overlaps, descend
@@ -191,12 +191,12 @@ impl Report {
                 && self.directories.is_disjoint(&branch.directories)
             {
                 self.directories.extend(&branch.directories);
-                return Ok(true);
+                return Ok(Some(id));
             }
             cached.remove(path);
         }
         self.directories.insert(id);
-        Ok(true)
+        Ok(Some(id))
     }
 
     // Rebase the indices once when a larger scan absorbs a previously measured directory.
@@ -222,6 +222,19 @@ impl Report {
         self.nodes[offset].hidden = directory.hidden;
         self.nodes[offset].system = directory.system;
         self.nodes[offset].modified = directory.metadata.modified;
+        self.skipped.extend(
+            branch
+                .skipped
+                .iter()
+                .map(|(id, count)| (id + offset, *count)),
+        );
+        #[cfg(unix)]
+        self.directory_ids.extend(
+            branch
+                .directory_ids
+                .iter()
+                .map(|(id, physical)| (id + offset, *physical)),
+        );
         self.omitted.extend(
             branch
                 .omitted

@@ -155,6 +155,51 @@ fn snapshot(report: &Report) -> Vec<(PathBuf, Kind, u64, bool)> {
 }
 
 #[test]
+fn rescan_folders_replaces_only_the_marked_branches_and_folds_all_parents() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    for path in ["a/b/c", "d/e", "keep"] {
+        fs::create_dir_all(root.path.join(path)).unwrap();
+        fs::write(root.path.join(path).join("data"), b"abc").unwrap();
+    }
+    let old = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    let folder = |s: &str| {
+        (0..old.nodes.len())
+            .find(|&id| old.relative_path(id) == Path::new(s))
+            .unwrap()
+    };
+    fs::create_dir(root.path.join("a/b/c/sub")).unwrap();
+    fs::write(root.path.join("a/b/c/sub/new"), b"123456").unwrap();
+    fs::remove_file(root.path.join("d/e/data")).unwrap();
+    fs::write(root.path.join("keep/data"), b"changed but not selected").unwrap();
+    let ids = [folder("a/b"), folder("a/b/c"), folder("d/e")].into();
+    let scan = Scan::default();
+    let updated = old.rescan_folders(&root, 0, &ids, &scan).unwrap();
+    assert_eq!(scan.progress(), updated.progress);
+    assert_eq!(old.progress.bytes, 9);
+    assert_eq!(updated.progress.bytes, 12);
+    assert_eq!(updated.sizes[std::ffi::OsStr::new("keep")], 3);
+    fs::write(root.path.join("keep/data"), b"abc").unwrap();
+    let full = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    assert_eq!(updated.progress, full.progress);
+    assert_eq!(updated.sizes, full.sizes);
+    assert_eq!(snapshot(&updated), snapshot(&full));
+    let child = root.at(root.path.join("a"));
+    let subtree = old
+        .rescan_folders(&child, folder("a"), &[folder("a/b")].into(), &scan)
+        .unwrap();
+    assert_eq!(
+        snapshot(&subtree),
+        snapshot(&FolderSize.breakdown(&child, &Scan::default()).unwrap())
+    );
+    scan.cancel();
+    assert!(old.rescan_folders(&root, 0, &ids, &scan).is_err());
+}
+
+#[test]
 fn nested_folders_include_empty_ones_and_non_ascii_names() {
     let temp = tempfile::tempdir().unwrap();
     let root = Location {
@@ -603,14 +648,30 @@ fn local_directory_aliases_and_overlapping_cached_branches() {
     let branch = FolderSize.breakdown(&data, &Scan::default()).unwrap();
     let mut cached = HashMap::from([(data.path.as_path(), &branch)]);
     let mut report = Report::default();
-    assert!(report.visit_directory(&users, &mut cached).unwrap());
     assert!(
-        !report
+        report
+            .visit_directory(&users, &mut cached)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        report
             .visit_directory(&users.join("../Users"), &mut cached)
             .unwrap()
+            .is_none()
     );
-    assert!(report.visit_directory(&other, &mut cached).unwrap());
-    assert!(report.visit_directory(&data.path, &mut cached).unwrap());
+    assert!(
+        report
+            .visit_directory(&other, &mut cached)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        report
+            .visit_directory(&data.path, &mut cached)
+            .unwrap()
+            .is_some()
+    );
     assert!(
         cached.is_empty(),
         "a partial overlap must trigger a fresh listing"
@@ -618,9 +679,19 @@ fn local_directory_aliases_and_overlapping_cached_branches() {
 
     let mut cached = HashMap::from([(data.path.as_path(), &branch)]);
     let mut report = Report::default();
-    assert!(report.visit_directory(&data.path, &mut cached).unwrap());
+    assert!(
+        report
+            .visit_directory(&data.path, &mut cached)
+            .unwrap()
+            .is_some()
+    );
     assert!(!cached.is_empty());
-    assert!(!report.visit_directory(&users, &mut cached).unwrap());
+    assert!(
+        report
+            .visit_directory(&users, &mut cached)
+            .unwrap()
+            .is_none()
+    );
 
     // Both names of a hard-linked file contribute to the logical size.
     let totals = FolderSize

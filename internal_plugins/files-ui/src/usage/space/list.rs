@@ -1,5 +1,6 @@
 //! A single set of columns for the live scan and the interactive snapshot.
 use super::*;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{progress::Progress, scroll::ScrollableElement, spinner::Spinner};
 use itinavis_analysis::{RowStatus, Scan, ScanRow};
 
@@ -209,6 +210,9 @@ impl SpaceAnalysis {
         } else {
             format!("{name} · {status}")
         };
+        let owner = cx.weak_entity();
+        let snapshot = self.map.as_ref().map(|map| Arc::downgrade(&map.report));
+        let marked = id.is_some_and(|id| self.marked_folders.contains(&id));
         div()
             .id(("space-row", i))
             .test_support()
@@ -221,12 +225,29 @@ impl SpaceAnalysis {
             .items_center()
             .gap_2()
             .px_2()
-            .when(selected, |d| d.bg(cx.theme().list_active))
+            .when(selected || marked, |d| d.bg(cx.theme().list_active))
             .map(|d| {
                 itinavis_ui_components::motion::hover_fill(
                     d,
-                    (!selected).then_some(cx.theme().list_hover),
+                    (!selected && !marked).then_some(cx.theme().list_hover),
                 )
+            })
+            .when_some(id, |d, id| {
+                d.child(div().w_4().flex_shrink_0().when(folder, |d| {
+                    d.child(
+                        Checkbox::new(("space-check", id))
+                            .small()
+                            .checked(marked)
+                            .accessibility_label(name.clone())
+                            .disabled(self.pending.is_some())
+                            .on_click(cx.listener(move |view, _, win, cx| {
+                                cx.stop_propagation();
+                                view.focus.focus(win, cx);
+                                view.select_row(i);
+                                view.toggle_folder(id, cx);
+                            })),
+                    )
+                }))
             })
             .child(Icon::new(icon).small())
             .child(div().min_w_0().flex_1().truncate().child(name))
@@ -284,7 +305,9 @@ impl SpaceAnalysis {
                     }
                     view.focus.focus(win, cx);
                     view.select_row(i);
-                    if event.click_count() == 2 {
+                    if event.modifiers().control || event.modifiers().platform {
+                        view.toggle_folder(id, cx);
+                    } else if event.click_count() == 2 {
                         view.zoom();
                     }
                     cx.notify();
@@ -301,6 +324,30 @@ impl SpaceAnalysis {
                         )
                         .child(row)
                         .into_any_element()
+                } else if folder {
+                    row.context_menu(move |menu, _, cx| {
+                        let Some(owner) = owner.upgrade() else {
+                            return menu;
+                        };
+                        let view = owner.read(cx);
+                        let disabled = view.pending.is_some() || view.pane.upgrade().is_none();
+                        let snapshot = snapshot.clone();
+                        menu.item(
+                            PopupMenuItem::new(label("usage.analysis.rescan"))
+                                .disabled(disabled)
+                                .on_click(move |_, win, cx| {
+                                    owner.update(cx, |view, cx| {
+                                        if let (Some(map), Some(old)) = (&view.map, &snapshot)
+                                            && Arc::as_ptr(&map.report) == old.as_ptr()
+                                        {
+                                            view.focus.focus(win, cx);
+                                            view.rescan_selected(id, cx);
+                                        }
+                                    });
+                                }),
+                        )
+                    })
+                    .into_any_element()
                 } else {
                     row.into_any_element()
                 }

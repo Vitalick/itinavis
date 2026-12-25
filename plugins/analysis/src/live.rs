@@ -300,6 +300,8 @@ mod tests {
         report.add_node(None, &folder("root"));
         let mut pending = ["root/b", "root/a"].map(|s| Pending {
             directory: folder(s),
+            #[cfg(unix)]
+            physical: None,
             parent: Some(0),
             row: None,
         });

@@ -108,7 +108,7 @@ impl FilePane {
         let path = location.path.clone();
         let pending = Pending::watch(
             location,
-            self.snapshots.trees_only(),
+            traversal::ScanInput::Cached(self.snapshots.trees_only()),
             self.sizes.runs.clone(),
             show_map,
             cx,

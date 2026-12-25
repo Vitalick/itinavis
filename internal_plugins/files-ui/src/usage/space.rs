@@ -4,15 +4,17 @@ use super::*;
 use crate::activity::Status;
 use itinavis_files::FileSource;
 use std::{sync::Weak, time::Instant};
+use traversal::ScanInput;
 
 mod list;
+mod rescan;
 mod view;
 
 type Tree = (Arc<Report>, Arc<preview::Counts>);
 
 enum Plan {
     Cached(Tree, usize),
-    Start(Location, Snapshots, traversal::Traversals),
+    Start(Location, ScanInput, traversal::Traversals),
 }
 
 pub(crate) struct SpaceAnalysis {
@@ -35,6 +37,7 @@ pub(crate) struct SpaceAnalysis {
     counts: Arc<preview::Counts>,
     error: Option<String>,
     selected: Option<Target>,
+    marked_folders: HashSet<usize>,
     row: usize,
     order: Vec<usize>,
     hovered_row: Option<usize>,
@@ -102,6 +105,7 @@ impl SpaceAnalysis {
             counts: Arc::default(),
             error: None,
             selected: None,
+            marked_folders: HashSet::new(),
             row: 0,
             order: Vec::new(),
             hovered_row: None,
@@ -162,22 +166,26 @@ impl SpaceAnalysis {
         } else {
             pane.snapshots.trees_only()
         };
-        Plan::Start(location, snapshots, pane.sizes.runs.clone())
+        Plan::Start(
+            location,
+            ScanInput::Cached(snapshots),
+            pane.sizes.runs.clone(),
+        )
     }
 
     fn begin(&mut self, plan: Plan, cx: &mut Context<Self>) {
-        let (location, snapshots, runs) = match plan {
+        let (location, input, runs) = match plan {
             Plan::Cached((report, counts), root) => {
                 self.present(report, root, counts);
                 return;
             }
-            Plan::Start(location, snapshots, runs) => (location, snapshots, runs),
+            Plan::Start(location, input, runs) => (location, input, runs),
         };
         self.order.clear();
         self.hovered_row = None;
         self.pending = Some(Pending::watch(
             location,
-            snapshots,
+            input,
             runs,
             true,
             cx,
@@ -229,6 +237,7 @@ impl SpaceAnalysis {
 
     fn present(&mut self, report: Arc<Report>, root: usize, counts: Arc<preview::Counts>) {
         let mut map = SizeMap::snapshot(report, root);
+        let row = self.restore_position(&mut map);
         let node = &map.report.nodes[root];
         map.visible.clone_from(&node.children);
         self.progress = map.report.progress;
@@ -243,11 +252,14 @@ impl SpaceAnalysis {
         }
         self.counts = counts;
         self.map = Some(map);
-        self.select_row(0);
+        self.marked_folders.clear();
+        self.select_row(row);
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
-        self.progress = self.progress();
+        if self.map.is_none() {
+            self.progress = self.progress();
+        }
         self.elapsed = self.started.elapsed();
         self.pending = None;
         cx.notify();
@@ -261,6 +273,7 @@ impl SpaceAnalysis {
             self.started = Instant::now();
             self.elapsed = Duration::ZERO;
             self.selected = None;
+            self.marked_folders.clear();
             self.scroll = UniformListScrollHandle::default();
             self.counts = Arc::default();
             // A forced recount must not join an older in-flight walk. Its
@@ -340,6 +353,53 @@ mod tests {
     use gpui_kit::{AppContext, TestAppContext};
     use itinavis_files::{LocalFiles, Location};
     use std::{fs, sync::Arc};
+
+    #[gpui_kit::test]
+    fn rescan_selected_keeps_zoom_and_cursor_when_the_size_order_changes(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let location = Location {
+            source: Arc::new(LocalFiles),
+            path: temp.path().into(),
+        };
+        for (dir, data) in [("a/x", "a"), ("a/y", "bbb"), ("b", "c")] {
+            fs::create_dir_all(temp.path().join(dir)).unwrap();
+            fs::write(temp.path().join(dir).join("file"), data).unwrap();
+        }
+        let pane = cx.new(|cx| FilePane::new(location, PaneOptions::default(), cx));
+        cx.run_until_parked();
+        let view = pane.update(cx, |p, cx| {
+            let owner = cx.weak_entity();
+            cx.new(|cx| SpaceAnalysis::new(p, owner, false, cx))
+        });
+        cx.run_until_parked();
+        fs::write(temp.path().join("b/file"), "cccc").unwrap();
+        fs::write(temp.path().join("a/x/file"), "aaaaa").unwrap();
+        view.update(cx, |v, cx| {
+            let b = SpaceAnalysis::children(v.map.as_ref().unwrap())[1];
+            v.toggle_folder(b, cx);
+            v.zoom();
+            v.select_row(1);
+            let x = SpaceAnalysis::children(v.map.as_ref().unwrap())[1];
+            v.toggle_folder(x, cx);
+            v.rescan_selected(Some(x), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.progress.bytes, 12);
+            let map = v.map.as_ref().unwrap();
+            assert_eq!(map.viewport().bytes, 8);
+            assert_eq!(map.report.nodes[map.viewport().folder].name, "a");
+            assert_eq!(v.counts[&map.root], (3, 4));
+            assert_eq!(v.row, 0);
+            assert_eq!(
+                map.report.nodes[SpaceAnalysis::children(map)[v.row]].name,
+                "x"
+            );
+            let p = pane.read(cx);
+            assert_eq!(p.snapshots.get(&p.folder).unwrap().0.progress, v.progress);
+        });
+    }
 
     #[gpui_kit::test]
     fn forced_recount_does_not_borrow_a_previous_readers_walk(cx: &mut TestAppContext) {

@@ -12,6 +12,11 @@ use std::{
 
 type Tree = (Arc<Report>, Arc<preview::Counts>);
 
+pub(super) enum ScanInput {
+    Cached(Snapshots),
+    Folders(Arc<Report>, usize, HashSet<usize>),
+}
+
 /// Tabs sharing snapshots may also join their unfinished walks. Keep only weak
 /// references, so neither the registry nor a completed report holds a session.
 #[derive(Clone, Default)]
@@ -57,13 +62,13 @@ pub(crate) struct Pending {
 impl Pending {
     pub(super) fn watch<T: 'static>(
         location: Location,
-        snapshots: Snapshots,
+        input: ScanInput,
         runs: Traversals,
         details: bool,
         cx: &mut Context<T>,
         observe: impl Fn(&mut T, Entity<Traversal>, &mut Context<T>) + 'static,
     ) -> Self {
-        let (run, lease) = Traversal::acquire(location, snapshots, runs, details, cx);
+        let (run, lease) = Traversal::acquire(location, input, runs, details, cx);
         Self {
             scan: lease.0.clone(),
             _lease: lease,
@@ -86,7 +91,7 @@ impl Traversal {
 
     fn acquire(
         location: Location,
-        snapshots: Snapshots,
+        input: ScanInput,
         runs: Traversals,
         details: bool,
         cx: &mut App,
@@ -141,7 +146,13 @@ impl Traversal {
             let mode = details.clone();
             let job = cx.background_spawn(async move {
                 let detailed = *mode.get_or_init(|| false);
-                snapshots.scan(&location, &worker, detailed).map(|report| {
+                match input {
+                    ScanInput::Cached(snapshots) => snapshots.scan(&location, &worker, detailed),
+                    ScanInput::Folders(report, root, ids) => {
+                        report.rescan_folders(&location, root, &ids, &worker)
+                    }
+                }
+                .map(|report| {
                     let counts = if detailed {
                         preview::counts(&report)
                     } else {

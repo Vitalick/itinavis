@@ -133,7 +133,14 @@ In file tabs, click the path or right-click the bar to open its menu. The SFTP h
 
 Open detailed analysis from a folder preview. A new tab beside the folder shows a live breakdown above the size map. Drag the divider to resize them. While scanning, each percentage is a share of the bytes counted so far. Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
-The disk usage tab moves the largest items to the top as sizes change. Hover over a row to pause sorting. A yellow pause indicator stays visible until you leave the rows. Counting continues. Map tooltips show a readable size and the exact byte count with grouped digits.
+The **Disk usage** tab moves the largest items to the top as sizes change. Hover over a row to pause sorting. A yellow pause indicator stays visible until you leave the rows. Counting continues. Map tooltips show a readable size and the exact byte count with grouped digits.
+
+To refresh part of a **Disk usage** report, keep the source tab open.
+
+1. Press **Ctrl+Shift+S** and choose the current folder. Wait for the map to appear.
+2. Check folders in the list or use **Space**. Double-click to enter a folder and use **Backspace** to return. Checks persist across levels.
+3. Right-click a checked folder and choose **Rescan selected folders**. For one folder, right-click it directly.
+4. Check the new sizes and counts in the list and the map. Parent totals update, other branches keep their previous values and the current folder stays open. Use **Recalculate** for a full scan.
 
 The built-in scanner counts each local directory once per scan on macOS and Linux. For example, when scanning `/` on APFS, `/Users` and `/System/Volumes/Data/Users` can point to the same directory. Folders found only on the Data volume still contribute to the total.
 
@@ -464,7 +471,7 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
-Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Size map**. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
+Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Disk usage**. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 

@@ -15,6 +15,7 @@ mod command;
 mod listings;
 mod live;
 pub mod map;
+mod rescan;
 pub mod search;
 mod snapshots;
 pub use live::{RowStatus, ScanRow};
@@ -124,6 +125,10 @@ pub struct Report {
     pub nodes: Vec<Node>,
     /// Intentional exclusions still appear in a live listing and do not imply a change.
     omitted: HashMap<usize, usize>,
+    /// Direct listing errors, separate from errors inherited from descendants.
+    skipped: HashMap<usize, u64>,
+    #[cfg(unix)]
+    directory_ids: HashMap<usize, (u64, u64)>,
     /// The directory at the scan root when this snapshot was taken.
     #[cfg(unix)]
     directory_root: Option<(u64, u64)>,
@@ -200,6 +205,15 @@ impl Report {
 
     // Both producers insert parents first. Fold bottom-up without recursion or further I/O.
     fn finish_tree(&mut self, scan: &Scan, imported: bool) -> io::Result<()> {
+        self.fold_tree(scan, imported, &HashMap::new())
+    }
+
+    fn fold_tree(
+        &mut self,
+        scan: &Scan,
+        imported: bool,
+        remainders: &HashMap<usize, u64>,
+    ) -> io::Result<()> {
         for id in (0..self.nodes.len()).rev() {
             scan.check()?;
             if self.nodes[id].kind != Kind::Folder {
@@ -230,7 +244,9 @@ impl Report {
                 }
                 complete &= known == folder.bytes;
             } else {
-                folder.bytes = known;
+                let extra = remainders.get(&id).copied().unwrap_or_default();
+                folder.bytes = known.checked_add(extra).ok_or(io::ErrorKind::InvalidData)?;
+                complete &= extra == 0;
             }
             folder.complete = complete;
             folder.children = children;
@@ -405,6 +421,8 @@ fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
 
 struct Pending {
     directory: Entry,
+    #[cfg(unix)]
+    physical: Option<(u64, u64)>,
     parent: Option<usize>,
     /// Immediate child of the scan root, shared by all its descendants.
     row: Option<usize>,
@@ -415,32 +433,60 @@ fn walk<const DETAILS: bool>(
     scan: &Scan,
     cached: HashMap<&Path, &Report>,
 ) -> io::Result<Report> {
-    scan.check()?;
+    let mut report = Report::default();
     let start = Entry::posix(root.path.clone(), Kind::Folder, None);
-    let mut listings = listings::Listings::new(root, scan, !cached.is_empty(), DETAILS)?;
-    let mut pending = vec![Pending {
-        directory: start,
-        parent: None,
-        row: None,
-    }];
-    let mut report = Report {
-        method: scan.method(),
-        notes: scan.notes(),
-        ..Default::default()
-    };
-    #[cfg(unix)]
-    let mut cached = cached;
+    walk_into::<DETAILS>(root, scan, cached, &mut report, start, None)?;
+    if DETAILS {
+        report.finish_tree(scan, false)?;
+    }
+    scan.publish(report.progress);
+    Ok(report)
+}
+
+fn walk_into<const DETAILS: bool>(
+    root: &Location,
+    scan: &Scan,
+    cached: HashMap<&Path, &Report>,
+    report: &mut Report,
+    start: Entry,
+    parent: Option<usize>,
+) -> io::Result<()> {
+    scan.check()?;
     #[cfg(unix)]
     let local = (root.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>();
     #[cfg(unix)]
-    if local {
+    let physical = if local {
         let id = directory_id(&root.path)?;
-        report.directory_root = Some(id);
-        report.directories.insert(id);
-    }
+        if !report.directories.insert(id) {
+            if let Some(parent) = parent {
+                *report.omitted.entry(parent).or_default() += 1;
+            }
+            return Ok(());
+        }
+        if parent.is_none() {
+            report.directory_root = Some(id);
+        }
+        Some(id)
+    } else {
+        None
+    };
+    let mut listings = listings::Listings::new(root, scan, !cached.is_empty(), DETAILS)?;
+    report.method = scan.method();
+    report.notes = scan.notes();
+    let mut pending = vec![Pending {
+        directory: start,
+        #[cfg(unix)]
+        physical,
+        parent,
+        row: None,
+    }];
+    #[cfg(unix)]
+    let mut cached = cached;
     while let Some((
         Pending {
             directory,
+            #[cfg(unix)]
+            physical,
             parent,
             row,
         },
@@ -462,6 +508,7 @@ fn walk<const DETAILS: bool>(
             Err(error) => {
                 if let Some(id) = parent {
                     report.nodes[id].complete = false;
+                    *report.skipped.entry(id).or_default() += 1;
                 }
                 report.skip(directory.path, error);
                 scan.end_row(report.progress, 0, true);
@@ -470,6 +517,10 @@ fn walk<const DETAILS: bool>(
         };
         report.progress.folders += 1;
         let id = DETAILS.then(|| report.add_node(parent, &directory));
+        #[cfg(unix)]
+        if let (Some(id), Some(physical)) = (id, physical) {
+            report.directory_ids.insert(id, physical);
+        }
         let skipped = report.progress.skipped;
         let queued = pending.len();
         for entry in entries {
@@ -483,10 +534,10 @@ fn walk<const DETAILS: bool>(
                     // Claim before queuing so parallel readers never walk two
                     // aliases of the same directory (e.g. APFS firmlinks).
                     #[cfg(unix)]
-                    if local {
+                    let physical = if local {
                         match report.visit_directory(&entry.path, &mut cached) {
-                            Ok(true) => {}
-                            Ok(false) => {
+                            Ok(Some(physical)) => Some(physical),
+                            Ok(None) => {
                                 if let Some(id) = id {
                                     *report.omitted.entry(id).or_default() += 1;
                                 }
@@ -497,8 +548,12 @@ fn walk<const DETAILS: bool>(
                                 continue;
                             }
                         }
-                    }
+                    } else {
+                        None
+                    };
                     pending.push(Pending {
+                        #[cfg(unix)]
+                        physical,
                         directory: Entry {
                             size: None,
                             ..entry
@@ -531,16 +586,15 @@ fn walk<const DETAILS: bool>(
         }
         if let Some(id) = id {
             report.nodes[id].complete = report.progress.skipped == skipped;
+            if report.progress.skipped > skipped {
+                report.skipped.insert(id, report.progress.skipped - skipped);
+            }
             if id == 0 {
-                scan.start_rows(&mut pending, &report)?;
+                scan.start_rows(&mut pending, report)?;
             }
         }
         scan.end_row(report.progress, pending.len() - queued, false);
     }
-    scan.check()?;
-    if DETAILS {
-        report.finish_tree(scan, false)?;
-    }
-    scan.publish(report.progress);
-    Ok(report)
+    scan.clear_incoming();
+    scan.check()
 }

@@ -211,6 +211,11 @@ impl SpaceAnalysis {
                 let _ = self.pane.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
             }
             _ if self.map.is_none() => return,
+            "space" => {
+                if let Some(Target::Entry(id)) = self.selected {
+                    self.toggle_folder(id, cx);
+                }
+            }
             "home" => self.select_row(0),
             "end" => self.select_row(usize::MAX),
             "up" => self.select_row(self.row.saturating_sub(1)),
@@ -376,6 +381,19 @@ impl SpaceAnalysis {
             )
             .when(!map.zoom.is_empty(), |d| d.child(self.ancestors(map, cx)))
             .child(format_size(region.bytes, self.exact))
+            .when(!self.marked_folders.is_empty(), |d| {
+                d.child(
+                    Button::new("rescan-selected")
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::RefreshCw)
+                        .label(self.marked_folders.len().to_string())
+                        .accessibility_label(label("usage.analysis.rescan"))
+                        .tooltip(label("usage.analysis.rescan"))
+                        .disabled(self.pending.is_some() || self.pane.upgrade().is_none())
+                        .on_click(cx.listener(|view, _, _, cx| view.rescan_selected(None, cx))),
+                )
+            })
             .child(SizeMap::search_button(cx))
             .child(map.depth_button(cx))
             .child(
