@@ -1,5 +1,6 @@
 //! Run via testing/docker/Test-Guide.ps1. Each language gets a fresh process,
 //! a temporary profile, and two loopback OpenSSH servers with pinned keys.
+mod files;
 mod highlights;
 mod media;
 
@@ -39,6 +40,14 @@ fn connect(prefix: &str) -> Connection {
 
 const FILE: &str = "website.zip";
 const BYTES: usize = 4 * 1024 * 1024;
+
+fn pinned_command(language: &str) -> &'static str {
+    if language == "ru" {
+        "Прочитать"
+    } else {
+        "Read file"
+    }
+}
 
 fn capture(language: &'static str) {
     let dir = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
@@ -86,6 +95,17 @@ fn capture(language: &'static str) {
             settings.scheme = itinavis_terminal::Scheme::Theme;
             settings.appearance = Appearance::Dark;
             settings.save().unwrap();
+            let path = crate::settings::config_file("terminal-commands.json").unwrap();
+            let name = pinned_command(language);
+            let command = serde_json::json!({
+                (name): {
+                    "body": format!("cat /srv/{language}/releases/{{{{value}}}}"),
+                    "language": "bash",
+                    "prompt": if language == "ru" { "Имя файла" } else { "File name" }
+                }
+            });
+            crate::settings::write_json(&path, &command).unwrap();
+            crate::settings::write_json(&path.with_extension("pinned.json"), &[name]).unwrap();
             let options = WindowOptions {
                 show: false,
                 focus: false,
@@ -317,10 +337,25 @@ impl Guide {
             win.click("direct", cx);
         });
         self.shot(cx, "direct");
+        self.act(cx, |win, cx| win.click("command-live", cx));
+        for key in ["p", "w", "d"] {
+            self.act(cx, |win, cx| win.press(key, cx));
+            wait(cx, 240).await;
+            self.shot(cx, &format!("direct-{key}"));
+        }
+        self.act(cx, |_, cx| {
+            for id in &tabs {
+                let shell = self.workspace.read(cx).files[id].shell.as_ref().unwrap();
+                assert!(shell.read(cx).guide_output().trim_end().ends_with("pwd"));
+            }
+        });
         self.act(cx, |win, cx| win.click(("tab", tabs[1]), cx));
         self.shot(cx, "paused");
         self.act(cx, |win, cx| {
             win.click("command-live", cx);
+            for _ in 0..3 {
+                win.press("backspace", cx);
+            }
             win.press("escape", cx);
             win.click("command-targets", cx);
             win.click("active", cx);
@@ -338,12 +373,20 @@ impl Guide {
             win.click(("tab", web), cx);
         });
         self.resize(cx, 1160., 560.).await;
+        self.shot(cx, "parameter-start");
         self.act(cx, |win, cx| {
-            win.click("terminal-command", cx);
-            win.input(&format!("cat /srv/{language}/releases/status.txt"), cx);
-            win.press("enter", cx);
+            win.click(format!("pinned-command-{}", pinned_command(language)), cx);
         });
+        wait(cx, 220).await;
+        self.shot(cx, "parameter-prompt");
+        self.act(cx, |win, cx| {
+            win.click("snippet.value", cx);
+            win.input("status.txt", cx);
+        });
+        self.shot(cx, "parameter-filled");
+        self.act(cx, |win, cx| win.click("ok", cx));
         wait(cx, 600).await;
+        self.shot(cx, "parameter-result");
         self.act(cx, |win, cx| {
             let w = self.workspace.read(cx);
             assert!(

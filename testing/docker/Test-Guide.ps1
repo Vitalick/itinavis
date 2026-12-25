@@ -28,6 +28,10 @@ $manifest = (Resolve-Path (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
     }
 }
 if ($Language -contains 'en' -and $Language -contains 'ru') {
+    foreach ($lang in $Language) {
+        cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui "visual_check::guide::files::files_$lang" -- --exact --ignored --nocapture
+        if ($LASTEXITCODE) { throw "Local file capture failed for $lang" }
+    }
     cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui visual_check::guide::media::guide_media -- --exact --ignored
     if ($LASTEXITCODE) { throw 'Cannot assemble guide images.' }
     $debug = Join-Path (Split-Path -Parent $manifest) 'target/debug'

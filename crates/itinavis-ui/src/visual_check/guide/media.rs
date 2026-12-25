@@ -38,9 +38,16 @@ fn guide_media() {
     fs::create_dir_all(&dest).unwrap();
     for lang in ["en", "ru"] {
         let load = |name: &str| {
-            image::open(root.join(lang).join(format!("{name}.png")))
+            let frame = image::open(root.join(lang).join(format!("{name}.png")))
                 .unwrap()
-                .into_rgba8()
+                .into_rgba8();
+            if name != "overview-light" {
+                let samples = frame.pixels().step_by(101);
+                let count = samples.len();
+                let dark = samples.filter(|p| p[0].max(p[1]).max(p[2]) < 128).count();
+                assert!(dark * 2 > count, "Expected dark {lang}/{name}");
+            }
+            frame
         };
         let asset = |name: &str| dest.join(format!("{name}-{lang}.png"));
         overview(load("overview-dark"), load("overview-light"))
@@ -51,7 +58,7 @@ fn guide_media() {
             super::super::animation::animate(path, &frames);
         };
         animate(
-            &asset("copy-demo"),
+            &asset("sftp-copy-demo"),
             &[
                 ("select", 1500),
                 ("review", 2100),
@@ -95,7 +102,59 @@ fn guide_media() {
                 ("hostname", 3000),
             ],
         );
-        load("copy-3").save(asset("copy")).unwrap();
+        animate(
+            &asset("direct-demo"),
+            &[
+                ("hostname", 1100),
+                ("direct", 1200),
+                ("direct-p", 350),
+                ("direct-w", 350),
+                ("direct-d", 1650),
+                ("paused", 2000),
+            ],
+        );
+        animate(
+            &asset("parameter-demo"),
+            &[
+                ("parameter-start", 1200),
+                ("parameter-prompt", 1400),
+                ("parameter-filled", 1800),
+                ("parameter-result", 2600),
+            ],
+        );
+        load("parameter-filled").save(asset("parameter")).unwrap();
+        animate(
+            &asset("batch-demo"),
+            &[
+                ("batch-open", 1100),
+                ("batch-preview", 2200),
+                ("batch-renamed", 1900),
+                ("batch-restored", 1800),
+            ],
+        );
+        animate(
+            &asset("space-demo"),
+            &[
+                ("space-root", 2300),
+                ("space-video", 1900),
+                ("space-originals", 1900),
+                ("space-video", 1000),
+                ("space-return", 900),
+            ],
+        );
+        animate(
+            &asset("queue-demo"),
+            &[
+                ("queue-start", 1900),
+                ("queue-first", 1700),
+                ("queue-limit", 1900),
+                ("queue-applied", 2000),
+            ],
+        );
+        load("batch-preview").save(asset("batch")).unwrap();
+        load("space-root").save(asset("space")).unwrap();
+        load("queue-applied").save(asset("queue")).unwrap();
+        load("copy-3").save(asset("sftp-copy")).unwrap();
         load("hostname").save(asset("hostname")).unwrap();
         let detail = |src: &str, name: &str, x, y, w, h| {
             crop_imm(&load(src), x, y, w, h)

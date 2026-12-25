@@ -115,11 +115,18 @@ class PackageTests(unittest.TestCase):
             readme = (root / ("README" + suffix)).read_text("utf-8")
             images = re.findall(r'\bsrc(?:set)?="([^"]+)"', readme)
             self.assertEqual(images.count(f"docs/images/overview-{language}.png"), 1)
-            pictures = re.findall(r"<picture>(.*?)</picture>", readme, re.DOTALL)
+            table, = re.findall(r"<table>(.*?)</table>", readme, re.DOTALL)
+            cells = re.findall(r"<td\b[^>]*>(.*?)</td>", table, re.DOTALL)
             demos = ("tab-drag", "four-panes", "move-pane", "workspace", "detach", "linked", "preview")
-            for name in ("copy", "hostname", *demos):
+            features = ("sftp-copy", "hostname", *demos, "direct", "parameter", "queue", "batch", "space")
+            self.assertEqual(len(cells), len(features))
+            self.assertEqual(readme.count("<picture>"), len(features))
+            for cell in cells:
+                self.assertEqual(cell.count("<picture>"), 1)
+                self.assertIn(f'href="{guide}#', cell)
+            for name in features:
                 demo = f'src="docs/images/{name}-demo-{language}.png"'
-                matches = [picture for picture in pictures if demo in picture]
+                matches = [cell for cell in cells if demo in cell]
                 self.assertEqual(len(matches), 1, demo)
                 self.assertIn('media="(prefers-reduced-motion: reduce)"', matches[0])
                 self.assertIn(f'srcset="docs/images/{name}-{language}.png"', matches[0])

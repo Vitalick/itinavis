@@ -6,7 +6,8 @@ English | [Русский](README.ru.md)
 
 # Itinavis
 
-**A dual-pane file manager and SSH client for Windows, macOS and Linux**
+**Local and remote files and terminals in one window**<br>
+Windows · macOS · Linux
 
 [Download Itinavis](https://github.com/Vitalick/itinavis/releases) · [Features](#features) · [Install](docs/USER_GUIDE.md#profiles-portable-use-and-installation) · [User guide](docs/USER_GUIDE.md) · [Command line](crates/itinavis-cli/README.md)
 
@@ -14,37 +15,35 @@ English | [Русский](README.ru.md)
 
 </div>
 
-Work with local folders, SFTP and S3 side by side in a Commander-style orthodox file manager (OFM). Open several SSH terminals in the same window and send a command to just the servers you choose. [Plugins](PLUGINS.md) add file viewers and connections to other storage systems.
+Itinavis is a Commander-style dual-pane file manager. Open a folder on your computer alongside one on a server, move files between them and run commands in the same window. Choose which terminals receive each command. [Plugins](PLUGINS.md) add file viewers and connections to other storage services.
 
 Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully native interface, without an embedded browser engine.
-
-## Copy a file to a server
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/copy-en.png">
-  <img src="docs/images/copy-demo-en.png" alt="Selecting website.zip in Outbox, confirming the SFTP destination and checking the transfer in Operations">
-</picture>
-
-`website.zip` goes from the left pane to the server on the right. **Operations** shows the transfer progress.
-
-[Copy a file over SFTP step by step](docs/USER_GUIDE.md#copy-a-file-to-a-server)
-
-## Run a command on several servers
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-en.png">
-  <img src="docs/images/hostname-demo-en.png" alt="Choosing two SSH terminals and sending hostname from the shared command bar">
-</picture>
-
-Send `hostname` once. Each underlined terminal shows its own answer, `web-01` or `build-02`.
-
-[Choose recipients and send a command](docs/USER_GUIDE.md#run-a-command-on-several-servers)
 
 ## Features
 
 <table>
 <tr>
   <td width="50%" valign="top">
+    <strong><a href="docs/USER_GUIDE.md#copy-a-file-to-a-server">Copy a file over SFTP</a></strong>
+    <p>Select <code>website.zip</code> on the left and press <kbd>F5</kbd>. Check the server folder on the right and confirm the copy.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/sftp-copy-en.png">
+      <img src="docs/images/sftp-copy-demo-en.png" width="100%" alt="Selecting the file, confirming the destination and watching the transfer in Operations">
+    </picture>
+    <p><strong>File access</strong><br>Local folders, SFTP, FTP, FTPS, WebDAV, HTTP, HTTPS and S3.</p>
+  </td>
+  <td width="50%" valign="top">
+    <strong><a href="docs/USER_GUIDE.md#run-a-command-on-several-servers">Run a command on several servers</a></strong>
+    <p>Select two SSH terminals and send <code>hostname</code> once. Each underlined tab shows its own server name.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-en.png">
+      <img src="docs/images/hostname-demo-en.png" width="100%" alt="The two terminals reply with web-01 and build-02">
+    </picture>
+    <p><strong>Terminals</strong><br>Local shells, SSH, Telnet with or without TLS, TCP, serial ports, local pipes and sockets.</p>
+  </td>
+</tr>
+<tr>
+  <td valign="top">
     <strong><a href="docs/USER_GUIDE.md#move-a-tab-into-a-new-pane">Split the window in two</a></strong>
     <p>Drag a tab to the bottom or side of a pane. The session stays open and your command recipients stay selected.</p>
     <picture>
@@ -52,7 +51,7 @@ Send `hostname` once. Each underlined terminal shows its own answer, `web-01` or
       <img src="docs/images/tab-drag-demo-en.png" width="100%" alt="The bash (1) tab becomes the lower pane. Both recipients stay underlined.">
     </picture>
   </td>
-  <td width="50%" valign="top">
+  <td valign="top">
     <strong><a href="docs/USER_GUIDE.md#turn-four-tabs-into-four-panes">Arrange four tabs in a grid</a></strong>
     <p>Drag one tab to the right edge. Drop another at the bottom of each column to see all four folders at once.</p>
     <picture>
@@ -109,32 +108,48 @@ Send `hostname` once. Each underlined terminal shows its own answer, `web-01` or
 </tr>
 <tr>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#use-direct-input">Type in several terminals at once</a></strong><br>
-    Each selected terminal receives your keystrokes. Click inside one terminal to pause broadcasting.
+    <strong><a href="docs/USER_GUIDE.md#use-direct-input">Type in several terminals at once</a></strong>
+    <p>Send each keystroke to both terminals. Click one of their tabs to pause broadcasting.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/direct-en.png">
+      <img src="docs/images/direct-demo-en.png" width="100%" alt="The letters in pwd appear in both terminals before broadcasting pauses">
+    </picture>
   </td>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#run-and-pin-a-command">Commands with parameters</a></strong><br>
-    Pin a command to the toolbar. Enter a new value for <code>{{value}}</code> each time you run it.
+    <strong><a href="docs/USER_GUIDE.md#run-and-pin-a-command">Commands with parameters</a></strong>
+    <p>Click a pinned command and enter a file name for <code>{{value}}</code>. The terminal displays the contents of that file.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/parameter-en.png">
+      <img src="docs/images/parameter-demo-en.png" width="100%" alt="The pinned Read file command takes status.txt as its argument and prints the build status">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td colspan="2" valign="top">
+    <strong><a href="docs/USER_GUIDE.md#reorder-jobs-and-limit-transfer-speed">Transfer queue and speed limit</a></strong>
+    <p>Press <kbd>Ctrl</kbd>+<kbd>J</kbd> to open the queue. Move an urgent transfer up and set a shared speed limit for all windows.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/queue-en.png">
+      <img src="docs/images/queue-demo-en.png" width="100%" alt="Moving website.zip ahead of photos.zip and setting a limit of 2048 KiB/s">
+    </picture>
   </td>
 </tr>
 <tr>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#copy-and-inspect-s3-objects">File versions in S3</a></strong><br>
-    Browse a bucket like a folder. With versioning enabled, check the history of a selected file.
+    <strong><a href="docs/USER_GUIDE.md#rename-several-files">Batch rename with undo</a></strong>
+    <p>Add a date and a number to each photo name. Preview the changes or undo them before closing the tab.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/batch-en.png">
+      <img src="docs/images/batch-demo-en.png" width="100%" alt="Previewing and applying a pattern to six photos, then restoring their original names">
+    </picture>
   </td>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#reorder-jobs-and-limit-transfer-speed">Transfer queue</a></strong><br>
-    Move an urgent transfer up the queue and set a shared speed limit across all windows.
-  </td>
-</tr>
-<tr>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#rename-several-files">Batch rename with undo</a></strong><br>
-    Add dates and sequence numbers to filenames. Preview the changes or undo them before closing the tab.
-  </td>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.md#map-disk-usage">Disk usage map</a></strong><br>
-    Spot the largest folders by their area on the map. Double-click one to see what’s inside.
+    <strong><a href="docs/USER_GUIDE.md#map-disk-usage">Disk usage map</a></strong>
+    <p>Larger folders take up more space on the map. Double-click one to see which files and subfolders account for its size.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/space-en.png">
+      <img src="docs/images/space-demo-en.png" width="100%" alt="Opening Video in the disk usage map, then returning to the whole folder">
+    </picture>
   </td>
 </tr>
 </table>

@@ -6,7 +6,8 @@
 
 # Itinavis
 
-**Двухпанельный файловый менеджер и SSH-клиент для Windows, macOS и Linux**
+**Локальные и удалённые файлы и терминалы в одном окне**<br>
+Windows · macOS · Linux
 
 [Скачать Itinavis](https://github.com/Vitalick/itinavis/releases) · [Возможности](#возможности) · [Установка](docs/USER_GUIDE.ru.md#профили-переносной-запуск-и-установка) · [Руководство](docs/USER_GUIDE.ru.md) · [Командная строка](crates/itinavis-cli/README.ru.md)
 
@@ -14,37 +15,35 @@
 
 </div>
 
-Открывайте локальные папки, SFTP и S3 рядом в файловом менеджере в стиле Commander (OFM). В том же окне можно открыть несколько SSH-терминалов и отправить команду только на выбранные серверы. [Плагины](PLUGINS.ru.md) добавляют просмотрщики файлов и поддержку других хранилищ.
+Itinavis - двухпанельный файловый менеджер в стиле Commander. Откройте рядом папку на компьютере и папку на сервере, переносите файлы между ними и запускайте команды в том же окне. Для каждой команды можно выбрать, в какие терминалы её отправить. [Плагины](PLUGINS.ru.md) добавляют просмотрщики файлов и поддержку других хранилищ.
 
 Спасибо команде [GPUI Kit](https://gpui-kit.com/) за возможность сделать полностью нативный интерфейс без встроенного браузерного движка.
-
-## Как скопировать файл на сервер
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/copy-ru.png">
-  <img src="docs/images/copy-demo-ru.png" alt="Выбор website.zip в Outbox, проверка папки SFTP и ход копирования в окне операций">
-</picture>
-
-Файл `website.zip` копируется из левой панели на сервер справа. Ход передачи виден в окне **Операции**.
-
-[Скопировать файл по SFTP за несколько шагов](docs/USER_GUIDE.ru.md#как-скопировать-файл-на-сервер)
-
-## Как выполнить команду на нескольких серверах
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-ru.png">
-  <img src="docs/images/hostname-demo-ru.png" alt="Выбор двух SSH-терминалов и отправка hostname из общей командной строки">
-</picture>
-
-Отправьте `hostname` один раз. В каждой подчёркнутой вкладке появится свой ответ - `web-01` или `build-02`.
-
-[Выбрать получателей и отправить команду](docs/USER_GUIDE.ru.md#как-выполнить-команду-на-нескольких-серверах)
 
 ## Возможности
 
 <table>
 <tr>
   <td width="50%" valign="top">
+    <strong><a href="docs/USER_GUIDE.ru.md#как-скопировать-файл-на-сервер">Копирование на сервер по SFTP</a></strong>
+    <p>Выберите <code>website.zip</code> слева и нажмите <kbd>F5</kbd>. Проверьте папку на сервере справа и подтвердите копирование.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/sftp-copy-ru.png">
+      <img src="docs/images/sftp-copy-demo-ru.png" width="100%" alt="Выбор файла, подтверждение папки и ход передачи в окне «Операции»">
+    </picture>
+    <p><strong>Доступ к файлам</strong><br>Локальные папки, SFTP, FTP, FTPS, WebDAV, HTTP, HTTPS и S3.</p>
+  </td>
+  <td width="50%" valign="top">
+    <strong><a href="docs/USER_GUIDE.ru.md#как-выполнить-команду-на-нескольких-серверах">Команда на нескольких серверах</a></strong>
+    <p>Выберите два SSH-терминала и отправьте <code>hostname</code>. В каждой подчёркнутой вкладке появится своё имя сервера.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hostname-ru.png">
+      <img src="docs/images/hostname-demo-ru.png" width="100%" alt="На одну команду серверы отвечают web-01 и build-02">
+    </picture>
+    <p><strong>Терминалы</strong><br>Локальные оболочки, SSH, Telnet с TLS и без него, TCP, последовательные порты, локальные каналы и сокеты.</p>
+  </td>
+</tr>
+<tr>
+  <td valign="top">
     <strong><a href="docs/USER_GUIDE.ru.md#как-перенести-вкладку-в-новую-панель">Разделите окно пополам</a></strong>
     <p>Перетащите вкладку к нижнему или боковому краю. Сеанс останется открытым, а получатели команд сохранятся.</p>
     <picture>
@@ -52,7 +51,7 @@
       <img src="docs/images/tab-drag-demo-ru.png" width="100%" alt="Вкладка bash (1) становится нижней панелью. Оба получателя остаются подчёркнутыми.">
     </picture>
   </td>
-  <td width="50%" valign="top">
+  <td valign="top">
     <strong><a href="docs/USER_GUIDE.ru.md#как-разложить-четыре-вкладки-по-четырём-панелям">Из четырёх вкладок в четыре панели</a></strong>
     <p>Перетащите одну вкладку к правому краю, а затем ещё по одной к нижнему краю каждого столбца.</p>
     <picture>
@@ -109,32 +108,48 @@
 </tr>
 <tr>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.ru.md#как-включить-прямой-ввод">Прямой ввод в несколько терминалов</a></strong><br>
-    Каждое нажатие получают отмеченные терминалы. Щёлкните в одном из них, чтобы приостановить рассылку.
+    <strong><a href="docs/USER_GUIDE.ru.md#как-включить-прямой-ввод">Прямой ввод в несколько терминалов</a></strong>
+    <p>Печатайте сразу в двух терминалах. Щёлкните по вкладке одного из них, чтобы приостановить рассылку.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/direct-ru.png">
+      <img src="docs/images/direct-demo-ru.png" width="100%" alt="Буквы pwd появляются одновременно в обоих терминалах, затем рассылка приостанавливается">
+    </picture>
   </td>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.ru.md#как-запустить-и-закрепить-команду">Команды с параметрами</a></strong><br>
-    Закрепите команду на панели и перед запуском подставляйте нужное значение вместо <code>{{value}}</code>.
+    <strong><a href="docs/USER_GUIDE.ru.md#как-запустить-и-закрепить-команду">Команды с параметрами</a></strong>
+    <p>Нажмите закреплённую команду и подставьте имя файла вместо <code>{{value}}</code>. В терминале появится его содержимое.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/parameter-ru.png">
+      <img src="docs/images/parameter-demo-ru.png" width="100%" alt="Команда «Прочитать» принимает status.txt и выводит статус сборки">
+    </picture>
+  </td>
+</tr>
+<tr>
+  <td colspan="2" valign="top">
+    <strong><a href="docs/USER_GUIDE.ru.md#очередь-и-ограничение-скорости">Очередь и скорость передач</a></strong>
+    <p>Откройте очередь сочетанием <kbd>Ctrl</kbd>+<kbd>J</kbd>. Поднимите срочную задачу выше и задайте общий лимит скорости для всех окон.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/queue-ru.png">
+      <img src="docs/images/queue-demo-ru.png" width="100%" alt="Передача website.zip перемещается перед photos.zip, а лимит меняется на 2048 КиБ/с">
+    </picture>
   </td>
 </tr>
 <tr>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.ru.md#копирование-и-версии-объектов-s3">Версии файлов в S3</a></strong><br>
-    Откройте бакет как папку. Если включено версионирование, проверьте историю выбранного файла.
+    <strong><a href="docs/USER_GUIDE.ru.md#групповое-переименование">Переименование с откатом</a></strong>
+    <p>Добавьте дату и номер к именам фотографий. Проверьте результат заранее или верните исходные имена до закрытия вкладки.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/batch-ru.png">
+      <img src="docs/images/batch-demo-ru.png" width="100%" alt="Предпросмотр новых имён шести фотографий, применение маски и откат">
+    </picture>
   </td>
   <td valign="top">
-    <strong><a href="docs/USER_GUIDE.ru.md#очередь-и-ограничение-скорости">Очередь передач</a></strong><br>
-    Поднимите срочную задачу в очереди и ограничьте общую скорость передачи для всех окон.
-  </td>
-</tr>
-<tr>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.ru.md#групповое-переименование">Переименование с откатом</a></strong><br>
-    Добавьте дату и номер к именам файлов. Проверьте результат заранее или отмените изменения до закрытия вкладки.
-  </td>
-  <td valign="top">
-    <strong><a href="docs/USER_GUIDE.ru.md#карта-занятого-места">Карта занятого места</a></strong><br>
-    Найдите самые большие папки по площади на карте и загляните внутрь двойным щелчком.
+    <strong><a href="docs/USER_GUIDE.ru.md#карта-занятого-места">Карта занятого места</a></strong>
+    <p>Чем больше места занимает папка, тем крупнее её область на карте. Дважды щёлкните по папке, чтобы заглянуть внутрь.</p>
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/space-ru.png">
+      <img src="docs/images/space-demo-ru.png" width="100%" alt="Открытие папки Video на карте занятого места и возврат к общей картине">
+    </picture>
   </td>
 </tr>
 </table>

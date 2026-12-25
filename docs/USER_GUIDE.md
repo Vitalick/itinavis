@@ -934,7 +934,7 @@ Upload a local file and check its destination without leaving Itinavis. You need
 9. Press **Enter** to start the transfer.
 10. Press **Ctrl+J** to open **Operations**.
 
-![Local file selected on the left with the destination and transfer progress on the right](images/copy-en.png)
+![Local file selected on the left with the destination and transfer progress on the right](images/sftp-copy-en.png)
 
 *The check mark identifies the file. The progress bar is below **To · Web · /srv/en/releases**.*
 
