@@ -144,7 +144,7 @@ impl Library {
                     .on_click(cx.listener(move |s, event: &ClickEvent, win, cx| {
                         s.choose(key.clone(), win, cx);
                         if event.click_count() == 2 {
-                            s.run_selected(win, cx);
+                            s.use_selected(SavedAction::Run, win, cx);
                         }
                     }))
             }
@@ -183,14 +183,14 @@ impl Library {
             let menu = menu.item(
                 action("snippet.run", |s, key, win, cx| {
                     s.choose(key.clone(), win, cx);
-                    s.run_selected(win, cx);
+                    s.use_selected(SavedAction::Run, win, cx);
                 })
                 .disabled(
                     workspace
                         .as_ref()
                         .is_none_or(|w| w.read(cx).files.is_empty()),
                 )
-                .icon(crate::assets::IconName::Play),
+                .icon(crate::assets::IconName::SquarePlay),
             );
             let menu = if key.imported {
                 menu
@@ -211,7 +211,7 @@ impl Library {
                 .item(
                     action("snippet.insert", |s, key, win, cx| {
                         s.choose(key.clone(), win, cx);
-                        s.insert(win, cx);
+                        s.use_selected(SavedAction::Insert, win, cx);
                     })
                     .disabled(!can_insert),
                 )
@@ -332,7 +332,7 @@ impl Library {
             .when_some(
                 self.selection()
                     .filter(|(key, command)| command.matches(&key.name, &query)),
-                |panel, (key, command)| self.command_preview(panel, key, command, cx),
+                |panel, (key, _)| self.command_preview(panel, key, cx),
             )
     }
 }

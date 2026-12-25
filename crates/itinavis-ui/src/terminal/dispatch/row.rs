@@ -426,7 +426,7 @@ impl Render for Dispatch {
                             .small()
                             .compact()
                             .ghost()
-                            .icon(assets::IconName::Play)
+                            .icon(assets::IconName::SquarePlay)
                             .accessibility_label(label("snippet.library"))
                             .tooltip(label("snippet.library"))
                             .on_click(cx.listener(|s, _, win, cx| {

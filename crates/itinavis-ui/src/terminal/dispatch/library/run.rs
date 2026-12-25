@@ -1,25 +1,30 @@
 //! Explicit runs use the footer's route without replacing a pending draft.
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum SavedAction {
+    Run,
+    Insert,
+}
+
 impl Library {
-    pub(super) fn run_selected(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.focus_missing_parameter(win, cx) {
+    pub(super) fn use_selected(
+        &mut self,
+        action: SavedAction,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
             return;
         }
         let Some((key, command)) = self.selection() else {
             return;
         };
-        let Some(text) = expand(command.body(), &self.variable.read(cx).value())
-            .filter(|s| store::valid("command", s))
-        else {
-            self.status = Some("snippet.invalid");
-            cx.notify();
-            return;
-        };
         self.status = self
             .owner
             .update(cx, |w, cx| {
-                w.run_saved_command(&key.name, text, win, cx).err()
+                w.request_saved_command(action, &key.name, command, win, cx)
+                    .err()
             })
             .unwrap_or(Some("snippet.cannot_run"));
         cx.notify();
@@ -27,7 +32,144 @@ impl Library {
 }
 
 impl Workspace {
-    pub(super) fn run_saved_command(
+    fn apply_saved_command(
+        &mut self,
+        action: SavedAction,
+        name: &str,
+        text: String,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        match action {
+            SavedAction::Run => self.run_saved_command(name, text, win, cx),
+            SavedAction::Insert => self
+                .insert_command(&text, win, cx)
+                .then_some(())
+                .ok_or("terminal.missing"),
+        }
+    }
+
+    pub(super) fn request_saved_command(
+        &mut self,
+        action: SavedAction,
+        name: &str,
+        command: &Command,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
+        let body = command.body();
+        if !body.contains(PARAMETER) {
+            return self.apply_saved_command(action, name, body.to_owned(), win, cx);
+        }
+        // An open prompt must not follow a reconnect or a changed set of recipients.
+        let target = |w: &Workspace, cx: &App| {
+            let pane = w.files.get(&w.active).map(|s| s.pane.entity_id());
+            let route = w.command_dispatch.as_ref().map(|form| {
+                let bar = form.read(cx);
+                (
+                    bar.input.entity_id(),
+                    bar.selected().map(Recipient::identity).collect::<Vec<_>>(),
+                )
+            });
+            (pane, route)
+        };
+        let original = std::rc::Rc::new(target(self, cx));
+        let body = SharedString::from(body.to_owned());
+        let owner = cx.weak_entity();
+        let name = SharedString::from(name.to_owned());
+        let caption = command.prompt().map_or_else(
+            || label("snippet.param"),
+            |prompt| format!("{prompt} {PARAMETER}"),
+        );
+        let submit = match action {
+            SavedAction::Run => "snippet.run",
+            SavedAction::Insert => "snippet.insert",
+        };
+        let input = cx.new(|cx| InputState::new(win, cx).placeholder(PARAMETER));
+        let focus = input.focus_handle(cx);
+        let invalid = cx.new(|_| false);
+        win.open_alert_dialog(cx, move |dialog, _, cx| {
+            let owner = owner.clone();
+            let input = input.clone();
+            let invalid = invalid.clone();
+            let name = name.clone();
+            let body = body.clone();
+            let original = original.clone();
+            dialog
+                .confirm()
+                .title(
+                    div()
+                        .id("snippet.parameter-command")
+                        .test_support()
+                        .aria_label(name.clone())
+                        .child(name.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("snippet.prompt-label")
+                                .test_support()
+                                .text_sm()
+                                .aria_label(caption.clone())
+                                .child(caption.clone()),
+                        )
+                        .child(
+                            Input::new(&input)
+                                .id("snippet.value")
+                                .aria_label(caption.clone()),
+                        )
+                        .when(*invalid.read(cx), |d| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().danger)
+                                    .child(label("snippet.invalid_value")),
+                            )
+                        }),
+                )
+                .footer(commands::buttons(submit))
+                .on_ok(move |_, win, cx| {
+                    let field = input.read(cx);
+                    if field.is_composing() {
+                        return false;
+                    }
+                    let Some(text) =
+                        expand(&body, &field.value()).filter(|s| store::valid("command", s))
+                    else {
+                        win.focus(&input.focus_handle(cx), cx);
+                        invalid.update(cx, |v, _| *v = true);
+                        win.refresh();
+                        return false;
+                    };
+                    // Close this dialog before opening a broadcast confirmation or focusing the draft.
+                    let owner = owner.clone();
+                    let original = original.clone();
+                    let name = name.clone();
+                    win.defer(cx, move |win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            let result = if target(w, cx) == *original {
+                                w.apply_saved_command(action, &name, text, win, cx)
+                            } else {
+                                Err("snippet.cannot_run")
+                            };
+                            if let Err(message) = result {
+                                w.notice = Some(label(message));
+                                cx.notify();
+                            }
+                        });
+                    });
+                    true
+                })
+        });
+        win.on_next_frame(move |win, cx| win.focus(&focus, cx));
+        Ok(())
+    }
+
+    fn run_saved_command(
         &mut self,
         name: &str,
         text: String,

@@ -96,6 +96,12 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         assert!(win.try_find("saved-command-Docker/Status").is_none());
         win.click("saved-command-Git/Status", cx);
         win.render_frame(cx);
+        assert!(win.try_find("snippet.preview").is_none());
+        assert!(win.try_find("snippet.value").is_none());
+        let height = win.find("library-content").bounds().size.height;
+        win.click("snippet.toggle-preview", cx);
+        win.render_frame(cx);
+        assert!(win.find("library-content").bounds().size.height < height);
         let panel = win.find("library-panel").bounds();
         assert!(win.find("server-list").bounds().bottom() <= panel.top());
         assert!(
@@ -104,13 +110,8 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         );
         assert!(win.find("snippet.preview").bounds().size.height >= px(30.));
         assert_eq!(win.find("snippet.title").label(), Some("Git/Status"));
-        assert_eq!(win.find("snippet.value").label(), Some("Folder path"));
         assert!(win.try_find("snippet.insert").is_none());
         assert!(win.find("snippet.run").bounds().bottom() <= panel.bottom());
-        win.click("snippet.run", cx);
-        assert_eq!(win.find("snippet.value").focused(), Some(true));
-        win.double_click("saved-command-Git/Status", cx);
-        assert_eq!(win.find("snippet.value").focused(), Some(true));
         win.click("snippet.preview", cx);
         win.input("x", cx);
         win.scroll(
@@ -128,15 +129,24 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         let preview = library.preview.read(cx);
         assert_eq!(preview.value().as_str(), body);
         assert!(preview.scroll_offset().y < px(0.));
-        win.click("snippet.value", cx);
-        win.input("my folder", cx);
+        win.click("snippet.toggle-preview", cx);
+        win.render_frame(cx);
+        win.click("snippet.run", cx);
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("saved-command-Git/Status", cx);
-        assert_eq!(win.find("snippet.value").value(), Some("my folder"));
+        assert!(win.has_active_dialog(cx));
+        assert_eq!(
+            win.find("snippet.value").label(),
+            Some("Folder path {{value}}")
+        );
+        assert_eq!(win.find("snippet.value").focused(), Some(true));
+        win.input("discard", cx);
+        win.press("escape", cx);
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
         win.right_click("saved-command-Git/Status", cx);
     })
     .unwrap();
@@ -146,6 +156,19 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         let mut menu = win.within("popup-menu");
         let insert = menu.find_by_label(&itinavis::label("snippet.insert"));
         menu.click(insert.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        assert_eq!(win.find("snippet.value").value().unwrap_or_default(), "");
+        win.click("ok", cx);
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        win.click("snippet.value", cx);
+        win.input("my folder", cx);
+        win.click("ok", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -211,7 +234,14 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
         assert!(win.try_find("snippet.preview").is_none());
         win.click("saved-command-Git/Status", cx);
         win.render_frame(cx);
-        assert_eq!(win.find("snippet.value").label(), Some("Repository"));
+        win.double_click("saved-command-Git/Status", cx);
+        win.render_frame(cx);
+        assert_eq!(
+            win.find("snippet.value").label(),
+            Some("Repository {{value}}")
+        );
+        win.click("cancel", cx);
+        win.render_frame(cx);
         let saved: serde_json::Value = settings::read_json(&path).unwrap();
         assert_eq!(saved["Git/Status"]["body"], body);
         assert_eq!(saved["Git/Status"]["prompt"], "Repository");

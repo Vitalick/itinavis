@@ -638,7 +638,7 @@ Select a file under **Import** to review its scrollable folder tree. Select sess
 
 1. In **Server list**, open **Import** and choose the XML option. Select an unencrypted export containing commands.
 2. Check **Saved commands**. To import only commands, first click **Deselect all**, then check this option. Open **Import report** to verify the count. **Server issues** lists affected servers by name and explains each issue.
-3. Click **Import selected**, then open **Saved commands** on the left. Check the folders and line breaks in the preview. Commands with identical names and content appear once. A different command with the same name receives a numbered suffix. Importing leaves commands unexecuted. Undoing the server import keeps the commands.
+3. Click **Import selected**, then open **Saved commands** on the left. Select a command and click **Show command text** to check the folder and line breaks. Commands with identical names and content appear once. A different command with the same name receives a numbered suffix. Importing leaves commands unexecuted. Undoing the server import keeps the commands.
 
 If the XML specifies an unknown sign-in method, the session stays checked. Choose a method for the checked SSH sessions, fix it in **Details** or uncheck the session before importing. **Show issues** limits bulk sign-in changes to the checked sessions with issues.
 
@@ -744,36 +744,38 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 **Create or edit a saved command**
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
-2. Open **Saved commands** at the top left. The list is available even after you close the last tab. In a narrow sidebar the title shortens to **Commands**. You can pin this list, the server list or both.
+2. Open **Saved commands** below **Server list** in the sidebar. The list is available even after you close the last tab. In a narrow sidebar the title shortens to **Commands**. You can pin this list, the server list or both.
 3. Click **New** or right-click a command and choose **Edit**. In the dialog, enter a **Folder/Name** like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
-4. In **Command**, enter one or more lines. For example, enter `git -C "{{value}}" status` and `git -C "{{value}}" diff --stat` on separate lines. Adding `{{value}}` reveals **Parameter prompt (optional)**. Enter `Folder path` or leave the prompt blank to use the standard field.
+4. In **Command**, place the cursor where a value belongs and click **Insert `{{value}}`**. For example, enter `git -C "{{value}}" status` and `git -C "{{value}}" diff --stat` on separate lines. Under **Label above the `{{value}}` field at run time (optional)**, enter `Folder path`. When you run the command, the label reads `Folder path {{value}}`. Leave it blank to use `Value {{value}}`.
 5. Choose **SH**, **Bash**, **CMD**, **PowerShell** or **Plain text** under **Syntax highlighting**. This changes the editor colors. The recipient determines which shell runs the command.
-6. Click **Save** and confirm if replacing a different entry. The dialog closes. Find the command in the list and check the text. To remove an entry, right-click it, choose **Delete** and confirm. Commands are stored in plain text. Keep secrets out of them.
+6. Click **Save** and confirm if replacing a different entry. The dialog closes. Find the command in the list and click **Show command text** (the eye icon) to check it. To remove an entry, right-click it, choose **Delete** and confirm. Commands are stored in plain text. Keep secrets out of them.
 
-![Editing Git/Status with Bash highlighting and a parameter prompt](images/command-editor-en.png)
+![Inserting a variable and setting its label in the Git/Status editor](images/command-editor-en.png)
 
 **Run and pin a command**
 
-1. Open a terminal and check **Recipients**. Single-click a command to preview it. Double-click to run it or click **Run**. If prompted for a parameter, enter a value and click **Run**.
+1. Open a terminal and check **Recipients**. Click a command once to select it. Click **Run** or double-click the command. If it contains `{{value}}`, enter the value in the dialog and click **Run**. The value replaces every `{{value}}` literally. **Cancel** closes the dialog without sending.
 2. For multiple terminals, check the names and click **Run** or **Cancel**. Delivery follows the order set on the command bar. Check the output in the chosen tabs. The existing draft stays intact. To disable the prompt, tick **Don't ask again** and confirm the run. Restore it under **Settings > Tabs and shortcuts > Confirmations**.
-3. Right-click a saved command and choose **Pin to top toolbar**. A run button appears to the left of Search. In a narrow window, use the arrow to reach additional commands. To remove the button, choose **Unpin from top toolbar** in the same menu.
+3. Right-click a saved command and choose **Pin to top toolbar**. A run button appears to the left of the divider next to Search. In a narrow window, use the arrow to reach additional commands. To remove the button, choose **Unpin from top toolbar** in the same menu.
 4. In a local file tab the command runs in the current folder. In SFTP, review the command in the linked SSH terminal's draft. To use quick view, select a file and click the eye to the right of Search. Click it again to close the preview.
 
-![Git/Status with a Folder path field and the Run button](images/saved-commands-en.png)
+![Selected Git/Status command with preview, edit and run controls](images/saved-commands-en.png)
+
+![Run dialog showing the Folder path label and variable](images/command-value-en.png)
 
 **Find a command and insert it into a draft**
 
 1. Open a folder or terminal with an editable command field. Turn off **Direct input** if it is active.
 2. In **Saved commands**, expand a folder with its arrow or use **Search by name or text**. A search for `Status` shows the folder of each match, even in collapsed folders. Select `Git/Status` and clear the search. Check that the same command is selected in its folder.
-3. Scroll through the preview below the tree. For a template with `{{value}}`, enter the value once, for example `./project`. It replaces every occurrence literally.
-4. Right-click the command and choose **Insert into draft**. Check the text, indentation, line breaks and recipients before sending. Insertion alone leaves the command unsent.
+3. To review the command, click **Show command text** next to its name. Scroll the text below the tree. Click the eye again to hide it.
+4. Right-click the command and choose **Insert into draft**. If the dialog opens, enter a value such as `./project` and click **Insert into draft**. Check the text, indentation, line breaks and recipients before sending. Insertion alone leaves the command unsent.
 
 Scroll the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. **Refresh** reloads saved commands and returns to the top. Click a sidebar button again to hide just its list.
 
 **Review commands from a TOML file**
 
 1. In **Saved commands**, click **Open TOML** next to **New** and select a copy of `sessions.toml` that contains commands.
-2. Select a temporary entry marked **TOML** and review the preview. Opening the file leaves saved commands unchanged.
+2. Select a temporary entry marked **TOML** and click **Show command text**. Opening the file leaves saved commands unchanged.
 3. To keep this command, right-click it and choose **Edit**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.

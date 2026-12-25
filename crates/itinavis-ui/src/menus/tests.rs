@@ -1094,6 +1094,13 @@ async fn window_quick_preview_tracks_selection_and_shortcut(cx: &mut TestAppCont
         win.render_frame(cx);
         assert!(workspace.read(cx).active_pane(cx).on_parent());
         assert_eq!(win.find(eye).disabled(), Some(true));
+        assert!(win.try_find("pinned-commands-divider").is_none());
+        let bounds = win.find(eye).bounds().scale(win.scale_factor());
+        assert!(
+            !win.painted_quads()
+                .iter()
+                .any(|q| q.bounds == bounds && q.border_color.a > 0.)
+        );
         assert!(win.try_find("pinned-commands-menu").is_none());
         win.press("down", cx);
     })
@@ -1165,15 +1172,18 @@ async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
             .bounds();
         assert!(win.find(second).bounds().right() <= last.left());
         assert!(last.size.width <= win.rem_size() * 8.);
-        assert!(last.right() <= win.find("search.files").bounds().left());
+        let divider = win.find("pinned-commands-divider").bounds();
+        assert!(last.right() < divider.left());
+        assert!(divider.right() < win.find("search.files").bounds().left());
         win.click(second, cx);
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("snippet.title").label(), Some("Docker/Status"));
-        win.click("commands-library", cx);
+        assert!(win.try_find("library-panel").is_none());
+        assert!(win.find("snippet.value").visible());
+        win.click("cancel", cx);
     })
     .unwrap();
     cx.simulate_window_resize(window, size(px(1060.), px(600.)));
@@ -1195,7 +1205,9 @@ async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
                 .unwrap();
             let overflow = win.find(menu).bounds();
             assert!(win.find("help-menu").bounds().right() <= overflow.left());
-            assert!(overflow.right() <= win.find("search.files").bounds().left());
+            let divider = win.find("pinned-commands-divider").bounds();
+            assert!(overflow.right() < divider.left());
+            assert!(divider.right() < win.find("search.files").bounds().left());
             assert!(win.find("window-new").bounds().right() <= win.viewport_size().width);
             win.click(menu, cx);
             win.render_frame(cx);
@@ -1208,7 +1220,13 @@ async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("snippet.title").label(), Some(expected.as_str()));
+        assert!(win.has_active_dialog(cx));
+        assert!(win.find("snippet.value").visible());
+        assert!(win.try_find("library-panel").is_none());
+        assert_eq!(
+            win.find("snippet.parameter-command").label(),
+            Some(expected.as_str())
+        );
     })
     .unwrap();
 }
@@ -1300,8 +1318,8 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         let rail = win.find("workspace-rail").bounds();
         let servers = win.find("server-button").bounds();
         let commands = win.find("commands-library").bounds();
-        assert!(rail.top() <= commands.top() && commands.bottom() < servers.top());
-        assert!(servers.bottom() <= rail.bottom(), "{servers:?} {rail:?}");
+        assert!(rail.top() <= servers.top() && servers.bottom() < commands.top());
+        assert!(commands.bottom() <= rail.bottom(), "{commands:?} {rail:?}");
         for menu in super::MENUS {
             let id = &menu.id;
             if menu.parent().is_some() {

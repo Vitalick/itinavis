@@ -497,17 +497,6 @@ impl Workspace {
                         .bg(cx.theme().sidebar.opacity(0.72))
                         .border_r_1()
                         .border_color(cx.theme().border)
-                        .child(
-                            rail_button(
-                                "commands-library",
-                                label("snippet.library"),
-                                Icon::new(assets::IconName::Play).text_color(cx.theme().link),
-                                library,
-                                window,
-                                cx,
-                            )
-                            .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
-                        )
                         .when(crate::menus::Item::Servers.available(), |d| {
                             d.child(
                                 rail_button(
@@ -521,7 +510,18 @@ impl Workspace {
                                 .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
                                 .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
                             )
-                        }),
+                        })
+                        .child(
+                            rail_button(
+                                "commands-library",
+                                label("snippet.library"),
+                                Icon::new(assets::IconName::SquarePlay).text_color(cx.theme().link),
+                                library,
+                                window,
+                                cx,
+                            )
+                            .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
+                        ),
                 )
             })
             .child(

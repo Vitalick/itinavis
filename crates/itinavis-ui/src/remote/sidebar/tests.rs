@@ -299,7 +299,8 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
             assert!(win.find("library-panel").visible());
             assert_ne!(win.find("snippet.edit").disabled(), Some(true));
             assert!(win.find("saved-command-Tools/Echo").visible());
-            assert!(win.find("snippet.preview").visible());
+            assert!(win.try_find("snippet.preview").is_none());
+            assert!(win.find("snippet.toggle-preview").visible());
             assert!(win.try_find("editor.save").is_none());
             assert!(win.try_find("snippet.insert").is_none());
             assert_eq!(win.find("snippet.run").disabled() == Some(true), empty);
@@ -319,6 +320,21 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         };
         win.press(select_all, cx);
         win.input("echo updated", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("snippet.prompt").is_none());
+        win.click("snippet.insert-param", cx);
+        win.render_frame(cx);
+        assert!(win.find("snippet.prompt").visible());
+        win.press(
+            if cx.platform_info().is_mac() {
+                "cmd-z"
+            } else {
+                "ctrl-z"
+            },
+            cx,
+        );
+        win.render_frame(cx);
+        assert!(win.try_find("snippet.prompt").is_none());
     })
     .unwrap();
     click(cx, "ok");

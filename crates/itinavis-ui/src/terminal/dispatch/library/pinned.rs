@@ -97,31 +97,13 @@ impl Workspace {
         if library.busy || !library.is_pinned(name) {
             return;
         }
-        let Some(command) = library.saved.get(name) else {
+        let Some(command) = library.saved.get(name).cloned() else {
             return;
         };
-        if command.body().contains(PARAMETER) {
-            self.expanded = false;
-            self.server_view.commands_visible = true;
-            view.update(cx, |s, cx| {
-                // Values supplied on a previous run are never reused by a shortcut.
-                s.back_to_list(cx);
-                s.filter.update(cx, |f, cx| f.set_value("", win, cx));
-                s.choose(
-                    CommandKey {
-                        name: name.to_owned(),
-                        imported: false,
-                    },
-                    win,
-                    cx,
-                );
-                win.focus(&s.variable.focus_handle(cx), cx);
-            });
-        } else if let Err(message) =
-            self.run_saved_command(name, command.body().to_owned(), win, cx)
+        if let Err(message) = self.request_saved_command(SavedAction::Run, name, &command, win, cx)
         {
             self.notice = Some(label(message));
+            cx.notify();
         }
-        cx.notify();
     }
 }

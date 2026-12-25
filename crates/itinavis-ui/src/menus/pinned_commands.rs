@@ -63,7 +63,7 @@ impl Workspace {
                             .small()
                             .compact()
                             .max_w(rems(BUTTON))
-                            .icon(assets::IconName::Play)
+                            .icon(assets::IconName::SquarePlay)
                             .label(caption(&name).to_owned())
                             .accessibility_label(name.clone())
                             .tooltip(name.clone())
@@ -82,7 +82,7 @@ impl Workspace {
                     .compact()
                     .w(rems(DROPDOWN))
                     .px_1()
-                    .icon(assets::IconName::Play)
+                    .icon(assets::IconName::SquarePlay)
                     .dropdown_caret(true)
                     .accessibility_label(label("snippet.library"))
                     .tooltip(label("snippet.library"))
@@ -97,7 +97,7 @@ impl Workspace {
                             let name = name.clone();
                             menu = menu.item(
                                 PopupMenuItem::new(name.clone())
-                                    .icon(assets::IconName::Play)
+                                    .icon(assets::IconName::SquarePlay)
                                     .on_click(move |_, win, cx| {
                                         let _ = owner.update(cx, |w, cx| {
                                             w.run_pinned_command(&name, win, cx);
@@ -115,6 +115,16 @@ impl Workspace {
             .flex_1()
             .min_w(rems(DROPDOWN))
             .max_w(rems(maximum)),
+        )
+        .child(
+            div()
+                .id("pinned-commands-divider")
+                .test_support()
+                .flex_shrink_0()
+                .mx_1()
+                .w(px(1.))
+                .h_4()
+                .bg(cx.theme().foreground.opacity(0.28)),
         )
     }
 }

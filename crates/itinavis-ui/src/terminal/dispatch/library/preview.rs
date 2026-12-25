@@ -4,15 +4,13 @@ use gpui_kit::component::tooltip::Tooltip;
 impl Library {
     // Keep the title and run button fixed. Only the tree and the
     // read-only textarea share the remaining height and scroll independently.
-    pub(super) fn command_preview(
-        &self,
-        panel: Div,
-        key: &CommandKey,
-        command: &Command,
-        cx: &Context<Self>,
-    ) -> Div {
+    pub(super) fn command_preview(&self, panel: Div, key: &CommandKey, cx: &Context<Self>) -> Div {
         let title = key.caption(&key.name);
-        let parameterized = command.body().contains(PARAMETER);
+        let toggle_label = label(if self.show_preview {
+            "snippet.hide_text"
+        } else {
+            "snippet.show_text"
+        });
         let owner = self.owner.upgrade();
         let no_tabs = owner.is_none_or(|w| w.read(cx).files.is_empty());
         let header = div()
@@ -31,6 +29,20 @@ impl Library {
                     .aria_label(title.clone())
                     .child(title.clone())
                     .tooltip(move |win, cx| Tooltip::new(title.clone()).build(win, cx)),
+            )
+            .child(
+                Button::new("snippet.toggle-preview")
+                    .small()
+                    .ghost()
+                    .icon(crate::assets::IconName::Eye)
+                    .selected(self.show_preview)
+                    .toggled(self.show_preview)
+                    .tooltip(toggle_label.clone())
+                    .accessibility_label(toggle_label)
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.show_preview = !s.show_preview;
+                        cx.notify();
+                    })),
             )
             .child(
                 Button::new("snippet.edit")
@@ -58,51 +70,23 @@ impl Library {
             );
         panel
             .child(header)
-            .child(
-                div()
-                    .id("snippet.preview")
-                    .test_support()
-                    .min_h_0()
-                    .flex_1()
-                    .max_h(rems(12.))
-                    .font_family(FONT)
-                    .child(
-                        Textarea::new(&self.preview)
-                            .readonly(true)
-                            .small()
-                            .h(relative(1.))
-                            .aria_label(label("command.title")),
-                    ),
-            )
-            .when(parameterized, |panel| {
-                panel
-                    .when_some(command.prompt(), |panel, prompt| {
-                        let prompt = prompt.to_owned();
-                        panel.child(
-                            div()
-                                .id("snippet.prompt-label")
-                                .test_support()
-                                .flex_shrink_0()
-                                .text_xs()
-                                .truncate()
-                                .aria_label(prompt.clone())
-                                .child(prompt.clone())
-                                .tooltip(move |win, cx| {
-                                    Tooltip::new(prompt.clone()).build(win, cx)
-                                }),
-                        )
-                    })
-                    .child(
-                        Input::new(&self.variable)
-                            .id("snippet.value")
-                            .small()
-                            .aria_label(
-                                command
-                                    .prompt()
-                                    .map(str::to_owned)
-                                    .unwrap_or_else(|| label("snippet.param")),
-                            ),
-                    )
+            .when(self.show_preview, |panel| {
+                panel.child(
+                    div()
+                        .id("snippet.preview")
+                        .test_support()
+                        .min_h_0()
+                        .flex_1()
+                        .max_h(rems(12.))
+                        .font_family(FONT)
+                        .child(
+                            Textarea::new(&self.preview)
+                                .readonly(true)
+                                .small()
+                                .h(relative(1.))
+                                .aria_label(label("command.title")),
+                        ),
+                )
             })
             .child(
                 Button::new("snippet.run")
@@ -112,7 +96,9 @@ impl Library {
                     .label(label("snippet.run"))
                     .disabled(self.busy || no_tabs)
                     .primary()
-                    .on_click(cx.listener(|s, _, win, cx| s.run_selected(win, cx))),
+                    .on_click(
+                        cx.listener(|s, _, win, cx| s.use_selected(SavedAction::Run, win, cx)),
+                    ),
             )
     }
 }

@@ -82,6 +82,9 @@ fn small_svg(name: &str, original: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
         "icons/square-terminal.svg" => {
             r#"<path fill-rule="evenodd" d="M0 1h12v10H0zM1 2v8h10V2z"/><path d="M3 4l2 2-2 2M6 8h3" stroke="black" fill="none" stroke-width="1.25"/>"#
         }
+        "icons/square-play.svg" => {
+            r#"<path fill-rule="evenodd" d="M1 1h10v10H1zM2 2v8h8V2z"/><path d="M4.5 3.5v5L8.5 6z"/>"#
+        }
         "icons/keyboard.svg" => {
             r#"<path fill-rule="evenodd" d="M0 1h12v10H0zM1 2v8h10V2zM2 4h2v1H2zM5 4h2v1H5zM8 4h2v1H8zM3 7h6v1H3z"/>"#
         }
@@ -118,15 +121,22 @@ mod tests {
     use gpui_kit::{DevicePixels, SvgRenderer, SvgSize, size};
     use itinavis_ui_components::{Button, ButtonGroup};
 
-    struct Group;
+    struct Group(&'static str);
 
     impl Render for Group {
         fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             use_window_scale(win, cx);
-            ButtonGroup::new("trio").xsmall().children(
-                ["left", "middle", "right"]
-                    .map(|name| Button::new(name).label(name).selected(name == "right")),
-            )
+            ButtonGroup::new("trio")
+                .xsmall()
+                .children(["left", "middle", "right"].map(|name| {
+                    Button::new(name)
+                        .label(name)
+                        .selected(name == self.0)
+                        .on_click(cx.listener(move |group, _, _, cx| {
+                            group.0 = name;
+                            cx.notify();
+                        }))
+                }))
         }
     }
 
@@ -137,12 +147,13 @@ mod tests {
                 gpui_kit::init(cx);
                 init(cx);
                 cx.set_reduce_motion(true);
-                gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Group))
+                gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| Group("left")))
             })
             .await
             .unwrap();
         cx.simulate_window_resize(window, size(px(500.), px(90.)));
         cx.update_window(window, |_, win, cx| {
+            use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
             for scale in [1., 1.25, 1.5, 2., 1.] {
                 win.set_scale_factor(scale);
                 win.render_frame(cx);
@@ -153,21 +164,50 @@ mod tests {
                     win.simulate_mouse_move(bounds.center(), cx);
                     win.render_frame(cx);
                     win.render_frame(cx);
-                    let rect = bounds.scale(scale);
-                    // The renderer snaps edges to physical pixels. A single
-                    // DIP divider can therefore occupy one or two pixels.
-                    let has_divider = win.painted_quads().iter().any(|q| {
-                        (q.bounds.right().0 - rect.left().0).abs() < 1.
-                            && q.bounds.size.width.0 <= scale.ceil()
-                            && (q.bounds.top().0 - rect.top().0).abs() < 1.
-                            && (q.bounds.bottom().0 - rect.bottom().0).abs() < 1.
-                            && q.background.as_solid().is_some_and(|c| c.a > 0.)
-                    });
-                    assert!(has_divider, "missing divider for {id} at {scale}");
-                    assert_eq!(
-                        expected,
-                        ["left", "middle", "right"].map(|id| win.find(id).bounds())
+                    let check = |win: &Window| {
+                        let rect = bounds.scale(scale);
+                        // The renderer snaps edges to physical pixels. A single
+                        // DIP divider can therefore occupy one or two pixels.
+                        let has_divider = win.painted_quads().iter().any(|q| {
+                            (q.bounds.right().0 - rect.left().0).abs() < 1.
+                                && q.bounds.size.width.0 <= scale.ceil()
+                                && (q.bounds.top().0 - rect.top().0).abs() < 1.
+                                && (q.bounds.bottom().0 - rect.bottom().0).abs() < 1.
+                                && q.background.as_solid().is_some_and(|c| c.a > 0.)
+                        });
+                        assert!(has_divider, "missing divider for {id} at {scale}");
+                        assert_eq!(
+                            expected,
+                            ["left", "middle", "right"].map(|id| win.find(id).bounds())
+                        );
+                    };
+                    check(win);
+                    let position = bounds.center();
+                    let button = MouseButton::Left;
+                    win.dispatch_event(
+                        PlatformInput::MouseDown(MouseDownEvent {
+                            position,
+                            button,
+                            click_count: 1,
+                            ..Default::default()
+                        }),
+                        cx,
                     );
+                    win.render_frame(cx);
+                    check(win);
+                    win.dispatch_event(
+                        PlatformInput::MouseUp(MouseUpEvent {
+                            position,
+                            button,
+                            click_count: 1,
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    win.simulate_mouse_move(gpui_kit::point(px(450.), px(75.)), cx);
+                    win.render_frame(cx);
+                    win.render_frame(cx);
+                    check(win);
                 }
             }
         })

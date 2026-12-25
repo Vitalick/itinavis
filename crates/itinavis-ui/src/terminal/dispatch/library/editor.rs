@@ -186,7 +186,24 @@ impl Render for CommandEditor {
                     .items_center()
                     .flex_wrap()
                     .gap_2()
-                    .child(hint("command.title").flex_1())
+                    .child(hint("command.title"))
+                    .child(
+                        Button::new("snippet.insert-param")
+                            .small()
+                            .disabled(self.busy)
+                            .label(label("snippet.insert_param"))
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                s.text.update(cx, |input, cx| {
+                                    input.replace(PARAMETER, win, cx);
+                                    input.focus(win, cx);
+                                });
+                                if s.language == "powershell" {
+                                    s.highlight_powershell(cx);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().flex_1())
                     .child(hint("snippet.language"))
                     .child(self.language_picker(cx)),
             )
@@ -204,6 +221,7 @@ impl Render for CommandEditor {
                             .aria_label(label("command.title")),
                     ),
             )
+            .child(hint("snippet.help"))
             .when(parameterized, |d| {
                 d.child(hint("snippet.prompt")).child(
                     Input::new(&self.prompt)
@@ -213,7 +231,6 @@ impl Render for CommandEditor {
                         .aria_label(label("snippet.prompt")),
                 )
             })
-            .when(!parameterized, |d| d.child(hint("snippet.help")))
             .child(hint("snippet.warning"))
             .when_some(self.error, |d, key| {
                 d.child(hint(key).text_color(cx.theme().danger))

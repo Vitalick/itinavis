@@ -720,8 +720,7 @@ async fn server_snapshots(
         }
         win.click("saved-command-Git/Status", cx);
         win.render_frame(cx);
-        win.click("snippet.value", cx);
-        win.input("./project", cx);
+        win.click("snippet.toggle-preview", cx);
         win.render_frame(cx);
     })
     .map_err(|e| e.to_string())?;

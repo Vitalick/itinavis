@@ -161,6 +161,16 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     empty();
     tabs.act(cx, |win, cx| win.click(("tab-recipient", 2usize), cx));
     tabs.assert_draft_targets(cx, &[0, 2]);
+    tabs.act(cx, |win, cx| win.double_click("saved-command-Who", cx));
+    tabs.act(cx, |win, cx| {
+        win.input("first", cx);
+        win.press("enter", cx);
+    });
+    tabs.act(cx, |win, cx| {
+        assert!(win.find("dont-ask-again").visible());
+        win.click("cancel", cx);
+    });
+    empty();
     tabs.act(cx, |win, cx| win.double_click("saved-command-Host", cx));
     tabs.act(cx, |win, cx| {
         assert!(win.has_active_dialog(cx));
@@ -192,10 +202,16 @@ async fn saved_command_runs_on_the_footer_targets_only_after_confirmation(cx: &m
     });
     empty();
     tabs.act(cx, |win, cx| {
+        assert!(win.has_active_dialog(cx));
+        assert_eq!(
+            win.find("snippet.value").label(),
+            Some(itinavis::label("snippet.param").as_str())
+        );
         win.click("snippet.value", cx);
         win.input("test", cx);
     });
-    tabs.act(cx, |win, cx| win.click("snippet.run", cx));
+    empty();
+    tabs.act(cx, |win, cx| win.press("enter", cx));
     for id in [0, 2] {
         assert_eq!(rx[id].try_recv().unwrap(), b"echo test\r");
     }
@@ -250,7 +266,8 @@ async fn tab_selection_starts_direct_input_without_sending_the_draft(cx: &mut Te
         win.click_with_modifiers(
             ("tab", 2usize),
             Modifiers {
-                control: true,
+                platform: cx.platform_info().is_mac(),
+                control: !cx.platform_info().is_mac(),
                 ..Default::default()
             },
             cx,

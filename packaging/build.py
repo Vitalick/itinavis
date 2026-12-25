@@ -29,6 +29,7 @@ DOCUMENTS = (
     "LICENSE", "README.md", "README.ru.md", "ROADMAP.md", "ROADMAP.ru.md", "PLUGINS.md", "PLUGINS.ru.md",
     "docs/USER_GUIDE.md", "docs/USER_GUIDE.ru.md", "docs/BUILD.md", "docs/BUILD.ru.md",
     "docs/images/command-editor-en.png", "docs/images/command-editor-ru.png",
+    "docs/images/command-value-en.png", "docs/images/command-value-ru.png",
     "docs/images/confirm-en.png", "docs/images/confirm-ru.png",
     "docs/images/delete-en.png", "docs/images/delete-ru.png",
     "docs/images/font-en.png", "docs/images/font-ru.png",

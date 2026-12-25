@@ -1096,6 +1096,7 @@ impl Workspace {
             }
             Button::new(id)
                 .occlude()
+                .ghost()
                 .custom(variant)
                 .small()
                 .accessibility_label(title)

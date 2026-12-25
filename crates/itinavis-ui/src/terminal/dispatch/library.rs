@@ -7,6 +7,7 @@ mod interaction_tests;
 mod pinned;
 mod preview;
 mod run;
+use run::SavedAction;
 mod store;
 mod tree;
 use crate::sidebar_tree;
@@ -38,7 +39,7 @@ pub(crate) struct Library {
     filter: Entity<InputState>,
     selected: Option<CommandKey>,
     preview: Entity<TextareaState>,
-    variable: Entity<InputState>,
+    show_preview: bool,
     scroll: UniformListScrollHandle,
     collapsed: BTreeSet<CommandKey>,
     busy: bool,
@@ -148,7 +149,6 @@ impl Library {
         })
         .detach();
         let preview = cx.new(|cx| TextareaState::new(win, cx).soft_wrap(false));
-        let variable = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.param")));
         Self::reload(cx);
         Self {
             owner,
@@ -163,7 +163,7 @@ impl Library {
             collapsed: BTreeSet::new(),
             busy: true,
             status: None,
-            variable,
+            show_preview: false,
         }
     }
 
@@ -224,13 +224,13 @@ impl Library {
         if self.selected.as_ref() == Some(&key) {
             return;
         }
+        self.show_preview = false;
         self.selected = Some(key);
         let Some((_, command)) = self.selection() else {
             return;
         };
         self.preview
             .update(cx, |s, cx| s.set_value(command.body().to_owned(), win, cx));
-        self.variable.update(cx, |s, cx| s.set_value("", win, cx));
         self.reveal_selection(cx);
         self.status = None;
         cx.notify();
@@ -272,44 +272,6 @@ impl Library {
             });
         })
         .detach();
-    }
-
-    fn focus_missing_parameter(&self, win: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self
-            .selection()
-            .is_some_and(|(_, command)| command.body().contains(PARAMETER))
-            && self.variable.read(cx).value().is_empty()
-        {
-            win.focus(&self.variable.focus_handle(cx), cx);
-            return true;
-        }
-        false
-    }
-
-    fn insert(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.focus_missing_parameter(win, cx) {
-            return;
-        }
-        let val = self.variable.read(cx).value();
-        let Some((_, command)) = self.selection() else {
-            return;
-        };
-        let Some(text) = expand(command.body(), &val).filter(|s| store::valid("draft", s)) else {
-            self.status = Some("snippet.invalid");
-            cx.notify();
-            return;
-        };
-        let ok = self
-            .owner
-            .update(cx, |workspace, cx| workspace.insert_command(&text, win, cx))
-            .unwrap_or(false);
-        if ok {
-            self.status = None;
-            cx.notify();
-        } else {
-            self.status = Some("terminal.missing");
-            cx.notify()
-        }
     }
 }
 
