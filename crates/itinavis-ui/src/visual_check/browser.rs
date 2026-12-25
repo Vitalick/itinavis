@@ -240,9 +240,6 @@ fn browser_design_snapshots() {
                 ] {
                     cx.update_window(window, |_, win, cx| {
                         win.render_frame(cx);
-                        if name == "space" {
-                            win.click("job-hide", cx);
-                        }
                         workspace.update(cx, |w, cx| {
                             match name {
                                 "icons" => w.update_pane(cx, |pane, cx| {
@@ -295,12 +292,34 @@ fn browser_design_snapshots() {
                     frame
                         .save(output.join(format!("{name}.png")))
                         .map_err(|e| e.to_string())?;
+                    if matches!(name, "search" | "space") {
+                        // These tools open their own tabs. Wait for the return
+                        // to the source before reusing the three sample folders.
+                        let tool = cx.update(|cx| workspace.read(cx).active);
+                        cx.update_window(window, |_, win, cx| win.click("job-hide", cx))
+                            .map_err(|e| e.to_string())?;
+                        for _ in 0..50 {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(20))
+                                .await;
+                            if cx.update(|cx| workspace.read(cx).active == 0) {
+                                break;
+                            }
+                        }
+                        cx.update_window(window, |_, win, cx| {
+                            assert_eq!(workspace.read(cx).active, 0);
+                            win.render_frame(cx);
+                            win.click(("tab-close", tool), cx);
+                        })
+                        .map_err(|e| e.to_string())?;
+                    }
                 }
                 // Mix a live file channel with restored profiles. No network or secrets.
                 let saved = cx
                     .update_window(window, |_, win, cx| {
-                        win.click("job-hide", cx);
+                        win.render_frame(cx);
                         workspace.update(cx, |w, cx| {
+                            assert_eq!(w.groups[&0].tabs.len(), 3);
                             let files = w.groups[&0].tabs[1];
                             let folder =
                                 crate::remote::channels::terminal_location().at("/docs".into());

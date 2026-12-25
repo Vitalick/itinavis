@@ -54,7 +54,10 @@ impl Workspace {
     /// commands cannot keep running invisibly on the previous tab.
     pub(crate) fn cancel_dispatch(&mut self, cx: &App) {
         if self.sending_commands(cx) {
-            self.notice = Some(label("command.dispatch.series_cancel"));
+            self.notice = Some(itinavis::label_in(
+                "command.dispatch.series_cancel",
+                self.settings.language,
+            ));
         }
         self.command_dispatch = None;
     }

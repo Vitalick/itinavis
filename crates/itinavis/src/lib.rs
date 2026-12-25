@@ -156,7 +156,12 @@ pub mod sizes;
 pub use shortcuts::{mac_binding, shortcut};
 
 pub fn label(key: &str) -> String {
-    let text = rust_i18n::t!(key).into_owned();
+    label_in(key, &rust_i18n::locale())
+}
+
+/// Resolve a notice using its owning window's language.
+pub fn label_in(key: &str, language: &str) -> String {
+    let text = rust_i18n::t!(key, locale = language).into_owned();
     if cfg!(target_os = "macos") && text.contains('+') {
         // Inline prose only. Structured keycaps use shortcut() for chords
         // whose macOS binding differs from the original key.

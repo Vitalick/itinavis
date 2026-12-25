@@ -200,7 +200,13 @@ mod tests {
                 .unwrap();
             assert_eq!(image.size(0), pixels, "{path}");
             assert!(
-                image.as_bytes(0).unwrap().chunks_exact(4).any(|p| p[3] > 0),
+                image
+                    .as_bytes(0)
+                    .unwrap()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[3] > 0),
                 "{path}"
             );
         }

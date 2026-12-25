@@ -1482,9 +1482,13 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
     act(cx, &|win, cx| {
         workspace.update(cx, |w, cx| w.select_tab(0, win, cx));
         win.render_frame(cx);
+        let w = workspace.read(cx);
         assert_eq!(
-            workspace.read(cx).notice,
-            Some(itinavis::label("command.dispatch.series_cancel"))
+            w.notice,
+            Some(itinavis::label_in(
+                "command.dispatch.series_cancel",
+                w.settings.language
+            ))
         );
     });
     cx.background_executor
