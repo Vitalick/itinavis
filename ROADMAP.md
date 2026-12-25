@@ -6,269 +6,31 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **CHECKING** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
-## 0.5.3 - Terminal controls
-
-**CHECKING**
+## 0.5.4 - Settings and tools
 
 ### UAC prompt for all-users updates on Windows
 
 **CHECKING**
 
-On an installation set up **For all users**, the update from 0.5.1 to 0.5.2 failed again with Windows Installer error `1639` (“Invalid command line argument”). Selecting **Install and restart** did not bring up a UAC prompt. The installed version, 0.5.1, supplies the MSI arguments. The fix for paths containing spaces applies to updates started from 0.5.2 or later.
+In Windows Sandbox, installing the 0.5.2 and 0.5.3 test MSIs as SYSTEM preserved the installation folder, shortcuts and SSH plugin. The remaining checks start from an unelevated app. The installed version launches the installer, so test upgrades from 0.5.2 and 0.5.3 separately.
 
-Fix how Itinavis launches the installer so Windows displays a UAC prompt when elevation is needed. Users should be able to update without first running Itinavis as administrator or uninstalling it.
-
-- [x] Windows Sandbox - the `0.5.1-test` build with the corrected updater from `a5ee884` updated to 0.5.2 from `C:\Program Files\Itinavis` without error `1639`. The SSH plugin, shortcuts and taskbar pin were preserved. Itinavis was already running as administrator, so the UAC prompt could not be tested.
-- [x] Windows Sandbox - reproduced `1639` on 0.5.1. Running the test 0.5.3 MSI directly in quiet mode preserved `C:\Program Files\Itinavis`, machine scope, both shortcuts and the SSH plugin.
-- [x] Windows Sandbox - installed the 0.5.2 and 0.5.3 test MSIs in sequence as SYSTEM with `ALLUSERS=1`. Exit code 0, same machine installation folder, shortcut hashes and SSH plugin.
 - [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
-- [x] Windows - 19 updater tests passed on 0.5.3, including spaces and Cyrillic in paths, installation scope and package signatures.
 - [ ] Windows - from an unelevated all-users installation of 0.5.3, decline and then accept UAC for a newer signed release. Expect 0.5.3 to reopen after cancellation and the new version to start with normal privileges after approval.
 
-### Special symbols and emoji in the terminal
+### Special symbols and emoji in the macOS terminal
 
 **CHECKING**
 
-On macOS, the Itinavis shell prompt shows a boxed question mark instead of the Git branch icon before `master`. Some emoji are also missing. Check Powerline symbols, shell font icons, arrows and emoji. Use a suitable installed fallback when the selected font lacks a glyph. Keep adjacent characters aligned to the grid, the cursor in place and the original text intact when copied.
+In 0.5.3, local and SSH terminals on all three platforms preserved the original text and cell alignment. The branch icon, separators and emoji were checked in Itinavis on macOS at 11, 16 and 20 px. Compare the icon before `master` and the separators in the same Git directory with the same prompt theme.
 
-**Verification.** Open the same Git directory in Itinavis and macOS Terminal with the same shell settings, prompt theme and font. Compare the icon before `master` and the prompt separators. In local and SSH terminals, check `AB`, `A🙂B` and `A👩‍💻B` at different font sizes. Compare the copied text with the original.
-
-- [x] Windows - 0.5.3 copied the three strings intact with B in the expected columns through ConPTY (Windows PowerShell, UTF-8) and loopback OpenSSH. Verified the arrow, branch icon and separators in DirectWrite at 12, 20 and 32 px with smoothing on and off.
-- [x] Linux - 0.5.3 in Docker copied all three strings intact with B in the expected columns through a local PTY and OpenSSH.
-- [x] macOS - 0.5.3, local PTY and loopback SSH tests copied all three strings intact and kept B in the expected column. Checked the branch icon, separators and emoji in Itinavis at 11, 16 and 20 px.
 - [ ] macOS - compare the same Git prompt in Terminal and Itinavis with matching fonts and shell settings. Automated access to the Terminal window was blocked.
-
-### Fewer buttons in all tabs, panes and dialogs
-
-**DONE**
-
-In every layout, remove **New tab** and the expand/restore toggle wherever they appear on toolbars inside tabs, panes and dialogs.
-
-- In local and SSH terminals, remove **New tab** and **Expand terminal** / **Show both**. Leave the file navigation controls in place.
-- In **Size map**, **Find files** and **Batch rename**, remove **Fill window** / **Restore size**. Check the other tools for these buttons as well.
-- Keep **+** on the tab strip and **File > New tab**. Preserve keyboard shortcuts and the ability to expand a pane and restore its previous size.
-- To give a terminal its own window, drag its tab outside the window or choose **Move to new window** from the tab menu. Move the running session with its scrollback intact, without restarting the shell or reconnecting over SSH.
-
-**Verification.** In a split layout, expand **Size map** and restore the previous layout without interrupting the folder scan. With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
-
-- [x] Windows and Linux - 0.5.3 UI tests covered the size map during layout changes, the menu with hidden tabs and moving a simulated SSH session with its scrollback.
-- [x] Windows - in 0.5.3 both native drag tests moved tabs across temporary windows and exercised detachment.
-- [x] macOS - 0.5.3, UI tests covered resizing the size map, the hidden tab menu and moving a simulated SSH session with its scrollback and subsequent output.
-
-### One active pane indicator for files and terminals
-
-**DONE**
-
-The line on the current tab marks the active pane. Local and SSH terminals also highlight their left edge when they have keyboard focus. File panes have no such stripe. Try removing the terminal stripe and using the same tab indicator for both. Keep it on the top edge for tabs above the pane and on the bottom edge for tabs below it.
-
-**Verification.** Open a file pane beside two terminals. Move focus between the panes and the command bar. Check that the line marks only the active pane’s current tab and that it is clear which field or terminal will receive keystrokes. Hide the tab strip and check keyboard focus again before removing the stripe permanently.
-
-- [x] Windows and Linux - 0.5.3 tests switched between files, two terminals and the command field with top, bottom and hidden tab bars.
-- [x] macOS - 0.5.3, UI tests switched focus between files, two terminals and the command field with top, bottom and hidden tab bars. Only the active tab had the line.
-
-### Shell names in local terminal tab titles
-
-**DONE**
-
-Use the name of the shell launched for each local terminal as its default tab title. Keep custom tab titles and the numbering of tabs that run the same shell.
-
-- On macOS and Linux, launching the shell specified by `$SHELL` can leave the tab labeled `SHELL`. Use the executable name from the path, for example `zsh` for `/bin/zsh` or `bash` for `/bin/bash`.
-- On Windows, keep distinct titles such as **Windows PowerShell**, **PowerShell 7** and **CMD**.
-
-**Verification.** On macOS or Linux, launch Itinavis with `SHELL=/bin/zsh` or `SHELL=/bin/bash` pointing to an installed shell. With no saved shell preference, open a local terminal and restore the tab after restarting Itinavis. The tab should show `zsh` or `bash` both times.
-
-- [x] Windows - 0.5.3 tests covered shell names, duplicate numbering and custom tab names.
-- [x] Linux - on 0.5.3 under X11 with `SHELL=/bin/bash` and no saved choice the tab showed `bash` both at launch and after restarting the application.
-- [x] macOS - 0.5.3, with `SHELL=/bin/zsh` and no saved choice, the tab showed `zsh` on launch and after restart.
-
-### Show the Windows shell name before launch
-
-**DONE**
-
-The **+** and **File > New tab** menus only say **Local terminal**. Show which shell will launch, using the same name as the default tab title. If the saved shell is unavailable, show the name of the shell that will open instead. Keep the shell picker available through **Ctrl+Alt+P**.
-
-**Verification.** On Windows, use **Ctrl+Alt+P** to select **CMD**, enable **Remember the shell and emulation** and start the terminal. Check that both menus show **CMD** and that choosing it opens a **CMD** tab. Repeat with PowerShell.
-
-- [x] Windows - on 0.5.3 both menus showed the saved CMD or Windows PowerShell and fell back to the available PowerShell for an unavailable shell.
-- [x] Windows - used `Ctrl+Alt+P` on 0.5.3 to choose and remember CMD and Windows PowerShell. Both menus and the new live ConPTY tabs matched the selected shell.
-
-### Command bar and recipient picker
-
-**DONE**
-
-- Keep three labeled controls visible in the bottom bar even with one terminal open. Right-clicking the bar should also open a menu with the same settings.
-- **Recipients** - add a dropdown arrow and label the button with the server name for one recipient (`Recipients · build-01 ▾`) or the number of terminals for several (`Recipients · 3 terminals ▾`). List all selected names at the top of the picker.
-- **Direct input** - show the current mode in the button label. Add the tooltip “While the cursor is in this field, each keystroke goes straight to the selected terminals. You don’t need to press `Enter` to send. Press `Esc` to return to the draft.”
-- **Delivery** - replace the symbols on the button with **All at once** or **One at a time · 150 ms**. Apply the delay only between deliveries of a complete command to different terminals. Explain that direct input has no delay.
-
-Arrange recipient groups by pane position in the workspace. Replace internal labels such as “Group 19” with the pane location and show the pane color if set. For a partial selection, show the count, for example `2 of 3`.
-
-- [x] Windows - on 0.5.3 verified the three controls, repeated clicks on Recipients, the context menu and layouts at 336 and 560 px.
-- [x] Linux - checked 0.5.3 under X11 with one recipient, three panes in layout order, selected names and both delivery modes.
-- [x] macOS - 0.5.3, UI tests checked all three buttons, the menu, compact layouts, pane order and partial recipient selection.
-
-### Changing recipients during direct input
-
-**DONE**
-
-Let users change recipients without leaving direct input mode. Keep the selection when the mode is turned off.
-
-Remove the preview of recent keystrokes from the command bar. Keep the field empty, with the focus highlight, caret and recipient indicator visible. Do not retain typed characters or copy them into the draft on exit.
-
-- Show a clickable recipient indicator on each terminal tab. Distinguish tabs selected for the next broadcast from those currently receiving input.
-- Clicking the indicator should add or remove that terminal without switching tabs, changing the regular tab selection or starting a broadcast. Keep the indicators and the recipient list in the command bar in sync.
-- Select tabs with Ctrl (⌘ on Mac) or Shift and start direct input for the selected terminals from the tab strip or context menu. Selecting tabs alone keeps recipients unchanged. Starting from the tabs leaves any draft unsent. Let users choose the selected terminals for a prepared command in **Recipients**.
-- Highlight tabs receiving shared input and show a keyboard on each. When paused or after Esc, keep recipient marks without the live highlight.
-
-**Verification.** With three terminals open and sequential delivery selected, enable direct input for the first two. Use the tab indicators to replace the second recipient with the third. Type `hostname` without pressing `Enter`. Only the first and third terminals should receive the keystrokes, with no delay between them. Press `Esc` and check that the draft contains no typed characters.
-
-- [x] Windows and Linux - the three-terminal test on 0.5.3 verified delivery without a delay, the empty draft after Esc and preserved recipients.
-- [x] Linux - under X11 with sequential delivery, typing `hostname` without Enter reached only the first and third bash shells.
-- [x] Windows - 0.5.3 tests checked Ctrl and Shift, recipients, highlights, pause, Esc, hidden tabs, skipping a folder and preserving a draft.
-- [x] Linux - the same tests passed on 0.5.3. Under X11, Ctrl selection and the keyboard button highlighted the first and third bash tabs. Only these received `hostname`.
-- [x] macOS - 0.5.3, three-terminal tests covered ⌘ and Shift, live highlights, recipient changes, delivery without delay, pause and draft preservation after Esc.
-
-### Saved commands sidebar design
-
-**DONE**
-
-Place **Saved commands** below **Server list**. Keep one row per name in the [folder tree](docs/images/roadmap/sidebar-trees.webp). Leave room for the list when selecting a command. Show the text on demand with the eye button. Open the editor and parameter entry in separate dialogs. Keep the sidebar width and the selected row visible.
-
-- [x] Windows and Linux - 0.5.3 UI tests covered a long command, parameter and editor in the narrow sidebar below pinned servers. Checked both localized screenshots on Windows.
-- [x] macOS - 0.5.3, with both panels pinned, servers appeared above commands. Checked selection, optional preview and the separate editor in a narrow sidebar.
-- [x] Windows and Linux - 0.5.3, with both panels pinned at 224 px, the long command stayed visible and selected when the preview opened and closed.
-
-### Finding and using saved commands
-
-**DONE**
-
-- Implement the chosen layout. Show the folder structure of existing names such as `Git/Status`. Keep commands without a folder easy to find. Search names and command text across folders and show the folder for each match.
-- Use **Show command text** to reveal a scrollable preview with line breaks and indentation below the tree. When choosing **Insert into draft**, prompt in a dialog if the command has a variable. Preserve formatting and leave the draft unsent.
-- Keep temporary entries from **Open TOML** distinct from saved commands. Continue to save them individually.
-
-**Verification.** In a narrow sidebar, find two commands named `Status` in different folders. Choose the multiline one, insert it into a draft and compare every line with the preview. Clear the search and check that the same command is still selected in its folder.
-
-- [x] Windows and Linux - 0.5.3 tests found both `Status` commands, checked draft lines and indentation, restored selection and saved individual temporary TOML commands.
-- [x] Linux - in 0.5.3 under X11, selected `Git/Status` from two matches, cleared the search and inserted two lines with `./project` in the draft without executing them.
-- [x] macOS - 0.5.3, UI tests found two `Status` commands, kept the selection after clearing search, inserted a multiline draft without running it and saved a TOML entry.
-- [x] Windows and Linux - 0.5.3, after parameter entry, **Insert into draft** preserved blank lines, spaces, tabs and the trailing newline.
-
-### Prompts for saved command parameters
-
-**DONE**
-
-Add **Insert `{{value}}`** to the editor and explain where the label appears. When running or inserting a command, show `Folder path {{value}}` above the field and only `{{value}}` inside it. Use `Value {{value}}` for commands without a custom label. Replace all occurrences with the same value.
-
-- [x] Windows and Linux - 0.5.3 tests covered saving and changing prompts, literal substitution and reading existing templates.
-- [x] macOS - 0.5.3, verified the custom label above the field and the `{{value}}` placeholder. Tests covered editing the label, old templates, repeated markers and cancellation.
-- [x] Windows and Linux - 0.5.3, inserted `{{value}}` twice using the editor button. Reopening kept the `Project` label. Each run started with an empty field and used one value in both places.
-
-### Icons on low-density displays
-
-**DONE**
-
-Provide a small-size variant for each icon. At 100% scale the terminal, two panes and folder in the server list should be easy to distinguish. Preserve detail on high-density displays.
-
-- [x] Windows and Linux - rendered all 1,830 small icons at 12×12 px in 0.5.3. On Windows checked the three buttons in light and dark themes at 100%, 125%, 150% and 200%.
-- [x] Linux - in the 0.5.3 X11 server list at 100%, the three actions are distinct.
-- [x] macOS - 0.5.3, checked the terminal, split view and folder icons in the server list at 1× and 2×.
-
-### Grouped button borders
-
-**DONE**
-
-Highlight the entire outline on hover, press and selection, including the left side of the middle and right buttons. Keep button dimensions and thin dividers.
-
-- [x] Windows and Linux - 0.5.3 tests checked the left divider and stable dimensions across scale changes. On Windows checked screenshots of all three hover positions in both themes.
-- [x] Linux - under X11 at 100% on 0.5.3, the hover outline closed on all three buttons.
-- [x] macOS - 0.5.3, tests covered hover, press and selection of the middle and right buttons with stable edges and dividers at 100%, 125%, 150% and 200%.
-
-### Running commands from the saved list
-
-**DONE**
-
-A single click selects the command. A double-click runs the command with the command bar's recipients and delivery order. Provide a Run button below the list and move editing, deleting and inserting into the draft to the context menu. Close the editor after saving. Reopening the sidebar returns to the list even when the editor was open at closing time.
-
-Create and edit a command in a separate dialog. Highlight it according to the selected language (plain text, SH, Bash, CMD or PowerShell) and remember the choice with the command.
-
-For multiple recipients, show their names and let the user cancel. Allow disabling the prompt in the dialog and restoring it in settings.
-
-- [x] Windows - 0.5.3, checked selection, execution, parameters, draft preservation, cancellation, confirmation settings, saving and closing the editor.
-- [x] Linux - 0.5.3, list and dialog tests passed. Under X11, cancellation sent nothing and confirmation ran the command in two tabs without replacing the draft.
-- [x] macOS - 0.5.3, verified selection, preview and cancellation in the app. UI tests covered double-click, editing, parameter entry, recipient confirmation and the unchanged draft.
-- [x] Windows and Linux - 0.5.3, after double-clicking, cancelling either the value prompt or the confirmation sent no data. Confirming both sent the command once to each of the two selected terminals and nowhere else.
-
-### Importing commands and identifying server issues in XML
-
-**DONE**
-
-Import saved commands along with connection profiles. Identify each problematic server by name and explain the issue. Leave imported commands unexecuted.
-
-- [x] Windows - 0.5.3, checked XML without servers, mixed imports, duplicates, named server issues and unchanged profiles on a command read error. A local preview found 7 distinct commands and identified 4 skipped sessions.
-- [x] Linux - 0.5.3, verified command parsing, multiline text, commands without servers, mixed imports and the name of a skipped server.
-- [x] macOS - 0.5.3, a local XML preview found two distinct commands, preserved multiline text and identified the server with an invalid port. Import tests passed.
-
-### Commands and quick view on the top bar
-
-**DONE**
-
-Choose commands in the saved list to show left of Search. Run a pinned command with one click, with the same parameter and confirmation handling. Place **Saved commands** below **Server list** on the sidebar. Use a small play triangle inside a frame to distinguish commands from folder arrows. Keep the plain triangle on **Run**. Separate pinned commands from Search with a short vertical line. Add an eye button immediately to the right of Search to toggle quick view. Keep disabled buttons borderless.
-
-- [x] Windows - 0.5.3, checked pinning, loading without opening the list, overflow in a narrow window and unpinning.
-- [x] Linux - 0.5.3, checked pinning, startup, overflow and quick view. Under X11, a pinned command prompted for two tabs. Settings restored the disabled confirmation.
-- [x] Windows and Linux - 0.5.3, D3D11 screenshots in both themes and X11 showed commands below servers, framed play icons and a divider before Search. Disabled Search and Quick view stayed borderless on a terminal tab.
-- [x] Linux - on Debian 12 under Xvfb, both 0.5.3 AppImages displayed the UI and closed normally with OpenGL and with software Vulkan on Mesa 25.0.7. The application window stayed black with software Vulkan on Mesa 22.3.6.
-- [x] macOS - 0.5.3, tested pinning, overflow and quick view. Verified the button order, command icons, divider and borderless disabled buttons in the app.
-
-### Tab context menu and recipient colors
-
-**DONE**
-
-Open the rename dialog by default on a tab double-click. Show a send icon on recipients of a prepared command. Group tab actions by purpose and add icons. Highlight terminals receiving live input in violet. Keep other running terminal labels neutral and distinguish elevated privileges and errors.
-
-- [x] Windows - 0.5.3 tests passed for single and multiple tab menus, recipient markers, double-click rename and updated names in the command bar.
-- [x] Linux - checked both menus and violet input highlights on 0.5.3 under X11. After renaming to `demo`, the command bar and confirmation showed `demo, bash`.
-- [x] macOS - 0.5.3, UI tests covered tab menus, double-click rename, updated recipient names and live input highlights.
-
-### Reconnecting with Enter
-
-**DONE**
-
-Keep the tab after an SSH session ends and show a reconnection hint. When the disconnected terminal has focus, Enter reconnects to the same server in that tab. Keep Enter available in fields and dialogs and avoid starting a second attempt.
-
-- [x] Windows - 0.5.3, checked Enter after SSH disconnect, repeated presses, search focus, one-time connections and a closed local shell.
-- [x] Linux - on 0.5.3 under X11, Ctrl+D on a test OpenSSH server showed the hint. Enter reconnected in the same tab and `echo again` returned `again`.
-- [x] macOS - 0.5.3, Ctrl+D ended a loopback SSH session. Enter reconnected in the same tab and `echo again` returned `again`. Tests covered repeated Enter and input fields.
-
-### Copying in the same folder
-
-**DONE**
-
-When two panes show the same local folder, allow **F5** and the **Copy** button in the bottom bar. In **Ask** mode, offer to keep both items, name the copy, skip or cancel when names match. Allow replacement only for different files. Prefer a different writable folder when available and keep moves onto the same item blocked.
-
-- [x] macOS - 0.5.3, the bottom button created a numbered copy after **Keep both**. F5 allowed replacing the separate copy. Its contents matched the original. Tests covered four layouts, custom names, cancellation and copying a folder and a file.
-- [x] Windows and Linux - 0.5.3 UI tests used F5 and the bottom button with both panes in one folder. Kept both files and created a named copy. Cancellation preserved the old copy, confirmation replaced only the copy, and the original stayed byte-for-byte identical.
-
-### Periodic update checks and progress
-
-**DONE**
-
-Check for updates at startup, every four hours and on demand. Query both sources afresh without caching results. Allow two seconds to connect. Show signature verification stages and a separate line for each source. Until the second source goes live, label it **Alternative source** without the address. Skip package and package signature requests for current and older versions.
-
-**Verification.** Windows covers the shared logic.
-
-- [x] Windows - 0.5.3 tests covered startup and two four-hour intervals with a virtual clock. The timer left downloads and confirmation dialogs intact. A local server saw fresh catalog requests on each check, no package traffic for current or older versions and signature, availability and fallback download checks for newer versions.
-- [x] Windows - the 0.5.3 portable test build at 760 pixels showed both languages, source labels without the domain, download and signature verification stages. At startup and on demand, GitHub responded while the alternative source could not connect. The dialog reported no updates in 2.1-2.2 seconds.
-- [x] Windows - 0.5.3 passed 1,088 Rust tests including 24 updater tests, formatting, Clippy and 30 packaging tests. Installation, upgrade and rollback passed in staging. Checksums matched all four MSI and ZIP packages.
-
-## 0.5.4 - Settings and tools
 
 ### Finding a settings page
 
