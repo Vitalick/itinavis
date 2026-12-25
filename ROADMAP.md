@@ -64,6 +64,31 @@ Today, users have to delete saved commands one at a time. Give **Saved commands*
 - The trash button and `Delete` should show one confirmation listing all selected commands with their folder paths. Delete only those entries. Selecting commands must never run them or insert them into a draft.
 - Use the same selection for other bulk actions. One possibility is moving the selected commands to another folder.
 
+### Number tab panes by position
+
+Fit the pane number inside the existing drag handle to the left of the tabs. Keep the handle and tab strip the same size and preserve dragging. Show the same number in **Recipients** so users can match each group of terminals to its pane.
+
+Start numbering at one in the top left of each window and continue left to right, row by row. In a four-pane grid the top row is **1, 2** and the bottom row is **3, 4**. Recalculate the numbers without gaps when panes are added, closed, moved or swapped. Keep recipients tied to the selected terminal sessions even when their pane numbers change.
+
+### Choose command recipients from the tab strip
+
+The current **Direct input to selected tabs** action also switches the input mode. Let the command bar alone control whether users edit a draft or send keystrokes directly. Choosing recipients must leave the mode and draft intact and send nothing.
+
+- Replace that tab context menu action with **Send commands here**. Target the eligible terminals in the selected tabs of that pane. Selecting tabs alone keeps the current recipients.
+- Right-click the numbered drag handle to choose **Send commands here** for the whole pane. Use the same selection behavior as the pane checkbox in **Recipients**. Skip file tabs and disconnected or locked terminals.
+- Remove the keyboard button and the **×** with the selection count to the right of the tabs. Keep **Clear tab selection** in the context menu, the recipient indicators on individual tabs, their close buttons and the **+** button.
+
+### Command recipient picker
+
+Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
+
+- Combine **Active**, **Selected tabs**, **Visible**, **All** and **Clear selection** into one compact button group. Try icons with tooltips and accessible names for actions that are easy to recognize. Keep short labels for the others. **Selected tabs** should still cover all panes in the window.
+- Order the groups by pane number. Use font weight and spacing to distinguish group headings. Show the count beside the pane number, for example **Pane 2 · 2 of 4**. The pane checkbox should distinguish all, some and no terminals selected.
+- Align checkboxes and terminal names in two columns under each heading. Use compact rows, a checkmark and background highlight for selected rows, and an outline for keyboard focus. Keep full names accessible even in a narrow window.
+- Scroll only the list. Separate the send shortcut and delivery settings from the selection controls. Keep the warning about passwords visible.
+
+**Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
+
 ### Choose what to import from SecureCRT XML
 
 The import preview lets users select individual servers, but a single checkbox controls all saved commands. Before importing, let users enable or skip each section independently and choose what to include within it.
