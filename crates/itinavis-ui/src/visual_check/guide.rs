@@ -83,7 +83,8 @@ fn capture(language: &'static str) {
             settings.edit_panes(None, |pane| pane.drive_bar = false);
             settings.transfer.rate_kib = 1024;
             settings.terminal_font_size = 20;
-            settings.appearance = Appearance::Light;
+            settings.scheme = itinavis_terminal::Scheme::Theme;
+            settings.appearance = Appearance::Dark;
             settings.save().unwrap();
             let options = WindowOptions {
                 show: false,
@@ -124,6 +125,7 @@ fn capture(language: &'static str) {
                 guide.copy(cx, &remote).await;
                 guide.highlights(cx, &web, &remote).await;
                 guide.command(cx, web, build).await;
+                guide.overview(cx, language).await;
                 send.send(()).unwrap();
                 cx.update(|cx| cx.quit());
             })
@@ -263,9 +265,7 @@ impl Guide {
         let mut tabs = Vec::new();
         self.act(cx, |win, cx| {
             win.clear_notifications(cx);
-            Appearance::Dark.apply(win, cx);
             self.workspace.update(cx, |w, cx| {
-                w.settings.appearance = Appearance::Dark;
                 for (id, (name, terminal)) in sessions.into_iter().enumerate() {
                     let folder = crate::remote::channels::terminal_location();
                     w.create_tab(id, Some(folder.clone()), win, cx);
@@ -328,5 +328,46 @@ impl Guide {
             assert_eq!(win.find(("destination", tabs[1])).checked(), Some(true));
         });
         self.shot(cx, "active");
+    }
+
+    async fn overview(&self, cx: &mut AsyncApp, language: &str) {
+        self.act(cx, |win, cx| {
+            win.press("escape", cx);
+            win.click(("tab", 1usize), cx);
+            let web = self.workspace.read(cx).groups[&0].tabs[1];
+            win.click(("tab", web), cx);
+        });
+        self.resize(cx, 1160., 560.).await;
+        self.act(cx, |win, cx| {
+            win.click("terminal-command", cx);
+            win.input(&format!("cat /srv/{language}/releases/status.txt"), cx);
+            win.press("enter", cx);
+        });
+        wait(cx, 600).await;
+        self.act(cx, |win, cx| {
+            let w = self.workspace.read(cx);
+            assert!(
+                w.shell()
+                    .unwrap()
+                    .read(cx)
+                    .guide_output()
+                    .contains("Build 1042")
+            );
+            win.click(("tab", 1usize), cx);
+            win.clear_notifications(cx);
+        });
+        // Keep the viewport, active tab and file selection identical in both renders.
+        for (theme, name) in [
+            (Appearance::Dark, "overview-dark"),
+            (Appearance::Light, "overview-light"),
+        ] {
+            self.act(cx, |win, cx| {
+                self.workspace
+                    .update(cx, |w, _| w.settings.appearance = theme);
+                theme.apply(win, cx);
+            });
+            wait(cx, 240).await;
+            self.shot(cx, name);
+        }
     }
 }

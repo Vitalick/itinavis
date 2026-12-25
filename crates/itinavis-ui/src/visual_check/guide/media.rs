@@ -2,6 +2,34 @@
 use super::*;
 use image::imageops::crop_imm;
 
+// Draw a narrow diagonal rule between two 1x renders of the same workspace.
+// Only the two edges of the rule are antialiased. All UI pixels stay at 1x.
+fn overview(mut dark: image::RgbaImage, light: image::RgbaImage) -> image::RgbaImage {
+    assert_eq!(dark.dimensions(), light.dimensions());
+    let (width, height) = dark.dimensions();
+    // Both the SSH terminal and SFTP pane must follow the application theme.
+    for (x, y) in [(width / 3, height * 3 / 4), (width * 3 / 4, height * 3 / 4)] {
+        assert!(dark.get_pixel(x, y)[0] < 100);
+        assert!(light.get_pixel(x, y)[0] > 170);
+    }
+    let (w, h) = ((width - 1) as f32, (height - 1) as f32);
+    let length = w.hypot(h);
+    for (x, y, pixel) in dark.enumerate_pixels_mut() {
+        // Signed distance to the line from the top right to the bottom left.
+        let offset = ((x as f32 - w) * h + y as f32 * w) / length;
+        if offset > 0. {
+            *pixel = *light.get_pixel(x, y);
+        }
+        let coverage = (2. - offset.abs()).clamp(0., 1.);
+        if coverage > 0. {
+            for (channel, ink) in pixel.0.iter_mut().zip([105., 112., 255., 255.]) {
+                *channel = (f32::from(*channel) * (1. - coverage) + ink * coverage).round() as u8;
+            }
+        }
+    }
+    dark
+}
+
 #[test]
 #[ignore = "Run after both capture tests with testing/docker/Test-Guide.ps1"]
 fn guide_media() {
@@ -15,6 +43,9 @@ fn guide_media() {
                 .into_rgba8()
         };
         let asset = |name: &str| dest.join(format!("{name}-{lang}.png"));
+        overview(load("overview-dark"), load("overview-light"))
+            .save(asset("overview"))
+            .unwrap();
         let animate = |path: &Path, timings: &[(&str, u16)]| {
             let frames: Vec<_> = timings.iter().map(|&(name, ms)| (load(name), ms)).collect();
             super::super::animation::animate(path, &frames);

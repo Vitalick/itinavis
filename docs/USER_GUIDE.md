@@ -21,7 +21,8 @@ The file should appear in both panes with the same size. If the destination look
 
 ## Tasks
 
-- [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
+- [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Resize panes](#resize-four-panes) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
+- [Four tabs in four panes](#turn-four-tabs-into-four-panes) · [Move a pane](#move-a-pane-with-all-its-tabs) · [Detach a tab and bring it back](#move-tabs-between-windows)
 - [Copy a file to a server](#copy-a-file-to-a-server) · [Save an SSH profile](#save-an-ssh-profile) · [Open a server](#open-a-server-with-one-click)
 - [Run a command on several servers](#run-a-command-on-several-servers) · [Choose recipients](#choose-recipients) · [Use direct input](#use-direct-input) · [Return to one terminal](#return-to-one-terminal)
 - [Find files](#search-for-files) · [Rename several files](#rename-several-files) · [Preview a file](#preview-a-file) · [Map disk usage](#map-disk-usage)
@@ -346,7 +347,7 @@ Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted v
 
 Open **Settings**. Under **Application**, choose **Terminal > Terminal profiles**.
 
-1. Select **Basic**, **Ocean** or another profile on the left. The preview shows a selected file, different text styles, all 16 ANSI colors and the cursor. In a narrow window click **Choose profile…** to see the list.
+1. Select **Match the application** on the left to have the terminal background and text follow the window theme. For a fixed palette, select **Basic**, **Ocean** or another profile. The preview shows a selected file, different text styles, all 16 ANSI colors and the cursor. In a narrow window click **Choose profile…** to see the list.
 2. On **Colors**, set the background color and opacity. **Choose image…** adds a local PNG, JPEG or WebP file with its own opacity. Keep it in place. If it is unavailable the background color remains visible. **Solid Colors** includes a removable pink backdrop over a white fill.
 3. Edit the text, bold and selection swatches and both ANSI rows. **Adjust text contrast automatically** helps keep foreground colors legible. Open **Font** to change the typeface, size, weight, text styles, smoothing and spacing. On macOS **System fonts…** opens the system font panel. Choose a fixed-width family. Open **Cursor** for the shape, color and blinking.
 4. To keep a copy, click **+** or **••• > Duplicate profile**, enter a name below the list and click **Save**. You can edit any profile, including a built-in one. Click **−** to remove the selected profile. **••• > Default profiles** restores the original list and clears custom profiles and edits. Export copies you want to keep first. Click **Cancel** to discard changes before applying.
@@ -628,12 +629,53 @@ Put a terminal in its own pane while keeping its session and recipients. Start w
 
 [↑ Tasks](#tasks)
 
+### Turn four tabs into four panes
+
+Start with four folders open as tabs in a single pane. Three drags put all four folders in view.
+
+1. Drag the second tab to the right edge. Release when the right half is shaded.
+2. Of the three tabs on the left, drag the middle one to the bottom of the left pane.
+3. Drag the second tab from the upper-left pane to the bottom of the right pane.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/four-panes-en.png">
+  <img src="images/four-panes-demo-en.png" alt="Move three tabs out of the original strip to create a two-by-two grid">
+</picture>
+
+*Each pane now shows one of the original folders. To adjust their proportions, [drag a divider](#resize-four-panes).*
+
+[↑ Tasks](#tasks)
+
+### Move a pane with all its tabs
+
+Swap two panes while keeping the tabs in each pane in order. Start with several tabs in the left pane.
+
+1. Hold down the left mouse button on the numbered handle beside the tabs.
+2. Drag the handle to the center of the right pane. The pane number and miniature tabs follow the pointer.
+3. Release the mouse button. To cancel, press **Esc** before releasing.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/move-pane-en.png">
+  <img src="images/move-pane-demo-en.png" alt="A pane with three tabs trades places with the pane on the right">
+</picture>
+
+*All three tabs are now on the right. Dropping the handle at an edge docks the group on that side.*
+
+[↑ Tasks](#tasks)
+
 ### Move tabs between windows
 
 1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
 2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
 3. Release outside to keep the new window. Drag its only tab to move the window. When the pointer enters another Itinavis window, the moving window disappears and a floating tab shows the drop location. Move back outside to see the window again. Drop the tab on the destination strip, in a pane or in an empty window opened with **Ctrl+Alt+N** (**⌘N** on macOS).
 4. Check that the same folder or terminal is active at the destination. Moving the last tab into another window closes the emptied window, including the original main window. Unsaved editor work stays accessible. The last window stays open.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/detach-en.png">
+  <img src="images/detach-demo-en.png" alt="The Design folder opens in its own window, then returns to the original tab strip">
+</picture>
+
+*The Design tab returns to the original window. The second window closes when it has no tabs left.*
 
 [↑ Tasks](#tasks)
 
@@ -670,9 +712,12 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 3. To resize just two neighbors, hold the left mouse button on their shared edge until that segment lights up. Drag it and release. The other two panes keep their sizes.
 4. Drag either segment close to the other. They snap into line, even if you released the mouse and started a new drag. Once aligned, the whole line lights up again on hover. Double-click a divider to give adjacent panes equal space.
 
-![The highlighted divider will resize only the two panes on the right](images/workspace-en.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/workspace-en.png">
+  <img src="images/workspace-demo-en.png" alt="The bottom panes change width, then the right panes change height. The dividers snap back into line.">
+</picture>
 
-*The highlighted divider affects the two panes on the right.*
+*The lower panes change width, then the right panes change height. The two segments snap together as they line up.*
 
 [↑ Tasks](#tasks)
 

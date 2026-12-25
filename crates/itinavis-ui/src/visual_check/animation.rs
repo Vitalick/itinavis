@@ -36,14 +36,25 @@ pub(super) fn animate(path: &Path, frames: &[(RgbaImage, u16)]) {
         out.set_frame_dimension(x1 - x0, y1 - y0).unwrap();
         out.set_frame_position(x0, y0).unwrap();
         out.set_frame_delay(*ms, 1000).unwrap();
-        out.write_image_data(&crop_imm(next, x0, y0, x1 - x0, y1 - y0).to_image())
-            .unwrap();
+        let mut delta = crop_imm(next, x0, y0, x1 - x0, y1 - y0).to_image();
+        // A moving divider changes text on both sides of a mostly static
+        // background. Transparent skips preserve its texture between frames.
+        if delta.pixels().all(|p| p[3] == 255) {
+            out.set_blend_op(png::BlendOp::Over).unwrap();
+            for (x, y, p) in delta.enumerate_pixels_mut() {
+                if p == prev.get_pixel(x0 + x, y0 + y) {
+                    *p = image::Rgba([0; 4]);
+                }
+            }
+        } else {
+            out.set_blend_op(png::BlendOp::Source).unwrap();
+        }
+        out.write_image_data(&delta).unwrap();
         prev = next;
     }
     out.finish().unwrap();
 
-    // Verify that a decoder reassembles every partial frame at the correct
-    // offset, including on renderers that use the default source blend.
+    // Verify offsets and blending against the original rendered frames.
     let decoder = PngDecoder::new(BufReader::new(fs::File::open(path).unwrap())).unwrap();
     let mut decoded = decoder.apng().unwrap().into_frames();
     for (i, (source, _)) in frames.iter().enumerate() {

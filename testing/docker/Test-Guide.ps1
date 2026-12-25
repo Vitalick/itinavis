@@ -34,8 +34,15 @@ if ($Language -contains 'en' -and $Language -contains 'ru') {
     foreach ($lang in $Language) {
         cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui "visual_check::recipients::recipients_$lang" -- --exact --ignored --nocapture
         if ($LASTEXITCODE) { throw "Tab drag capture failed for $lang" }
-        foreach ($name in 'tab-drag','tab-drag-demo') {
-            Copy-Item -LiteralPath (Join-Path $debug "$name-$lang.png") -Destination (Join-Path $debug 'guide/images')
+        foreach ($scene in 'workspace_grid','tabs::arrange','windows::detach') {
+            $capture = "visual_check::grid::$($scene)_$lang"
+            cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui $capture -- --exact --ignored --nocapture
+            if ($LASTEXITCODE) { throw "Workspace capture failed for $capture" }
+        }
+        foreach ($name in 'tab-drag','workspace','four-panes','move-pane','detach') {
+            foreach ($variant in $name,"$name-demo") {
+                Copy-Item -LiteralPath (Join-Path $debug "$variant-$lang.png") -Destination (Join-Path $debug 'guide/images')
+            }
         }
     }
     Write-Output 'Review the generated images under target/debug/guide/images before copying them into docs/images.'

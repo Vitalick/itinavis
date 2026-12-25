@@ -114,9 +114,20 @@ class PackageTests(unittest.TestCase):
             text = (root / guide).read_text("utf-8")
             readme = (root / ("README" + suffix)).read_text("utf-8")
             images = re.findall(r'\bsrc(?:set)?="([^"]+)"', readme)
-            self.assertEqual(sum("-demo-" in s for s in images), 2)
+            self.assertEqual(images.count(f"docs/images/overview-{language}.png"), 1)
+            pictures = re.findall(r"<picture>(.*?)</picture>", readme, re.DOTALL)
+            demos = ("tab-drag", "four-panes", "move-pane", "workspace", "detach", "linked", "preview")
+            for name in ("copy", "hostname", *demos):
+                demo = f'src="docs/images/{name}-demo-{language}.png"'
+                matches = [picture for picture in pictures if demo in picture]
+                self.assertEqual(len(matches), 1, demo)
+                self.assertIn('media="(prefers-reduced-motion: reduce)"', matches[0])
+                self.assertIn(f'srcset="docs/images/{name}-{language}.png"', matches[0])
             highlights = re.findall(r'\bsrc(?:set)?="(images/[^"]+)"', text)
-            self.assertEqual(sum("-demo-" in s for s in highlights), 3)
+            self.assertCountEqual(
+                (s for s in highlights if "-demo-" in s),
+                (f"images/{name}-demo-{language}.png" for name in demos),
+            )
             images.extend("docs/" + s for s in highlights)
             images.extend("docs/" + s for s in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text))
             for image in images:
@@ -129,7 +140,8 @@ class PackageTests(unittest.TestCase):
             headings = re.findall(r"^#+ (.+)$", text, re.MULTILINE)
             anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
             sections = re.findall(r"\]\(#([^)]+)\)", text)
-            for link, section in re.findall(r"\]\((docs/USER_GUIDE[^#)]+)#([^)]+)\)", readme):
+            links = re.findall(r'(?:\]\(|href=")(docs/USER_GUIDE[^#)"]+)#([^)"]+)', readme)
+            for link, section in links:
                 self.assertEqual(link, guide)
                 sections.append(section)
             for section in sections:
