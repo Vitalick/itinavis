@@ -55,7 +55,7 @@ The default profile is already outside the app. These steps apply only if you us
 
 **To check for and install an update**
 
-1. Open **Help > About Itinavis** to see the installed version. Click **Check for updates** there or choose **Help > Check for updates**.
+1. On macOS, open **Itinavis > About Itinavis**. On Windows and Linux, open **Help > About Itinavis**. Check the installed version and click **Check for updates**.
 2. Click **Update to 0.5.1** next to Search or in **About Itinavis**. Review **What’s new in 0.5.1**. You can scroll and copy the text. GitHub provides the full description in both languages. The primary server provides notes in your interface language, with English as a fallback. If the release has no notes, the dialog says so.
 3. Choose **Cancel** to return without downloading the package. When ready, save your work, finish transfers and close active sessions. Choose **Install and restart** to download and verify the package. Windows may request administrator rights for an all-users installation.
 4. After the automatic restart, look for **Itinavis was updated to 0.5.1.** The app checks the running version before showing this message. Choose **Dismiss**. Verify the version in **About Itinavis** and your selection in **Settings > Plugins**. The installation location and profile stay the same.
@@ -86,7 +86,7 @@ Use **Find regex** to jump to the next match. **Replace all by regex** inserts t
 
 **F4** opens the editor in the preview pane. You can also select **Edit** in F3 and switch back to preview an unsaved draft with syntax highlighting. Editing always loads the full document. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** requests confirmation before saving. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.
 
-Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
+Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **File > Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
 
 ## Credentials and migration
 
@@ -241,9 +241,13 @@ Window size, position, display and maximized or full-screen state are remembered
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
 
-**File** contains commands for creating, opening and closing items. **Actions** groups F2 through F8 in the same order as the bottom bar. **Search** contains file search and list filters. Use **Window** for tabs, panes and workspaces.
+**File** includes **Network** and **Tools**. **Edit** groups F2 through F8, **Selection** and **Search**. Use **View** for file layouts and **Window** for tabs, panes and workspaces. Open **Help > Keyboard shortcuts** (F1) to check the bindings.
 
-On Windows and Linux, **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. Under **Main menu items**, pick a menu to change its order or hide individual actions. Keyboard shortcuts remain active. You can restore a single menu or reset the whole section. In **Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
+1. To open settings on Windows or Linux, choose **View > Settings > All settings…**. On macOS, use **Itinavis > All settings…**. The **Itinavis** menu also contains **About Itinavis**, **Check for updates** and **Quit Itinavis**.
+2. Select **Toolbars**. Under **Main menu items**, choose a menu or submenu and move or hide a command. Click **Apply** in the menu editor, then **OK** in settings.
+3. Reopen that menu to check the result. Shortcuts stay active even for hidden commands. You can restore a single menu or reset the whole section.
+
+On Windows and Linux, **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. In **File > Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
 The magnifying glass at the top right of the window opens **Find files**. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
 
@@ -251,8 +255,8 @@ The optional top toolbar takes up space only when you add buttons to it. The ser
 
 **Bottom toolbar**
 
-1. Open a folder. If the bottom bar is hidden, enable **Show function keys** in **Settings > Toolbars**.
-2. Narrow the window and watch **F7 New folder**. When the longest label no longer fits, all buttons show icons and shortcuts. Narrow the window further to see just the icons. Widen it again to bring back the shortcuts and names.
+1. Open a folder and select a file. If the bottom bar is hidden, enable **Show function keys** in **Settings > Toolbars**.
+2. Narrow the window and watch **New folder F7**. When the longest label no longer fits, all buttons show icons and shortcuts. Narrow the window further to see just the icons. Widen it again to bring back the shortcuts and names.
 3. Hover over the folder with a plus sign. The tooltip shows **New folder** and **F7** at every width. For an unavailable action, it also explains why.
 4. To change the buttons, go to **Settings > Toolbars > Buttons and order** and choose **Bottom**. Use **Add command**, the arrows to reorder buttons or **×** to remove a button. Click **OK**. The order changes without reassigning shortcuts.
 
@@ -363,7 +367,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
-| Ctrl+G | Repeat **Search > Find in list** for the next visible match. |
+| Ctrl+G | Repeat **Edit > Search > Find in list** for the next visible match. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
 | Ctrl+R | Refresh the active folder and clear related size scans. |
 | F2 / Shift+F6 | Edit a file or folder name in its row, locally or over SFTP. Press Enter to confirm or Esc to cancel. If the name is taken, correct it in place. |
@@ -416,7 +420,7 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
-Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Search > Find files** or **Tools > Size map**. Expand a task to use the whole window. **Ctrl+W** closes the current task and removes it from the list.
+Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Size map**. Expand a task to use the whole window. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -426,7 +430,7 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 2. Drag across the items you want. Shrink the rectangle to remove items. Hold **Ctrl** (**⌘** on macOS) when starting to keep earlier marks.
 3. Release the button. The rectangle disappears and the marks remain. Starting on an item drags files instead.
 
-**File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Actions**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options. On Windows, names beginning with a dot and badges for hidden and system items have independent controls. Use **Selection** to mark or unmark by mask or invert marks.
+**File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Edit**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options. On Windows, names beginning with a dot and badges for hidden and system items have independent controls. Use **Edit > Selection** to mark or unmark by mask or invert marks.
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
@@ -501,7 +505,7 @@ On compatible SSH servers, Itinavis asks the server to copy the data using the S
 
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
 
-**F6** uses the same destination picker to move files. Multiple file transfers show both overall and current file progress. Review the selection, size and final path before confirming. With one pane use **Actions > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
+**F6** uses the same destination picker to move files. Multiple file transfers show both overall and current file progress. Review the selection, size and final path before confirming. With one pane use **Edit > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
 **Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. Choose separate alerts for connection, loss of connection, file operations, synchronization and errors. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 
@@ -526,7 +530,7 @@ With confirmation off, **F8** or **Delete** on SFTP starts deletion after prefli
 
 The terminal tab shows the connection name, such as **develop**. File tabs include the current path, such as **develop · /srv/logs**. When space is tight, the beginning of the path is shortened to keep the current folder visible. Additional tabs of each type get separate numbers, such as **develop 02**. Right-click a tab and choose **Rename tab** to give it a personal label. Clear the field to restore automatic naming. Hover to see the connection and the full path. The terminal shows a folder only when its shell has reported a current one.
 
-**Ctrl+N**, the left edge button and **Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
+**Ctrl+N** (on macOS, **⌥⌘S**), the left edge button and **File > Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 
 Click a folder arrow to expand or collapse its branch. The lines connect each server to its folder. Search opens matching branches. Collapse one to compare results in other folders, then clear the filter to restore the previous tree.
 
@@ -679,9 +683,9 @@ The JSON file itself is unencrypted and may show folder paths, server addresses 
 
 ## Import settings
 
-With the **import** plugin enabled, open **Settings > Import settings > Open INI file…**. On Windows you can enter `%APPDATA%\GHISLER\wincmd.ini` directly. Choose the file and encoding, then select **Read**. Select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
+With the **import** plugin enabled, open **View > Settings > Import settings** (on macOS, **Itinavis > Import settings**), then choose **Open INI file…**. On Windows you can enter `%APPDATA%\GHISLER\wincmd.ini` directly. Choose the file and encoding, then select **Read**. Select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
 
-**Apply** saves a backup and updates display settings, column sets and tab records. Use **Settings > Undo last import** to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
+**Apply** saves a backup and updates display settings, column sets and tab records. Use **View > Settings > Undo last import** (on macOS, **Itinavis > Undo last import**) to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
 
 ## SSH terminal
 
@@ -714,7 +718,7 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 **Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](../crates/itinavis-cli/README.md).
 
-**Tools > Terminal profiles** (Ctrl+Shift+P) opens the [profile editor](#terminal-profiles). Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
+**File > Tools > Terminal profiles** (Ctrl+Shift+P) opens the [profile editor](#terminal-profiles). Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 

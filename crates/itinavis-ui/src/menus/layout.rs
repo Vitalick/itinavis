@@ -12,6 +12,23 @@ pub(crate) struct Menu {
 }
 
 impl Menu {
+    // Keep saved menu IDs and per-group edits independent of their placement.
+    pub(super) fn parent(&self) -> Option<&'static str> {
+        match self.id {
+            "network-menu" | "tools-menu" => Some("files-menu"),
+            "select-menu" | "search-menu" => Some("actions-menu"),
+            "config-menu" => Some("view-menu"),
+            _ => None,
+        }
+    }
+
+    pub(super) fn submenus(&self) -> impl Iterator<Item = usize> {
+        MENUS
+            .iter()
+            .enumerate()
+            .filter_map(|(index, menu)| (menu.parent() == Some(self.id)).then_some(index))
+    }
+
     pub fn items(&self) -> impl Iterator<Item = Item> {
         self.sections.iter().flat_map(|s| s.1.iter().copied())
     }
@@ -54,7 +71,7 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu.actions",
+        title: "menu.edit",
         id: "actions-menu",
         sections: &[
             Section(None, &[Rename, View, Edit]),
@@ -145,7 +162,7 @@ pub(crate) const MENUS: &[Menu] = &[
         sections: &[
             Section(None, &[Handbook, Shortcuts]),
             Section(None, &[Diagnostics, Plugins]),
-            Section(None, &[CheckUpdates, About]),
+            Section(None, &[About, CheckUpdates]),
         ],
     },
 ];

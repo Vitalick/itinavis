@@ -758,8 +758,7 @@ impl Workspace {
     }
 
     fn open_menu(&mut self, index: usize, win: &mut Window, cx: &mut Context<Self>) {
-        let items = self.settings.bars.visible_menu(index);
-        if items.is_empty() && MENUS[index].addons().next().is_none() {
+        if !self.settings.bars.has_menu_button(index) {
             return;
         }
         let animate = self.menus.popup.is_none();
@@ -769,7 +768,41 @@ impl Workspace {
             .take()
             .and_then(|v| v.previous)
             .or_else(|| win.focused(cx));
+        let popup = self.build_main_menu_popup(index, previous.clone(), win, cx);
+        let dismiss = cx.subscribe_in(&popup, win, |w, menu, _: &DismissEvent, win, cx| {
+            if w.menus.popup.as_ref().is_some_and(|p| p.menu == *menu) {
+                w.close_menu(win, cx);
+            }
+        });
+        let focus = popup.focus_handle(cx);
+        focus.focus(win, cx);
+        self.menus.popup = Some(Popup {
+            index,
+            animate,
+            menu: popup,
+            focus,
+            previous,
+            _dismiss: dismiss,
+        });
+        cx.notify();
+    }
+
+    fn build_main_menu_popup(
+        &self,
+        index: usize,
+        previous: Option<FocusHandle>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<PopupMenu> {
         let layout = &MENUS[index];
+        let items = self.settings.bars.visible_menu(index);
+        let mut groups = Vec::new();
+        for child in layout.submenus() {
+            if self.settings.bars.has_menu(child) {
+                let submenu = self.build_main_menu_popup(child, previous.clone(), win, cx);
+                groups.push(PopupMenuItem::submenu(label(MENUS[child].title), submenu));
+            }
+        }
         let mut submenus = Vec::new();
         for cmd in items.iter().filter_map(MenuRow::item) {
             let available = self.reason(cmd, cx).is_none();
@@ -811,7 +844,7 @@ impl Workspace {
             }
         }
         let owner = cx.weak_entity();
-        let popup = PopupMenu::build(win, cx, |mut menu, win, cx| {
+        PopupMenu::build(win, cx, |mut menu, win, cx| {
             menu = menu
                 .accessibility_label(label(layout.title))
                 .scrollable(true)
@@ -896,24 +929,14 @@ impl Workspace {
                     );
                 }
             }
-            menu
-        });
-        let dismiss = cx.subscribe_in(&popup, win, |w, menu, _: &DismissEvent, win, cx| {
-            if w.menus.popup.as_ref().is_some_and(|p| p.menu == *menu) {
-                w.close_menu(win, cx);
+            if !groups.is_empty() && last_group.is_some() {
+                menu = menu.separator();
             }
-        });
-        let focus = popup.focus_handle(cx);
-        focus.focus(win, cx);
-        self.menus.popup = Some(Popup {
-            index,
-            animate,
-            menu: popup,
-            focus,
-            previous,
-            _dismiss: dismiss,
-        });
-        cx.notify();
+            for group in groups {
+                menu = menu.item(group);
+            }
+            menu
+        })
     }
 
     pub(super) fn menu_keys(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
@@ -991,7 +1014,7 @@ impl Workspace {
         let n = MENUS.len();
         for offset in 1..=n {
             let index = (current + if forward { offset } else { n - offset }) % n;
-            if self.settings.bars.has_menu(index) {
+            if self.settings.bars.has_menu_button(index) {
                 self.open_menu(index, win, cx);
                 break;
             }
@@ -1141,7 +1164,7 @@ impl Workspace {
         let menus = MENUS
             .iter()
             .enumerate()
-            .filter(|(i, _)| self.settings.bars.has_menu(*i));
+            .filter(|(i, _)| self.settings.bars.has_menu_button(*i));
         let row = div()
             .id("main-menu")
             .role(Role::MenuBar)

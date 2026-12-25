@@ -258,6 +258,12 @@ impl Bars {
         rows
     }
 
+    pub(super) fn has_menu_button(&self, index: usize) -> bool {
+        let menu = &MENUS[index];
+        menu.parent().is_none()
+            && (self.has_menu(index) || menu.submenus().any(|child| self.has_menu(child)))
+    }
+
     pub(super) fn has_menu(&self, index: usize) -> bool {
         let layout = &MENUS[index];
         if layout.has_launchers() && layout.addons().next().is_some() {
@@ -585,6 +591,29 @@ impl Workspace {
                         .border_color(theme.border.opacity(0.38))
                         .text_color(ink)
                 })
+                .child(
+                    div()
+                        .id(SharedString::from(format!("footer-icon-{id}")))
+                        .test_support()
+                        .flex_shrink_0()
+                        .size_4()
+                        .child(gpui_kit::component::Icon::new(toolbar_icon(item)).size_4()),
+                )
+                .when(size.footer == FooterContent::Full, |b| {
+                    b.child(
+                        div()
+                            .id(SharedString::from(format!("footer-title-{id}")))
+                            .test_support()
+                            .text_sm()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::NORMAL)
+                            .child(title.to_owned()),
+                    )
+                    .when_some(direction.filter(|_| !disabled), |b, arrow| {
+                        b.child(div().text_sm().flex_shrink_0().child(arrow))
+                    })
+                })
                 .when(
                     size.footer != FooterContent::Icons && !shortcut.is_empty(),
                     |b| {
@@ -613,29 +642,6 @@ impl Workspace {
                                 .child(shortcut),
                         )
                     },
-                )
-                .when(size.footer == FooterContent::Full, |b| {
-                    b.child(
-                        div()
-                            .id(SharedString::from(format!("footer-title-{id}")))
-                            .test_support()
-                            .text_sm()
-                            .whitespace_nowrap()
-                            .flex_shrink_0()
-                            .font_weight(FontWeight::NORMAL)
-                            .child(title.to_owned()),
-                    )
-                    .when_some(direction.filter(|_| !disabled), |b, arrow| {
-                        b.child(div().text_sm().flex_shrink_0().child(arrow))
-                    })
-                })
-                .child(
-                    div()
-                        .id(SharedString::from(format!("footer-icon-{id}")))
-                        .test_support()
-                        .flex_shrink_0()
-                        .size_4()
-                        .child(gpui_kit::component::Icon::new(toolbar_icon(item)).size_4()),
                 );
         } else {
             button = match item {

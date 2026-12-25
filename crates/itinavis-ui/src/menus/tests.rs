@@ -83,6 +83,17 @@ fn registered_commands_and_customized_menu_visibility_agree() {
     bars.set_menu(index, rows);
     assert!(!bars.has_menu(index));
     assert!(bars.visible_menu(index).is_empty());
+
+    // Hiding every command in a root must not make its submenus unreachable.
+    let view = MENUS.iter().position(|m| m.id == "view-menu").unwrap();
+    let mut rows = bars.menu(view);
+    for row in &mut rows {
+        row.hidden = true;
+    }
+    bars.set_menu(view, rows);
+    assert!(!bars.has_menu(view));
+    assert!(bars.has_menu_button(view));
+    assert!(MENUS[view].submenus().all(|i| !bars.has_menu_button(i)));
 }
 
 #[test]
@@ -90,17 +101,32 @@ fn file_actions_are_grouped_in_function_key_order() {
     assert_eq!(MENUS[0].title, "menu.file");
     assert_eq!(MENUS[0].items().next(), Some(Item::New));
     assert_eq!(MENUS[0].items().last(), Some(Item::CloseWindow));
-    assert_eq!(MENUS[1].title, "menu.actions");
-    let right = MENUS
+    let titles = MENUS
         .iter()
-        .rev()
-        .take(4)
-        .map(|menu| menu.id)
+        .filter(|m| m.parent().is_none())
+        .map(|m| m.title)
         .collect::<Vec<_>>();
     assert_eq!(
-        right,
-        ["help-menu", "config-menu", "window-menu", "view-menu"]
+        titles,
+        [
+            "menu.file",
+            "menu.edit",
+            "menu.view",
+            "menu.window",
+            "menu.help"
+        ]
     );
+    for (parent, children) in [
+        ("files-menu", &["network-menu", "tools-menu"][..]),
+        ("actions-menu", &["select-menu", "search-menu"]),
+        ("view-menu", &["config-menu"]),
+    ] {
+        let menu = MENUS.iter().find(|m| m.id == parent).unwrap();
+        assert_eq!(
+            menu.submenus().map(|i| MENUS[i].id).collect::<Vec<_>>(),
+            children
+        );
+    }
     let bars = Bars::default();
     let keys = bars.entries(Bar::Bottom);
     assert_eq!(MENUS[1].items().take(keys.len()).collect::<Vec<_>>(), keys);
@@ -336,8 +362,34 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
             }
             let menus = cx.get_menus().unwrap();
             assert_eq!(menus[0].name.as_ref(), "Itinavis");
-            assert_eq!(menus.len(), MENUS.len() + 1);
-            let rows = menus.into_iter().nth(view + 1).unwrap().items;
+            assert_eq!(menus.len(), 6);
+            let commands = |index: usize| {
+                menus[index]
+                    .items
+                    .iter()
+                    .filter_map(|row| match row {
+                        OwnedMenuItem::Action { action, .. } => {
+                            match action.as_any().downcast_ref::<NativeCommand>()? {
+                                NativeCommand::Builtin(item) => Some(*item),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            for item in [Item::About, Item::CheckUpdates, Item::Settings, Item::Bars] {
+                assert!(commands(0).contains(&item), "{item:?}");
+                assert!(!(1..menus.len()).any(|i| commands(i).contains(&item)));
+            }
+            for menu in &menus[1..=2] {
+                assert!(
+                    menu.items
+                        .iter()
+                        .any(|row| matches!(row, OwnedMenuItem::Submenu(_)))
+                );
+            }
+            let rows = menus.into_iter().nth(3).unwrap().items;
             rows.into_iter()
                 .find_map(|row| match row {
                     OwnedMenuItem::Action { action, .. }
@@ -382,14 +434,14 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
     cx.update_window(second, |_, win, cx| {
         win.render_frame(cx);
         let menus = cx.get_menus().unwrap();
-        assert!(!menus[view+1].items.iter().any(|row| {
+        assert!(!menus[3].items.iter().any(|row| {
             matches!(row, OwnedMenuItem::Action { action, .. } if action.partial_eq(command.as_ref()))
         }));
     }).unwrap();
 }
 
 #[gpui_kit::test]
-async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
+async fn secondary_press_keeps_edit_and_search_triggers_stable(cx: &mut TestAppContext) {
     crate::tests::use_window_menu(cx);
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
     let temp = tempfile::tempdir().unwrap();
@@ -412,7 +464,7 @@ async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            for id in ["search-menu", "search.files"] {
+            for id in ["actions-menu", "search.files"] {
                 let before = win.find(id).bounds();
                 win.hover(id, cx);
                 let position = before.center();
@@ -442,14 +494,14 @@ async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
                 assert!(w.read(cx).menus.popup.is_none());
                 assert!(!win.has_active_dialog(cx));
             }
-            let before = win.find("search-menu").bounds();
+            let before = win.find("actions-menu").bounds();
             win.click("files-menu", cx);
-            win.hover("search-menu", cx);
+            win.hover("actions-menu", cx);
             win.render_frame(cx);
-            assert_eq!(before, win.find("search-menu").bounds(), "hover");
-            win.right_click("search-menu", cx);
+            assert_eq!(before, win.find("actions-menu").bounds(), "hover");
+            win.right_click("actions-menu", cx);
             win.render_frame(cx);
-            assert_eq!(before, win.find("search-menu").bounds(), "right-click");
+            assert_eq!(before, win.find("actions-menu").bounds(), "right-click");
             win.press("escape", cx);
         })
         .unwrap();
@@ -1084,6 +1136,10 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         assert!(commands.bottom() <= rail.bottom(), "{commands:?} {rail:?}");
         for menu in super::MENUS {
             let id = &menu.id;
+            if menu.parent().is_some() {
+                assert!(win.try_find(*id).is_none());
+                continue;
+            }
             assert!(win.find(*id).visible(), "{id}");
             assert!(
                 win.find(*id).bounds().right() <= win.viewport_size().width,
@@ -1169,12 +1225,19 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     }
     cx.simulate_window_resize(window, size(px(1280.), px(800.)));
     cx.run_until_parked();
+    for key in ["f10", "up", "right"] {
+        press(cx, key);
+    }
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("tools-menu", cx);
-        win.render_frame(cx);
-        let popup = win.find("popup-menu").bounds();
         let bottom = win.find("shortcut-Ctrl+Alt+K").bounds();
+        // Focusing Tools can also open its first enabled action's submenu.
+        let popup = win
+            .find_all("submenu")
+            .into_iter()
+            .map(|menu| menu.bounds())
+            .find(|bounds| bounds.contains(&bottom.center()))
+            .expect("Tools contains the terminal shortcut");
         assert!(
             bottom.bottom() <= popup.bottom() && popup.bottom() <= win.viewport_size().height,
             "{bottom:?} {popup:?}"
@@ -1221,19 +1284,19 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
                     let text = text.bounds();
                     assert!(
                         text.size.width > px(0.)
-                            && text.left() >= bounds.left()
-                            && text.right() <= icon.left(),
+                            && text.left() >= icon.right()
+                            && text.right() <= bounds.right(),
                         "{width} {name} {text:?} {bounds:?}"
                     );
                     if let Some(badge) = &badge {
-                        assert!(badge.bounds().right() <= text.left(), "{width} {name}");
+                        assert!(text.right() <= badge.bounds().left(), "{width} {name}");
                     }
                     assert!(text.size.height < bounds.size.height);
                 }
                 if let Some(badge) = badge {
                     let badge = badge.bounds();
                     assert!(
-                        badge.left() >= bounds.left() && badge.right() <= icon.left(),
+                        badge.left() >= icon.right() && badge.right() <= bounds.right(),
                         "{badge:?} {icon:?}"
                     );
                     assert!(badge.size.width >= win.rem_size() * 1.5);
@@ -1391,7 +1454,7 @@ async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
                 .iter()
                 .enumerate()
                 .take_while(|(_, menu)| menu.id != "view-menu")
-                .filter(|(index, _)| bars.has_menu(*index))
+                .filter(|(index, _)| bars.has_menu_button(*index))
                 .count()
         });
         for key in std::iter::once("f10")
@@ -1572,7 +1635,7 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 match key {
-                    "tools-menu" | "launcher-name" | "launcher-command" | "ok" | "cancel" => {
+                    "files-menu" | "launcher-name" | "launcher-command" | "ok" | "cancel" => {
                         win.click(key, cx)
                     }
                     s if s.starts_with('=') => win.input(&s[1..], cx),
@@ -1588,7 +1651,9 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
     actions(
         cx,
         &[
-            "tools-menu",
+            "files-menu",
+            "up",
+            "right",
             "up",
             "enter",
             "launcher-name",
@@ -1601,9 +1666,9 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
     let settings = Settings::read();
     assert_eq!(settings.bars.commands.len(), 1);
     assert_eq!(settings.bars.commands[0].name, "Родитель");
-    actions(cx, &["tools-menu", "up", "enter", "cancel"]);
+    actions(cx, &["files-menu", "up", "right", "up", "enter", "cancel"]);
     cx.update(|cx| assert_eq!(w.read(cx).active_pane(cx).folder().path, temp.path()));
-    actions(cx, &["tools-menu", "up", "enter", "ok"]);
+    actions(cx, &["files-menu", "up", "right", "up", "enter", "ok"]);
     cx.update(|cx| {
         assert_eq!(
             w.read(cx).active_pane(cx).folder().path,

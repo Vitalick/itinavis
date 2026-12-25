@@ -33,7 +33,7 @@ Both packages ship the same UI and CLI executables. Local files, local shells, t
 
 Each viewer plugin depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. Markdown outlines and tables run inside the native viewers. The standalone programs under `sdk/examples` demonstrate the executable protocol. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
 
-The **import** plugin handles both formats. Open **Settings > Import settings** to choose an INI file and its encoding or import server profiles from XML. **Network > Import servers from XML** also opens the XML preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
+The **import** plugin handles both formats. Open **View > Settings > Import settings** (on macOS, **Itinavis > Import settings**) to choose an INI file and its encoding or import server profiles from XML. **File > Network > Import servers from XML** also opens the XML preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
 
 ## Windows modules
 
@@ -83,7 +83,7 @@ Place a directory named after the plugin ID under `plugins/`. Include a UTF-8 `p
 
 The plugin supplies translations in `name` and `description`, including those of individual settings. Specify a boolean `default` for a checkbox or a string for a text field. For a fixed list, add `choices` with stable `value` strings and localized `name` objects. The host stores values in `plugin-settings.json` per workspace. Use these fields for non-secret preferences only. The executable receives its own settings as a JSON object in `ITINAVIS_PLUGIN_SETTINGS`. Rust programs can call `itinavis_plugin_sdk::settings()`. Legacy manifests using `title` or the former `lister` kind still load.
 
-Build the sample with `cargo build -p itinavis-plugin-sdk --example file-info`. Copy the program from `target/debug/examples/` and the manifest from `sdk/itinavis-plugin-sdk/examples/` to `plugins/file-info/`. Restart and open **Tools > File information**. The Rust helper `itinavis_plugin_sdk::run` handles one request and returns bytes. Any language can implement the protocol.
+Build the sample with `cargo build -p itinavis-plugin-sdk --example file-info`. Copy the program from `target/debug/examples/` and the manifest from `sdk/itinavis-plugin-sdk/examples/` to `plugins/file-info/`. Restart and open **File > Tools > File information**. The Rust helper `itinavis_plugin_sdk::run` handles one request and returns bytes. Any language can implement the protocol.
 
 IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They must be unique. The program must be in the plugin directory. Use `extensions` for file extensions without dots. The registry rejects invalid manifests, unknown API versions, absent executables and attempts to override reserved IDs.
 

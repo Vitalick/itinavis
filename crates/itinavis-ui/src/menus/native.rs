@@ -167,42 +167,90 @@ impl Workspace {
         }
     }
 
+    fn native_entries(&self, index: usize, rows: Vec<MenuRow>, cx: &App) -> Vec<MenuItem> {
+        let menu = &MENUS[index];
+        let mut entries = Vec::new();
+        if menu.id == "window-menu" {
+            entries.push(MenuItem::action(label("window.minimize"), MinimizeWindow));
+        }
+        let mut last = None;
+        for row in rows {
+            let group = menu.group(&row);
+            if last != Some(group) && !entries.is_empty() {
+                entries.push(MenuItem::separator());
+            }
+            last = Some(group);
+            entries.push(self.native_row(row, cx));
+        }
+        for (i, addon) in menu.addons().enumerate() {
+            if i == 0 && !entries.is_empty() {
+                entries.push(MenuItem::separator());
+            }
+            entries.push(NativeCommand::Addon(&addon.id).entry(
+                addon.name(self.settings.language).to_owned(),
+                self,
+                cx,
+            ));
+        }
+        entries
+    }
+
     fn native_menus(&self, cx: &App) -> Vec<Menu> {
-        let mut menus = vec![Menu::new("Itinavis").items([
-            NativeCommand::Builtin(Item::About).entry(label("menu.about"), self, cx),
-            MenuItem::separator(),
-            NativeCommand::Builtin(Item::Settings).entry(Item::Settings.menu_title(), self, cx),
-            MenuItem::separator(),
-            MenuItem::action(label("menu.quit"), QuitItinavis),
-        ])];
+        let bars = &self.settings.bars;
+        let mut info = Vec::new();
+        let mut settings = Vec::new();
+        let mut menus = Vec::new();
         for (index, menu) in MENUS.iter().enumerate() {
-            let mut entries = Vec::new();
-            if menu.id == "window-menu" {
-                entries.push(MenuItem::action(label("window.minimize"), MinimizeWindow));
+            if menu.id == "config-menu" {
+                settings = self.native_entries(index, bars.visible_menu(index), cx);
+                continue;
             }
-            let mut last = None;
-            for row in self.settings.bars.visible_menu(index) {
-                let group = menu.group(&row);
-                if last != Some(group) && !entries.is_empty() {
-                    entries.push(MenuItem::separator());
-                }
-                last = Some(group);
-                entries.push(self.native_row(row, cx));
+            if menu.parent().is_some() {
+                continue;
             }
-            for (i, addon) in menu.addons().enumerate() {
-                if i == 0 && !entries.is_empty() {
-                    entries.push(MenuItem::separator());
+            let mut rows = bars.visible_menu(index);
+            // Move the existing rows, including their visibility and ordering,
+            // into the application menu instead of installing duplicate actions.
+            if menu.id == "help-menu" {
+                let (app_rows, help_rows): (Vec<_>, _) = rows
+                    .into_iter()
+                    .partition(|row| matches!(row.item(), Some(Item::About | Item::CheckUpdates)));
+                info.extend(app_rows.into_iter().map(|row| self.native_row(row, cx)));
+                rows = help_rows;
+            }
+            let mut entries = self.native_entries(index, rows, cx);
+            let mut separate = !entries.is_empty();
+            for child in menu.submenus() {
+                let group = &MENUS[child];
+                if group.id == "config-menu" {
+                    continue;
                 }
-                entries.push(NativeCommand::Addon(&addon.id).entry(
-                    addon.name(self.settings.language).to_owned(),
-                    self,
-                    cx,
+                let items = self.native_entries(child, bars.visible_menu(child), cx);
+                if items.is_empty() {
+                    continue;
+                }
+                if separate {
+                    entries.push(MenuItem::separator());
+                    separate = false;
+                }
+                entries.push(MenuItem::submenu(
+                    Menu::new(label(group.title)).items(items),
                 ));
             }
             if !entries.is_empty() {
                 menus.push(Menu::new(label(menu.title)).items(entries));
             }
         }
+        let mut application = info;
+        if !application.is_empty() && !settings.is_empty() {
+            application.push(MenuItem::separator());
+        }
+        application.extend(settings);
+        if !application.is_empty() {
+            application.push(MenuItem::separator());
+        }
+        application.push(MenuItem::action(label("menu.quit"), QuitItinavis));
+        menus.insert(0, Menu::new("Itinavis").items(application));
         menus
     }
 

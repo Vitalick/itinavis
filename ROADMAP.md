@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **IN PROGRESS** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **CHECKING** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,11 +15,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.2 - Server management
 
-**IN PROGRESS**
+**CHECKING**
 
 - [x] Windows - 0.5.2 debug build, 31 plugins ready. The workspace suite with all features passed 1,040 tests and skipped 62. Separate checks passed against OpenSSH and SFTP, and both languages rendered correctly with D3D11.
 - [x] Linux - 0.5.2 debug build, 29 plugins ready. The workspace suite with all features passed 1,011 tests and skipped 40. Separate OpenSSH and SFTP checks passed. In Debian 12 with Xvfb, the menu opened on release and the reset affected only the two selected servers. Mesa 25.0.7 worked with default settings. Mesa 22.3.6 showed a black window with software Vulkan and worked with OpenGL.
-- [x] macOS - 0.5.2 on Apple Silicon, 29 plugins ready. The workspace suite with all features passed 1,026 tests and skipped 39. Twelve of those passed separately with an isolated SSH agent, a local OpenSSH and SFTP server and loopback sockets. All 31 packaging tests passed. Both full and core preview DMGs passed mounting, launch and checksum checks.
+- [x] macOS - 0.5.2 on Apple Silicon, 29 plugins ready. The workspace suite with all features passed 1,026 tests and skipped 39. Across 0.5.2 builds, 14 of those passed separately with an isolated SSH agent, a local OpenSSH and SFTP server, loopback sockets, a sample XML export and a terminal rendering benchmark. All 31 packaging tests passed. Both full and core preview DMGs passed mounting, signature, CLI launch and checksum checks.
 
 ### In-place updates on Windows
 
@@ -110,21 +110,21 @@ Use the release position when dragging the edge of the servers and commands side
 
 **CHECKING**
 
-Use the same icon for each action on the bottom toolbar, between panes and in the pane menu. Show icons, shortcuts and names on the bottom bar. Hide all names when one stops fitting. If any shortcut no longer fits, keep only the icons across the row. Always show the name and assigned shortcut on hover, including the reason when an action is unavailable.
+Use the same icon for each action on the bottom toolbar, between panes and in the pane menu. Place the icon on the left of the command name and the shortcut on the right. Hide all names when one stops fitting. If any shortcut no longer fits, keep only the icons across the row. Always show the name and assigned shortcut on hover, including the reason when an action is unavailable.
 
 - [ ] Windows - in 0.5.2, check F2–F8 in English and Russian at different window widths and display scales. Check tooltips for enabled and disabled actions.
 - [ ] Linux - in 0.5.2, check all three F2–F8 button layouts while shrinking and widening the window, including tooltips for disabled actions.
-- [x] macOS - 0.5.2, the entire row switched layouts together from 336 to 1400 px in both languages, with icons to the right of names in wide windows. Checked tooltips, reordering and a command without a shortcut.
+- [x] macOS - 0.5.2, from 336 to 1400 px the whole row switched together in both languages, with icons on the left and shortcuts on the right. Checked tooltips for enabled and disabled actions, reordered buttons, a command without a shortcut and matching icons between panes.
 
 ### Five main menus
 
-**IN PROGRESS**
+**CHECKING**
 
 Keep **File**, **Edit**, **View**, **Window** and **Help** on the menu bar. Move **Network** and **Tools** under **File**, and **Selection** and **Search** under **Edit**. Put **Settings** under **View** on Windows and Linux. On macOS group settings, version information and update checks in **Itinavis**. Keep shortcuts and the visibility and order of commands in each group.
 
 - [ ] Windows - in 0.5.2, open submenus with the mouse, Alt, F10 and arrow keys. Run a command and check that focus returns.
 - [ ] Linux - in 0.5.2, check submenus in both languages with reordered and hidden items.
-- [ ] macOS - check the system menus in both languages, settings, updates, shortcuts and switching active windows.
+- [x] macOS - 0.5.2, the native menu switched from Russian to English without restarting. Opened settings and About with the update button from the application menu, and Search and Server list from submenus. F3 still opened a file after hiding the viewer command. A two-window test verified dispatch to the active window.
 
 ### Server list context menu
 

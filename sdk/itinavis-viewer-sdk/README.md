@@ -41,7 +41,7 @@ cargo build -p itinavis-viewer-sdk --example flow-syntax
 
 1. Create `plugins/flow-syntax/` next to the installed application.
 2. Copy the [example manifest](examples/plugin.json) as `plugin.json` and the executable from `target/debug/examples/flow-syntax` into that directory. Keep the `.exe` suffix on Windows and executable permissions on Unix.
-3. Restart Itinavis. Select a `.flow` file and choose **Tools > Flow**, or use F3 with external viewers enabled. Explicit associations in `viewers.conf` take priority over executable manifests.
+3. Restart Itinavis. Select a `.flow` file and choose **File > Tools > Flow**, or use F3 with external viewers enabled. Explicit associations in `viewers.conf` take priority over executable manifests.
 
 Try these contents in `demo.flow`.
 
