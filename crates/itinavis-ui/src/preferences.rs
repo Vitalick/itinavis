@@ -985,6 +985,10 @@ impl Workspace {
         self.settings_page(Section::General, window, cx);
     }
 
+    pub(super) fn import_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::Import, window, cx);
+    }
+
     pub(crate) fn show_plugins(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_page(Section::Plugins, window, cx);
     }

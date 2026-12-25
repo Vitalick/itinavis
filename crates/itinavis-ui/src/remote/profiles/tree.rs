@@ -1069,7 +1069,6 @@ impl Manager {
             .when(!live && store.mark_count() > 0, |d| {
                 d.child(self.selection_actions(cx))
             })
-            .child(self.list_actions(cx))
             .when_some(
                 self.server_context.popup.as_ref(),
                 |d, (position, menu, _)| {

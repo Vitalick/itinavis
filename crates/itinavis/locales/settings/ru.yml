@@ -126,7 +126,8 @@ settings:
     status: "Строка состояния"
 
   import:
-    connections: "Подключения к серверам · XML"
+    connections: "Серверы, команды и настройки · SecureCRT / SecureFX XML"
+    saved_sessions: "Сохранённые профили серверов · sessions.toml"
     panels: "Файловые панели, вкладки и оформление · wincmd.ini"
     read_ini: "Открыть файл INI…"
 

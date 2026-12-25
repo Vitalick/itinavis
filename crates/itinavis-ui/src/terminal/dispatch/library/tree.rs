@@ -118,6 +118,21 @@ impl Library {
         let source = if key.imported { "imported" } else { "saved" };
         let name = &row.key.name;
         let title = name.rsplit('/').next().unwrap();
+        let folder = matches!(row.kind, CommandRowKind::Folder { .. });
+        let marked = !key.imported
+            && if folder {
+                let prefix = format!("{name}/");
+                !self.marked.is_empty()
+                    && self
+                        .saved
+                        .range(prefix.clone()..)
+                        .take_while(|(path, _)| path.starts_with(&prefix))
+                        .all(|(path, _)| self.marked.contains(path))
+            } else {
+                self.marked.contains(name)
+            };
+        let selected =
+            marked || (!folder && self.marked.is_empty() && self.selected.as_ref() == Some(&key));
         let button = match row.kind {
             CommandRowKind::Folder { expanded } => {
                 Button::new(SharedString::from(format!("{source}-folder-{name}")))
@@ -139,13 +154,7 @@ impl Library {
             }
             CommandRowKind::Command { show_path } => {
                 let caption = key.caption(if show_path { name } else { title });
-                let selected = if self.marked.is_empty() {
-                    self.selected.as_ref() == Some(&key)
-                } else {
-                    !key.imported && self.marked.contains(name)
-                };
                 Button::new(SharedString::from(format!("{source}-command-{name}")))
-                    .selected(selected)
                     .toggled(selected)
                     .child(sidebar_tree::leaf(true, cx))
                     .child(div().flex_1().min_w_0().truncate().child(caption))
@@ -175,28 +184,33 @@ impl Library {
             }
         };
         let button = button
-            .small()
+            .xsmall()
+            .h(rems(1.5))
+            .when(folder, |b| b.font_weight(FontWeight::SEMIBOLD))
             .ghost()
             .w_full()
             .px_0()
             .tooltip(row.key.caption(name))
             .accessibility_label(row.key.caption(name));
         let line = div()
+            .w_full()
             .relative()
             .pl(branch.indent())
             .child(branch.guides(cx));
         let wrap = |body: AnyElement| {
-            if self.show_checks && !row.key.imported {
-                let folder = matches!(row.kind, CommandRowKind::Folder { .. });
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(self.row_checkbox(name, folder, cx))
-                    .child(div().min_w_0().flex_1().child(body))
-            } else {
-                div().child(body)
-            }
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap_1()
+                .min_w_0()
+                .rounded_sm()
+                .px_1()
+                .when(selected, |d| d.bg(cx.theme().list_active))
+                .when(self.show_checks && !row.key.imported, |d| {
+                    d.child(self.row_checkbox(name, folder, cx))
+                })
+                .child(div().min_w_0().flex_1().child(body))
         };
         if self.busy || matches!(row.kind, CommandRowKind::Folder { .. }) {
             return wrap(line.child(button).into_any_element());
@@ -271,7 +285,32 @@ impl Library {
         )
     }
 
-    pub(super) fn command_list(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn heading_actions(&self, cx: &Context<Self>) -> Div {
+        use crate::assets::IconName;
+        use crate::sidebar_tree::action;
+        sidebar_tree::heading_actions(cx)
+            .child(
+                action("snippet.new", IconName::Plus, "snippet.new")
+                    .disabled(self.busy)
+                    .on_click(cx.listener(|s, _, win, cx| s.edit_command(None, win, cx))),
+            )
+            .child(
+                action("snippet.import", IconName::FileInput, "snippet.import")
+                    .disabled(self.busy)
+                    .on_click(cx.listener(Self::import)),
+            )
+            .child(
+                action("snippet-refresh", IconName::RefreshCw, "common.refresh")
+                    .disabled(self.busy)
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.busy = true;
+                        Self::reload(cx);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    pub(super) fn command_list(&self, narrow: bool, cx: &Context<Self>) -> Div {
         let query = self.query(cx);
         let rows = self.command_rows(&query);
         let list = div()
@@ -319,22 +358,6 @@ impl Library {
             )
             .vertical_scrollbar(&self.scroll)
         };
-        let actions = itinavis_ui_components::ButtonGroup::new("snippet-actions")
-            .xsmall()
-            .compact()
-            .disabled(self.busy)
-            .child(
-                Button::new("snippet.new")
-                    .icon(crate::assets::IconName::Plus)
-                    .label(label("snippet.new"))
-                    .on_click(cx.listener(|s, _, win, cx| s.edit_command(None, win, cx))),
-            )
-            .child(
-                Button::new("snippet.import")
-                    .icon(crate::assets::IconName::FileInput)
-                    .label(label("snippet.import"))
-                    .on_click(cx.listener(Self::import)),
-            );
         div()
             .flex()
             .flex_col()
@@ -342,37 +365,39 @@ impl Library {
             .min_h_0()
             .gap_1()
             .child(
-                Input::new(&self.filter)
-                    .id("snippet.search")
-                    .small()
-                    .cleanable(true)
-                    .aria_label(label("snippet.search")),
-            )
-            .child(
                 div()
                     .flex()
-                    .flex_shrink_0()
                     .gap_1()
+                    .flex_shrink_0()
                     .items_center()
-                    .justify_between()
-                    .child(actions)
                     .child(
-                        Button::new("snippet-refresh")
-                            .xsmall()
-                            .ghost()
-                            .icon(crate::assets::IconName::RefreshCw)
-                            .accessibility_label(label("common.refresh"))
-                            .tooltip(label("common.refresh"))
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.busy = true;
-                                Self::reload(cx);
-                                cx.notify();
-                            })),
+                        div().min_w_0().flex_1().child(
+                            Input::new(&self.filter)
+                                .id("snippet.search")
+                                .small()
+                                .cleanable(true)
+                                .aria_label(label("snippet.search")),
+                        ),
+                    )
+                    .child(
+                        sidebar_tree::action(
+                            "snippet.check-mode",
+                            crate::assets::IconName::ListChecks,
+                            "server.marks",
+                        )
+                        .selected(self.show_checks)
+                        .toggled(self.show_checks)
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.show_checks = !s.show_checks;
+                            cx.notify();
+                        })),
                     ),
             )
-            .child(self.selection_bar(&query, cx))
+            .child(self.selection_bar(&query, narrow, cx))
             .child(list)
+            .when(!self.marked.is_empty(), |d| {
+                d.child(self.selection_summary(cx))
+            })
             .when_some(
                 self.selection()
                     .filter(|(key, command)| command.matches(&key.name, &query)),

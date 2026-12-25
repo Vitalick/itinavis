@@ -446,6 +446,7 @@ impl Workspace {
                     | Handbook
                     | Diagnostics
                     | Plugins
+                    | Import
                     | ImportXml
                     | Servers
                     | Sidebar
@@ -678,7 +679,7 @@ impl Workspace {
             Close => self.close_active(win, cx),
             Settings => self.preferences(win, cx),
             Bars => self.customize(win, cx),
-            Import => self.import_dialog(win, cx),
+            Import => self.import_settings(win, cx),
             ImportXml => self.import_server_xml(win, cx),
             Undo => self.undo_import_dialog(win, cx),
             Theme => {

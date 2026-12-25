@@ -243,7 +243,7 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         assert_eq!(new.right(), import.left());
         assert_eq!(new.top(), import.top());
         assert_eq!(new.center().y, refresh.center().y);
-        assert!(import.right() < refresh.left());
+        assert_eq!(import.right(), refresh.left());
         assert!(refresh.right() <= win.find("library-panel").bounds().right());
     })
     .unwrap();

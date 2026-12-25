@@ -132,7 +132,14 @@ impl Library {
         self.save_pinned(names, cx);
     }
 
-    pub(super) fn selection_bar(&self, query: &str, cx: &Context<Self>) -> Div {
+    fn matching_names<'a>(&'a self, query: &'a str) -> impl Iterator<Item = &'a String> {
+        self.saved
+            .iter()
+            .filter(move |(name, cmd)| cmd.matches(name, query))
+            .map(|(name, _)| name)
+    }
+
+    pub(super) fn selection_summary(&self, cx: &Context<Self>) -> Div {
         let count = self.marked.len();
         let unpin = count > 0 && self.marked.iter().all(|n| self.is_pinned(n));
         let pin = label(if unpin {
@@ -140,78 +147,59 @@ impl Library {
         } else {
             "snippet.pin_toolbar"
         });
+        sidebar_tree::selection_summary(
+            "snippet.count",
+            label("snippet.selected").replace("{count}", &count.to_string()),
+        )
+        .on_key_down(cx.listener(Self::selection_key))
+        .child(
+            Button::new("snippet.pin-marked")
+                .ghost()
+                .xsmall()
+                .icon(if unpin { Icon::PinOff } else { Icon::Pin })
+                .accessibility_label(pin.clone())
+                .tooltip(pin)
+                .disabled(self.busy)
+                .on_click(cx.listener(move |s, _, _, cx| s.pin_marked(unpin, cx))),
+        )
+    }
+
+    pub(super) fn selection_bar(&self, query: &str, narrow: bool, cx: &Context<Self>) -> Div {
+        let count = self.marked.len();
+        let can_select = self
+            .matching_names(query)
+            .any(|name| !self.marked.contains(name));
         let remove = format!("{} ({count}) · Delete", label("snippet.delete"));
-        div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .flex_wrap()
-            .on_key_down(cx.listener(Self::selection_key))
+        let controls = sidebar_tree::selection_controls()
             .when(self.show_checks, |d| {
-                let matches = self
-                    .saved
-                    .iter()
-                    .filter(|(name, cmd)| cmd.matches(name, query))
-                    .map(|(name, _)| name.clone())
-                    .collect();
-                d.child(self.group_checkbox(
+                let matches = self.matching_names(query).cloned().collect();
+                d.pl_1().child(self.group_checkbox(
                     "snippet.check-all".into(),
                     label("server.selection.select_all"),
                     matches,
                     cx,
                 ))
             })
-            .child(
-                Button::new("snippet.check-mode")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::ListChecks)
-                    .selected(self.show_checks)
-                    .toggled(self.show_checks)
-                    .accessibility_label(label("server.marks"))
-                    .tooltip(label("server.marks"))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.show_checks = !s.show_checks;
-                        if !s.show_checks {
-                            s.clear_marks();
-                        }
-                        cx.notify();
+            .child(sidebar_tree::selection_actions(
+                "snippet.selection-actions",
+                Button::new("snippet.select-all")
+                    .disabled(self.busy || !can_select)
+                    .on_click(cx.listener(|s, _, win, cx| {
+                        let names = s.matching_names(&s.query(cx)).cloned().collect::<Vec<_>>();
+                        s.show_checks = true;
+                        s.mark_group(&names, true, win, cx);
                     })),
-            )
-            .child(
-                div()
-                    .id("snippet.count")
-                    .test_support()
-                    .role(Role::Status)
-                    .aria_label(label("snippet.selected").replace("{count}", &count.to_string()))
-                    .text_xs()
-                    .child(count.to_string()),
-            )
-            .child(div().flex_1())
-            .child(
                 Button::new("snippet.clear")
-                    .xsmall()
-                    .compact()
-                    .label(label("server.selection.clear_all"))
                     .disabled(count == 0 || self.busy)
                     .on_click(cx.listener(|s, _, _, cx| {
                         s.clear_marks();
                         cx.notify();
                     })),
-            )
-            .when(count > 0, |d| {
-                d.child(
-                    Button::new("snippet.pin-marked")
-                        .ghost()
-                        .xsmall()
-                        .icon(if unpin { Icon::PinOff } else { Icon::Pin })
-                        .accessibility_label(pin.clone())
-                        .tooltip(pin)
-                        .disabled(self.busy)
-                        .on_click(cx.listener(move |s, _, _, cx| s.pin_marked(unpin, cx))),
-                )
-            })
+                narrow,
+            ));
+        sidebar_tree::selection_bar()
+            .on_key_down(cx.listener(Self::selection_key))
+            .child(controls)
             .child(
                 Button::new("snippet.delete-marked")
                     .ghost()

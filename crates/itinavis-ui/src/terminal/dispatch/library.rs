@@ -307,10 +307,12 @@ impl Render for Library {
             .size_full()
             .min_h_0()
             .p_2()
-            .gap_2()
+            .gap_1()
             .text_sm()
             .child(
                 div()
+                    .id("library-heading")
+                    .test_support()
                     .flex()
                     .gap_1()
                     .items_center()
@@ -326,9 +328,10 @@ impl Render for Library {
                                 "snippet.library"
                             })),
                     )
+                    .child(self.heading_actions(cx))
                     .child(
                         Button::new("pin-library")
-                            .small()
+                            .xsmall()
                             .ghost()
                             .icon(crate::assets::IconName::Pin)
                             .selected(pinned)
@@ -345,7 +348,7 @@ impl Render for Library {
                     )
                     .child(
                         Button::new("close-library")
-                            .small()
+                            .xsmall()
                             .ghost()
                             .icon(IconName::Close)
                             .accessibility_label(label("common.dismiss"))
@@ -354,7 +357,7 @@ impl Render for Library {
                             }),
                     ),
             )
-            .child(self.command_list(cx))
+            .child(self.command_list(narrow, cx))
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
     }
 }

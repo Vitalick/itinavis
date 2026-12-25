@@ -203,14 +203,8 @@ impl Manager {
         };
         let store = self.store.read(cx);
         let disabled = store.busy || store.path.is_none();
-        let icon = |id: &'static str, icon: assets::IconName, key: &'static str| {
-            Button::new(id)
-                .ghost()
-                .small()
-                .icon(icon)
-                .tooltip(label(key))
-                .accessibility_label(label(key))
-        };
+        use crate::sidebar_tree::action as icon;
+        let owner = cx.weak_entity();
         div()
             .id("server-heading")
             .test_support()
@@ -235,21 +229,37 @@ impl Manager {
                         )
                     }),
             )
-            .when(storage_form::available_kinds().next().is_some(), |d| {
-                d.child(
-                    icon("ssh-new", assets::IconName::Plus, "ssh.profile.new")
-                        .disabled(disabled)
-                        .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
-                )
-            })
             .child(
-                icon(
-                    "server.groups.new",
-                    assets::IconName::FolderPlus,
-                    "server.groups.new",
-                )
-                .disabled(disabled)
-                .on_click(cx.listener(|m, _, win, cx| m.group_dialog(None, win, cx))),
+                sidebar_tree::heading_actions(cx)
+                    .when(storage_form::available_kinds().next().is_some(), |d| {
+                        d.child(
+                            icon("ssh-new", assets::IconName::Plus, "ssh.profile.new")
+                                .disabled(disabled)
+                                .on_click(
+                                    cx.listener(|m, _, win, cx| m.open_profile(None, win, cx)),
+                                ),
+                        )
+                    })
+                    .child(
+                        icon(
+                            "server.groups.new",
+                            assets::IconName::FolderPlus,
+                            "server.groups.new",
+                        )
+                        .disabled(disabled)
+                        .on_click(cx.listener(|m, _, win, cx| m.group_dialog(None, win, cx))),
+                    )
+                    .when(enabled(Plugin::Import), |d| d.child(self.legacy_menu(cx)))
+                    .child(
+                        icon(
+                            "server-manage",
+                            assets::IconName::Settings,
+                            "server.catalog.manage",
+                        )
+                        .dropdown_menu(move |menu, win, cx| {
+                            Self::action_menu(menu, &owner, win, cx, false)
+                        }),
+                    ),
             )
             .child(
                 icon("pin-servers", assets::IconName::Pin, pin)
@@ -260,7 +270,7 @@ impl Manager {
             .when(self.sidebar, |d| {
                 d.child(
                     Button::new("server-hide")
-                        .small()
+                        .xsmall()
                         .ghost()
                         .icon(IconName::Close)
                         .tooltip(label("ssh.sidebar.hide"))
@@ -270,31 +280,6 @@ impl Manager {
                         })),
                 )
             })
-            .into_any_element()
-    }
-
-    pub(super) fn list_actions(&self, cx: &Context<Self>) -> AnyElement {
-        let owner = cx.weak_entity();
-        div()
-            .flex()
-            .flex_shrink_0()
-            .flex_wrap()
-            .gap_1()
-            .pt_1()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .when(enabled(Plugin::Import), |d| d.child(self.legacy_menu(cx)))
-            .child(div().flex_1())
-            .child(
-                Button::new("server-manage")
-                    .xsmall()
-                    .ghost()
-                    .label(label("server.catalog.manage"))
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |menu, win, cx| {
-                        Self::action_menu(menu, &owner, win, cx, false)
-                    }),
-            )
             .into_any_element()
     }
 
@@ -426,13 +411,7 @@ impl Manager {
             format!("{} ({count}) · Del", label("server.edit.remove_many"))
         };
         // Only the selection controls wrap. The trash button keeps its own slot.
-        let controls = div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
+        let controls = sidebar_tree::selection_controls()
             .when(store.show_checks, |d| {
                 d.pl_1().child(
                     Checkbox::new("server-toggle-selection")
@@ -443,38 +422,17 @@ impl Manager {
                         .on_change(cx.listener(|m, on: &bool, _, cx| m.set_matching(*on, cx))),
                 )
             })
-            .child(
-                itinavis_ui_components::ButtonGroup::new("server-selection-actions")
-                    .xsmall()
-                    .child(
-                        Button::new("server-select-all")
-                            .when(narrow, |button| button.px_0p5())
-                            .label(label("server.selection.select_all"))
-                            .disabled(store.busy || marked == total)
-                            .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
-                    )
-                    .child(
-                        Button::new("server-clear-selection")
-                            .when(narrow, |button| button.px_0p5())
-                            .label(label(if narrow {
-                                "server.selection.clear_short"
-                            } else {
-                                "server.selection.clear_all"
-                            }))
-                            .accessibility_label(label("server.selection.clear_all"))
-                            .disabled(store.mark_count() == 0)
-                            .tooltip(label("server.selection.clear_selection"))
-                            .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
-                    ),
-            );
-        div()
-            .flex()
-            .flex_shrink_0()
-            .items_start()
-            .gap_0p5()
-            .pl_1()
-            .border_l_1()
-            .border_color(gpui_kit::transparent_black())
+            .child(sidebar_tree::selection_actions(
+                "server-selection-actions",
+                Button::new("server-select-all")
+                    .disabled(store.busy || marked == total)
+                    .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
+                Button::new("server-clear-selection")
+                    .disabled(store.mark_count() == 0)
+                    .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
+                narrow,
+            ));
+        sidebar_tree::selection_bar()
             .on_key_down(cx.listener(|m, event: &KeyDownEvent, win, cx| {
                 if event.keystroke.key == "delete" && m.store.read(cx).mark_count() > 0 {
                     m.remove_current(win, cx);

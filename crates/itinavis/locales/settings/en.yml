@@ -126,7 +126,8 @@ settings:
     status: "Status bar"
 
   import:
-    connections: "Server connections · XML"
+    connections: "Servers, commands and settings · SecureCRT / SecureFX XML"
+    saved_sessions: "Saved server profiles · sessions.toml"
     panels: "File panels, tabs and appearance · wincmd.ini"
     read_ini: "Open INI file…"
 

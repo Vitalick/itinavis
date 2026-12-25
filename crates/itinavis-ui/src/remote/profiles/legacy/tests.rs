@@ -89,6 +89,70 @@ async fn open_manager(
 }
 
 #[gpui_kit::test]
+async fn import_settings_offers_ini_xml_and_saved_sessions_before_choosing_a_file(
+    cx: &mut TestAppContext,
+) {
+    use crate::menus::Item;
+    if !enabled(Plugin::Import) {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1080.), px(760.)));
+    cx.run_until_parked();
+    for kind in ["ini", "xml", "toml"] {
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| w.perform(Item::Import, win, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(!cx.did_prompt_for_paths());
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let xml = ("pref-action", Item::ImportXml as usize);
+            assert_eq!(
+                win.find(xml).label(),
+                Some(label("legacy.xml.title").as_str())
+            );
+            assert!(win.find("import-ini").visible());
+            assert!(win.find("import-sessions-toml").visible());
+            match kind {
+                "ini" => win.click("import-ini", cx),
+                "xml" => win.click(xml, cx),
+                _ => win.click("import-sessions-toml", cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if kind == "ini" {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find("import-path").visible());
+                win.close_dialog(cx);
+            })
+            .unwrap();
+        } else {
+            assert!(cx.did_prompt_for_paths());
+            cx.simulate_path_prompt_response(|_| None);
+        }
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn xml_menu_waits_for_the_catalog_without_opening_a_tab(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

@@ -55,7 +55,7 @@ async fn xml_rename_conflicts_and_fix_one_sign_in_before_saving(cx: &mut TestApp
     std::fs::write(&commands, r#"{"Team/Status":"local"}"#).unwrap();
     let (window, owner) = open_manager(cx, &path).await;
     cx.update_window(window, |_, win, cx| {
-        owner.update(cx, |m, cx| m.request_xml(win, cx));
+        owner.update(cx, |m, cx| m.request_import(Source::Xml, win, cx));
     })
     .unwrap();
     cx.run_until_parked();

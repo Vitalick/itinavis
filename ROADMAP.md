@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **IN PROGRESS** · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **CHECKING** · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.4 - Settings and tools
 
-**IN PROGRESS**
+**CHECKING**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -23,6 +23,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 In Windows Sandbox, installing the 0.5.2 and 0.5.3 test MSIs as SYSTEM preserved the installation folder, shortcuts and SSH plugin. The remaining checks start from an unelevated app. The installed version launches the installer, so test upgrades from 0.5.2 and 0.5.3 separately.
 
+- [x] Windows - 0.5.4 debug, verified the MSI scope and package argument, signature rejection and portable rollback. The two interactive checks below need signed update packages and a user at the UAC prompt.
 - [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
 - [ ] Windows - from an unelevated all-users installation of 0.5.3, decline and then accept UAC for a newer signed release. Expect 0.5.3 to reopen after cancellation and the new version to start with normal privileges after approval.
 
@@ -72,17 +73,17 @@ Keep **System monospace** available and retain **System fonts…** on macOS. Cle
 - [x] Linux - 0.5.4 debug in Docker with Xvfb, verified installed X11 font families, filtering, preview and cancellation.
 - [ ] macOS - compare installed monospaced families and sample glyphs with the native System fonts… panel. Select a font in that panel and check preview and cancellation.
 
-### Select and delete multiple saved commands
+### Consistent sidebar controls and multiple saved commands
 
 **DONE**
 
-Today, users have to delete saved commands one at a time. Give **Saved commands** the same selection controls as **Server list**.
+Give **Saved commands** and **Server list** matching controls for creation, import, selection and deletion. Put the import and management buttons in the server header so users can find them without scrolling. Beside the selection count, repeat the SSH, paired connection and SFTP icons from each row.
 
-- Place **Show selection checkboxes**, **Clear selection** and the trash button above the list. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, the header checkbox selects all matches, including those in collapsed folders.
+- Place **Show selection checkboxes**, **Select all**, **Clear selection** and the trash button above the list. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, **Select all** and the header checkbox select all matches, including those in collapsed folders.
 - The trash button and `Delete` should show one confirmation listing all selected commands with their folder paths. Delete only those entries. Selecting commands must never run them or insert them into a draft.
-- Use the same selection for other bulk actions. One possibility is moving the selected commands to another folder.
+- Use the same selection to pin or unpin multiple commands at once.
 
-- [x] Windows - 0.5.4 debug, selected a range, a folder and filtered matches, pinned the selection, cancelled and confirmed deletion. Only the listed commands disappeared.
+- [x] Windows - 0.5.4 debug, tested folder, range and search selection with checkboxes hidden and shown, bulk pinning, cancel and Delete. The two trees aligned in D3D11 and the three launch buttons opened only the selected profiles in the requested modes.
 
 ### Number tab panes by position
 
@@ -125,6 +126,8 @@ Long names in the header and large buttons take up several lines. In the open **
 
 **DONE**
 
+Open **Import settings** from the main menu to choose between `wincmd.ini` and SecureCRT / SecureFX XML. Keep `sessions.toml` migration available in settings. The server list offers only SecureCRT / SecureFX XML and undo.
+
 The import preview lets users select individual servers, but a single checkbox controls all saved commands. Before importing, let users enable or skip each section independently and choose what to include within it.
 
 | Section | What users can select |
@@ -135,8 +138,7 @@ The import preview lets users select individual servers, but a single checkbox c
 
 Show the selection for each section in the import summary. Allow a commands-only import even when some servers need attention. Leave unchecked settings unchanged.
 
-- [x] Windows - 0.5.4 debug, imported a nested command without servers, unchecked profile fields kept local values.
-- [x] Linux - 0.5.4 debug in Docker, imported a nested command without servers, unchecked profile fields kept local values.
+- [x] Windows - 0.5.4 debug, opened INI, XML and TOML from Import settings. The server header offered XML and undo. Imported only a nested command and kept unchecked profile settings unchanged.
 
 ### Resolve name conflicts and choose a sign-in method per server
 

@@ -676,6 +676,41 @@ async fn server_snapshots(
     language: &str,
     saved_commands: bool,
 ) -> Result<(), String> {
+    if !saved_commands {
+        use crate::menus::Item;
+        use gpui_kit::component::WindowExt;
+        cx.update_window(window, |_, win, cx| {
+            if language == "ru" {
+                Appearance::Dark.apply(win, cx);
+            }
+            workspace.update(cx, |w, cx| w.perform(Item::Import, win, cx));
+        })
+        .map_err(|e| e.to_string())?;
+        cx.background_executor()
+            .timer(Duration::from_millis(180))
+            .await;
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if !win
+                .try_find("import-ini")
+                .is_some_and(|button| button.visible())
+            {
+                return Err("The import settings page requires the staged import plugin".to_owned());
+            }
+            assert!(
+                win.find(("pref-action", Item::ImportXml as usize))
+                    .visible()
+            );
+            assert!(win.find("import-sessions-toml").visible());
+            win.render_to_image()
+                .map_err(|e| e.to_string())?
+                .save(output.join(format!("debug/import-settings-{language}.png")))
+                .map_err(|e| e.to_string())?;
+            win.close_dialog(cx);
+            Ok::<_, String>(())
+        })
+        .map_err(|e| e.to_string())??;
+    }
     cx.update_window(window, |_,win,cx|{
                         workspace.update(cx,|w,cx|{
                             let view=serde_json::from_str(r#"{"visible":true,"pinned":true,"width":23,"commands_visible":true,"commands_pinned":true}"#).unwrap();
@@ -744,6 +779,42 @@ async fn server_snapshots(
             win.click(("check-server", 11usize), cx);
             win.click(("check-server", 12usize), cx);
             win.render_frame(cx);
+            win.click("snippet.check-mode", cx);
+            win.render_frame(cx);
+            win.click("check-folder-Git", cx);
+            win.simulate_mouse_move(point(px(0.), px(0.)), cx);
+            win.render_frame(cx);
+            for (top, lower) in [
+                ("server-toggle-selection", "snippet.check-all"),
+                ("server-select-all", "snippet.select-all"),
+                ("server-clear-selection", "snippet.clear"),
+                ("server-remove-current", "snippet.delete-marked"),
+                ("server-selection-count", "snippet.count"),
+            ] {
+                let a = win.find(top).bounds();
+                let b = win.find(lower).bounds();
+                assert!(
+                    (a.left() - b.left()).abs() <= px(1.),
+                    "{top}: {a:?}, {lower}: {b:?}"
+                );
+            }
+            {
+                use image::GenericImageView;
+                let servers = win.find("server-list").bounds();
+                let commands = win.find("library-panel").bounds();
+                let edge = |v: gpui_kit::Pixels| (f32::from(v) * original).round() as u32;
+                let image = win.render_to_image().unwrap();
+                image
+                    .view(
+                        edge(servers.left()),
+                        edge(servers.top()),
+                        edge(servers.size.width),
+                        edge(commands.bottom()) - edge(servers.top()),
+                    )
+                    .to_image()
+                    .save(output.join(format!("debug/sidebar-selection-{language}.png")))
+                    .unwrap();
+            }
             win.right_click(("server-files", 12usize), cx);
             return;
         }

@@ -372,6 +372,7 @@ impl Library {
             let name = names[0].clone();
             let deleting = editor.is_none();
             d.confirm()
+                .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 32.))
                 .title(label(if names.len() > 1 {
                     "snippet.confirm_delete_many"
                 } else if deleting {
@@ -379,9 +380,15 @@ impl Library {
                 } else {
                     "snippet.overwrite"
                 }))
+                .when(deleting, |d| {
+                    d.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
+                        label("snippet.selected").replace("{count}", &names.len().to_string()),
+                    ))
+                })
                 .child(
                     div()
                         .id("snippet.confirm-list")
+                        .text_sm()
                         .max_h((win.viewport_size().height * 0.4).min(win.rem_size() * 17.))
                         .overflow_y_scroll()
                         .children(names.iter().map(|path| {
@@ -393,11 +400,12 @@ impl Library {
                                 .child(path.clone())
                         })),
                 )
-                .footer(commands::buttons(if deleting {
-                    "snippet.delete"
+                .footer(if deleting {
+                    commands::buttons("snippet.delete")
+                        .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                 } else {
-                    "editor.save"
-                }))
+                    commands::buttons("editor.save")
+                })
                 .on_ok(move |_, win, cx| {
                     let _ = weak.update(cx, |s, cx| {
                         if !s.busy && s.saved == *before {

@@ -694,6 +694,12 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
         assert_eq!(s.data, imported);
         let pair = win.find(("server-both", id as usize));
         assert!(pair.visible() && pair.disabled() != Some(true));
+        let heading = win.find("server-heading").bounds();
+        for id in ["legacy-menu", "server-manage", "pin-servers"] {
+            let rect = win.find(id).bounds();
+            assert!(rect.top() >= heading.top() && rect.bottom() <= heading.bottom());
+            assert!(rect.right() <= heading.right());
+        }
         assert!(
             win.find("server-manage").bounds().right() <= win.find("server-list").bounds().right()
         );
@@ -707,6 +713,19 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
     );
     click("server-clear-selection", cx);
     click("legacy-menu", cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let menu = win.within("popup-menu");
+        assert!(
+            menu.find_by_label(&itinavis::label("legacy.xml.title"))
+                .visible()
+        );
+        assert!(
+            menu.try_find_by_label(&itinavis::label("legacy.pick"))
+                .is_none()
+        );
+    })
+    .unwrap();
     click("legacy.undo.action", cx);
     click("cancel", cx);
     assert_eq!(raw, fs::read(&path).unwrap());
@@ -858,14 +877,21 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     })
     .unwrap();
     cx.run_until_parked();
-    for (button, mode) in [
-        ("server-open-ssh", Mode::Terminal),
-        ("server-open-files", Mode::Files),
-        ("server-open-many", Mode::Both),
+    for (button, row_button, mode) in [
+        ("server-open-ssh", "server-ssh", Mode::Terminal),
+        ("server-open-files", "server-files", Mode::Files),
+        ("server-open-many", "server-both", Mode::Both),
     ] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.find(button).visible());
+            let action = win.find(button);
+            assert!(action.visible());
+            let count = win.find("server-selection-count").bounds();
+            let rect = action.bounds();
+            assert_eq!(rect.size, win.find((row_button, first)).bounds().size);
+            assert!((rect.center().y - count.center().y).abs() <= px(1.));
+            assert!(rect.left() >= count.right());
+            assert!(rect.right() <= win.find("server-batch").bounds().left());
             win.click(button, cx);
         })
         .unwrap();

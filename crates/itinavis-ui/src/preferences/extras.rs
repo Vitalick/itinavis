@@ -389,13 +389,22 @@ impl Preferences {
     }
 
     fn apply_then(&mut self, win: &mut Window, cx: &mut Context<Self>, action: Item) {
+        self.apply_and_open(win, cx, move |w, win, cx| w.perform(action, win, cx));
+    }
+
+    fn apply_and_open(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+        open: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    ) {
         if !self.apply(win, cx) {
             return;
         }
         let owner = self.owner.clone();
         win.close_dialog(cx);
         win.defer(cx, move |win, cx| {
-            let _ = owner.update(cx, |w, cx| w.perform(action, win, cx));
+            let _ = owner.update(cx, |w, cx| open(w, win, cx));
         });
     }
 
@@ -454,9 +463,15 @@ impl Preferences {
         fields
     }
     pub(super) fn import_page(&self, cx: &Context<Self>) -> Vec<Field> {
+        use crate::assets::IconName;
         let button = |item: Item, title: &'static str| {
             Button::new(("pref-action", item as usize))
                 .small()
+                .icon(if item == Item::Undo {
+                    IconName::Undo2
+                } else {
+                    IconName::FileInput
+                })
                 .label(label(title))
                 .disabled(!item.available())
                 .on_click(cx.listener(move |form, _, win, cx| form.apply_then(win, cx, item)))
@@ -468,13 +483,36 @@ impl Preferences {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(button(Item::Import, "settings.import.read_ini"))
+                    .child(
+                        Button::new("import-ini")
+                            .small()
+                            .icon(IconName::FileInput)
+                            .label(label("settings.import.read_ini"))
+                            .on_click(cx.listener(|form, _, win, cx| {
+                                form.apply_and_open(win, cx, Workspace::import_dialog)
+                            })),
+                    )
                     .child(button(Item::Undo, "import.undo")),
             )
             .labelled(),
             Field::new(
                 "settings.import.connections",
-                div().child(button(Item::ImportXml, "plugins.import_xml")),
+                div()
+                    .flex()
+                    .child(button(Item::ImportXml, "legacy.xml.title")),
+            )
+            .labelled(),
+            Field::new(
+                "settings.import.saved_sessions",
+                div().flex().child(
+                    Button::new("import-sessions-toml")
+                        .small()
+                        .icon(IconName::FileInput)
+                        .label(label("legacy.pick"))
+                        .on_click(cx.listener(|form, _, win, cx| {
+                            form.apply_and_open(win, cx, Workspace::import_server_toml)
+                        })),
+                ),
             )
             .labelled()
             .hint("settings.apply_before_dialog", cx),

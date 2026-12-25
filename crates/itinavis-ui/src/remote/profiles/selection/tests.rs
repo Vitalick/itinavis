@@ -380,6 +380,18 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
         win.click("server-select-all", cx);
         win.render_frame(cx);
         assert_eq!(panel.read(cx).store.read(cx).checked.len(), 3);
+        let count = win.find("server-selection-count").bounds();
+        let panel_bounds = win.find("server-list").bounds();
+        for id in [
+            "server-open-ssh",
+            "server-open-many",
+            "server-open-files",
+            "server-batch",
+        ] {
+            let action = win.find(id).bounds();
+            assert!((action.center().y - count.center().y).abs() <= px(1.));
+            assert!(action.right() <= panel_bounds.right());
+        }
         win.click("server-clear-selection", cx);
         win.render_frame(cx);
         assert!(panel.read(cx).store.read(cx).checked.is_empty());

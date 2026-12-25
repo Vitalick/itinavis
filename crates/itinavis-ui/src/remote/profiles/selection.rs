@@ -406,15 +406,7 @@ impl Manager {
         let hint = label(hint);
         Button::new(key)
             .xsmall()
-            .map(|button| {
-                if single.is_some() {
-                    button.icon(icon)
-                } else if storage {
-                    button.label(label("server.layout.files"))
-                } else {
-                    button.label(mode.short_label())
-                }
-            })
+            .icon(icon)
             .tooltip(hint.clone())
             .accessibility_label(hint)
             .disabled(self.store.read(cx).busy)
@@ -435,74 +427,44 @@ impl Manager {
             .iter()
             .filter(|p| store.checked.contains(&p.id))
             .all(|p| !p.unavailable() && (p.storage.is_some() || channels.files));
+        let count = counts(store.checked.len(), store.checked_groups.len());
+        let actions = ButtonGroup::new("server-open-selected")
+            .when(!storage && channels.terminal, |g| {
+                g.child(self.connect_button("server-open-ssh", None, Mode::Terminal, false, cx))
+            })
+            .when(!storage && channels.both(), |g| {
+                g.child(self.connect_button("server-open-many", None, Mode::Both, false, cx))
+            })
+            .when(can_open_files, |g| {
+                g.child(self.connect_button("server-open-files", None, Mode::Files, storage, cx))
+            })
+            .flex_shrink_0();
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .gap_1()
             .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .items_center()
-                    .flex_wrap()
-                    .child(counts(store.checked.len(), store.checked_groups.len()))
-                    .child(div().flex_1())
+                crate::sidebar_tree::selection_summary("server-selection-count", count)
+                    .when(!store.checked.is_empty(), |d| d.child(actions))
                     .when(!storage && !store.checked.is_empty(), |d| {
                         d.child(
-                            Button::new("server-batch")
-                                .xsmall()
-                                .label(label("server.edit.edit_many"))
-                                .disabled(store.busy)
-                                .on_click(cx.listener(|m, _, win, cx| m.open_batch(win, cx))),
+                            crate::sidebar_tree::action(
+                                "server-batch",
+                                assets::IconName::Pencil,
+                                "server.edit.edit_many",
+                            )
+                            .disabled(store.busy)
+                            .on_click(cx.listener(|m, _, win, cx| m.open_batch(win, cx))),
                         )
                     }),
             )
-            .when(!store.checked.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            ButtonGroup::new("server-open-selected")
-                                .when(!storage && channels.terminal, |g| {
-                                    g.child(self.connect_button(
-                                        "server-open-ssh",
-                                        None,
-                                        Mode::Terminal,
-                                        false,
-                                        cx,
-                                    ))
-                                })
-                                .when(!storage && channels.both(), |g| {
-                                    g.child(self.connect_button(
-                                        "server-open-many",
-                                        None,
-                                        Mode::Both,
-                                        false,
-                                        cx,
-                                    ))
-                                })
-                                .when(can_open_files, |g| {
-                                    g.child(self.connect_button(
-                                        "server-open-files",
-                                        None,
-                                        Mode::Files,
-                                        storage,
-                                        cx,
-                                    ))
-                                }),
-                        )
-                        .when(storage, |d| {
-                            d.child(div().text_xs().child(label(if can_open_files {
-                                "server.selection.files_only"
-                            } else {
-                                "plugins.unavailable"
-                            })))
-                        }),
-                )
+            .when(storage, |d| {
+                d.child(div().text_xs().child(label(if can_open_files {
+                    "server.selection.files_only"
+                } else {
+                    "plugins.unavailable"
+                })))
             })
             .into_any_element()
     }

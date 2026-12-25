@@ -285,7 +285,7 @@ pub(crate) struct Manager {
     store: Entity<Store>,
     anchor: tabs::TabId,
     sidebar: bool,
-    pending_xml: bool,
+    pending_import: Option<legacy::Source>,
     dialog_id: Option<DialogId>,
     chooser_id: Option<DialogId>,
     filter: Filter,
@@ -608,7 +608,7 @@ impl Manager {
             store,
             anchor,
             sidebar,
-            pending_xml: false,
+            pending_import: None,
             dialog_id: None,
             chooser_id: None,
             filter: Filter::All,
@@ -705,8 +705,10 @@ impl Manager {
             if m.sidebar || m.page == Page::Summary {
                 m.selected = state.cursor;
             }
-            if m.pending_xml && !state.busy {
-                m.request_xml(win, cx);
+            if !state.busy
+                && let Some(source) = m.pending_import.take()
+            {
+                m.request_import(source, win, cx);
             }
             cx.notify();
         })

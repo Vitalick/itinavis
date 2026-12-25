@@ -14,7 +14,7 @@ mod xml;
 use entries::{CommandChoice, Entry, Section};
 
 #[derive(Clone, Copy)]
-enum Source {
+pub(super) enum Source {
     Toml,
     Xml,
     Undo,
@@ -592,6 +592,14 @@ s3={bucket="archive",region="us-east-1",use_env_credentials=true}
 
 impl crate::Workspace {
     pub(crate) fn import_server_xml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.import_sessions(Source::Xml, win, cx);
+    }
+
+    pub(crate) fn import_server_toml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.import_sessions(Source::Toml, win, cx);
+    }
+
+    fn import_sessions(&mut self, source: Source, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::Import) {
             self.notice = Some(label("plugins.unavailable"));
             cx.notify();
@@ -603,16 +611,22 @@ impl crate::Workspace {
             self.servers = Some(Manager::sidebar(self, None, win, cx));
         }
         if let Some(manager) = &self.servers {
-            manager.update(cx, |m, cx| m.request_xml(win, cx));
+            manager.update(cx, |m, cx| m.request_import(source, win, cx));
         }
     }
 }
 
 impl Manager {
-    pub(super) fn request_xml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.pending_xml = self.store.read(cx).busy;
-        if !self.pending_xml {
-            self.open_legacy(Source::Xml, win, cx);
+    pub(super) fn request_import(
+        &mut self,
+        source: Source,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.store.read(cx).busy {
+            self.pending_import = Some(source);
+        } else {
+            self.open_legacy(source, win, cx);
         }
     }
 
@@ -635,14 +649,18 @@ impl Manager {
     pub(super) fn legacy_menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let can_undo = self.store.read(cx).can_undo_import;
-        Button::new("legacy-menu")
-            .ghost()
-            .xsmall()
-            .label(label("legacy.menu"))
-            .dropdown_caret(true)
-            .accessibility_label(label("legacy.menu"))
-            .disabled(self.store.read(cx).busy || self.store.read(cx).path.is_none())
-            .dropdown_menu(move |menu, _, _| Self::import_items(menu, &weak, can_undo))
+        crate::sidebar_tree::action(
+            "legacy-menu",
+            crate::assets::IconName::FileInput,
+            "legacy.menu",
+        )
+        .tooltip(format!(
+            "{} · {}",
+            label("legacy.menu"),
+            label("legacy.xml.title")
+        ))
+        .disabled(self.store.read(cx).busy || self.store.read(cx).path.is_none())
+        .dropdown_menu(move |menu, _, _| Self::import_items(menu, &weak, can_undo))
     }
 
     pub(super) fn import_items(
@@ -650,7 +668,7 @@ impl Manager {
         weak: &WeakEntity<Self>,
         can_undo: bool,
     ) -> PopupMenu {
-        for source in [Source::Xml, Source::Toml]
+        for source in [Source::Xml]
             .into_iter()
             .chain(can_undo.then_some(Source::Undo))
         {

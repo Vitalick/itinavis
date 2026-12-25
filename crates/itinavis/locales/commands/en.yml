@@ -50,7 +50,7 @@ snippet:
   cannot_run: "Check the recipients and the availability of the command bar."
   confirm_delete: "Delete the saved command?"
   confirm_delete_many: "Delete the selected commands?"
-  selected: "Selected commands · {count}"
+  selected: "Commands · {count}"
   confirm_multiple: "Send the command to multiple terminals?"
   delete: "Delete"
   draft_busy: "Finish the existing draft before sending to SSH."

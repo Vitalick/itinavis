@@ -103,7 +103,7 @@ For a jump host, select an active SSH tab and open the server list. Click **+** 
 
 Use **Choose key file** in a profile or quick connection to browse for a private SSH key. You can also use a password, a key agent or server prompts. Check the endpoint and fingerprint before answering a challenge. For a saved password or manual access keys, explicitly choose the master password vault or Windows Credential Manager. The vault is bound to the profile and endpoint. Unlock it when needed, clear fields to lock, and use **Forget** before deleting a profile. Back up encrypted files with their profile. A lost master password cannot be recovered.
 
-To migrate a previous profile tree, open **Import > Import sessions.toml** in the server list, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
+To migrate a previous profile tree, open **View > Settings > Import settings** and choose **Import sessions.toml…**, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
 
 ## Terminals, windows and analysis
 
@@ -624,8 +624,10 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 **Work with several saved servers**
 
+In the **Server list** header, the arrow entering a file opens **Import** and the gear opens **Manage**. The pin keeps the list open. Both the server and command lists place **Select all**, **Clear selection** and the trash button above the tree.
+
 1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
-2. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
+2. The count below the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
 3. To move or duplicate profiles, choose **Profiles and folders > Cut** or **Copy**. In the same list, right-click a folder or the empty area at the root and choose **Paste into this folder**. Check the destination. Copies get new IDs, and a number distinguishes duplicate names.
 4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
 5. Under **Search and tree view**, use **Find** to focus the search field. Enter a query and choose **Find next** to cycle through visible matches. **Expand all** and **Collapse all** apply to folders. **Refresh** reloads saved profiles. Choose **By name** or **Manual** and toggle **Show login and address** to check the list layout.
@@ -667,7 +669,7 @@ The connection tab shows the current step, prompts, cancellation and retry optio
 
 Use an unencrypted XML export in UTF-8 or UTF-16 with a byte order mark. The limits are 32 MiB, 4,096 sessions and 2,000 saved commands. Passwords, private keys, scripts, trusted hosts and global application settings stay in the source.
 
-1. In **Server list**, choose **Import > SecureCRT / SecureFX XML…** and open the file. Click **Servers** or **Saved commands** to switch trees. The checkbox beside each button controls the entire tree. Expand folders to select individual entries or check a folder to include its descendants.
+1. In the **Server list** header choose **Import > SecureCRT / SecureFX XML…**, or open **View > Settings > Import settings** and choose **SecureCRT / SecureFX XML…**. Open the file. Click **Servers** or **Saved commands** to switch trees. The checkbox beside each button controls the entire tree. Expand folders to select individual entries or check a folder to include its descendants.
 2. Open **Details** beside a command to read its text and check the destination folder. To import only commands, clear **Servers**. Unchecked servers with unresolved issues do not block the import.
 3. For servers, click **Import settings**. Mark the servers to edit on the left, then choose groups or individual fields and click **Apply**. For example, clear **All terminal appearance settings** to omit fonts, styles and colors together. To change one server, open **Details > Import settings**. Unchecked fields use defaults. Editing fields leaves the server selection intact.
 4. If a name is taken, open **Details** and check **Destination folder**. Enter a name unused by saved or checked entries of the same kind in that folder and click **Rename**, or choose **Skip**. Existing entries stay intact. Commands with the same name and text in the same folder are kept only once.
@@ -762,7 +764,15 @@ The JSON file itself is unencrypted and may show folder paths, server addresses 
 
 ## Import settings
 
-With the **import** plugin enabled, open **View > Settings > Import settings** (on macOS, **Itinavis > Import settings**), then choose **Open INI file…**. On Windows you can enter `%APPDATA%\GHISLER\wincmd.ini` directly. Choose the file and encoding, then select **Read**. Select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
+Enable the **import** plugin and prepare a copy of the source file.
+
+1. Open **View > Settings > Import settings** (on macOS, **Itinavis > Import settings**).
+2. Choose **Open INI file…** for `wincmd.ini`, **SecureCRT / SecureFX XML…** for servers, commands and terminal settings, or **Import sessions.toml…** for saved server profiles.
+3. Check that the INI wizard or the corresponding import preview opens. Review the selected entries before applying changes.
+
+![Import settings with separate INI, SecureCRT / SecureFX XML and sessions.toml choices](images/import-settings-en.png)
+
+For INI files on Windows you can enter `%APPDATA%\GHISLER\wincmd.ini` directly. Choose the file and encoding, then select **Read**. Select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
 
 **Apply** saves a backup and updates display settings, column sets and tab records. Use **View > Settings > Undo last import** (on macOS, **Itinavis > Undo last import**) to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
 
@@ -778,7 +788,7 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
 2. Open **Saved commands** below **Server list** in the sidebar. The list is available even after you close the last tab. In a narrow sidebar the title shortens to **Commands**. You can pin this list, the server list or both.
-3. Click **New** or right-click a command and choose **Edit**. In the dialog, enter a **Folder/Name** like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
+3. Click **New** (the plus in the header) or right-click a command and choose **Edit**. In the dialog, enter a **Folder/Name** like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
 4. In **Command**, place the cursor where a value belongs and click **Insert `{{value}}`**. For example, enter `git -C "{{value}}" status` and `git -C "{{value}}" diff --stat` on separate lines. Under **Label above the `{{value}}` field at run time (optional)**, enter `Folder path`. When you run the command, the label reads `Folder path {{value}}`. Leave it blank to use `Value {{value}}`.
 5. Choose **SH**, **Bash**, **CMD**, **PowerShell** or **Plain text** under **Syntax highlighting**. This changes the editor colors. The recipient determines which shell runs the command.
 6. Click **Save** and confirm if replacing a different entry. The dialog closes. Find the command in the list and click **Show command text** (the eye icon) to check it. To remove an entry, right-click it, choose **Delete** and confirm. Commands are stored in plain text. Keep secrets out of them.
@@ -808,14 +818,16 @@ Scroll the list with the wheel, trackpad or scrollbar. The search field and butt
 **Delete several saved commands**
 
 1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
-2. To select all search results, use the checkbox above the list. It includes matches in collapsed folders. Earlier selections outside the search remain checked. Use **Clear selection** to start over.
-3. Check the count. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
+2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear selection** (**Deselect** in a narrow sidebar) to start over.
+3. Check the count below the tree. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
 
-To keep the commands and put them on the toolbar, use **Pin to top toolbar** instead. When all checked commands are pinned, the same button offers **Unpin from top toolbar**.
+To keep the commands and put them on the toolbar, use **Pin to top toolbar** beside the count instead. When all checked commands are pinned, the same button offers **Unpin from top toolbar**.
+
+![Two servers and two saved commands checked, with counts and actions below each tree](images/sidebar-selection-en.png)
 
 **Review commands from a TOML file**
 
-1. In **Saved commands**, click **Open TOML** next to **New** and select a copy of `sessions.toml` that contains commands.
+1. In **Saved commands**, click **Open TOML** (the arrow entering a file next to the plus in the header) and select a copy of `sessions.toml` that contains commands.
 2. Select a temporary entry marked **TOML** and click **Show command text**. Opening the file leaves saved commands unchanged.
 3. To keep this command, right-click it and choose **Edit**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
 
