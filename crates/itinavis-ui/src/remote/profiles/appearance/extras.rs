@@ -124,10 +124,7 @@ impl Manager {
         }
         let mut options = vec![(None, inherited())];
         options.extend(weights.into_iter().map(|n| (Some(n), weight(n))));
-        let mut group = ButtonGroup::new("server-face-flags")
-            .small()
-            .outline()
-            .disabled(busy);
+        let mut group = ButtonGroup::new("server-face-flags").small().disabled(busy);
         let style = face.unwrap_or_default();
         for (index, (key, enabled)) in [
             ("server.font.italic", style.italic),

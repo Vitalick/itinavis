@@ -38,11 +38,16 @@ impl Dispatch {
     }
 
     fn send_options(&self, cx: &Context<Self>) -> Div {
+        let option = |id: &'static str, title: String, selected: bool| {
+            Button::new(id).label(title).selected(selected).child(
+                gpui_kit::component::Icon::new(IconName::Check)
+                    .xsmall()
+                    .when(!selected, |icon| icon.invisible()),
+            )
+        };
         let shortcut = |id: &'static str, title: &'static str, modified| {
-            Button::new(id)
-                .label(itinavis::shortcut(title))
+            option(id, itinavis::shortcut(title), self.switch_enter == modified)
                 .min_w(rems(3.))
-                .selected(self.switch_enter == modified)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.switch_enter = modified;
                     cx.notify();
@@ -50,9 +55,7 @@ impl Dispatch {
         };
         let stagger = self.stagger_commands(cx);
         let delivery = |id: &'static str, key: &str, sequential| {
-            Button::new(id)
-                .label(label(key))
-                .selected(stagger == sequential)
+            option(id, label(key), stagger == sequential)
                 .tooltip(label("command.dispatch.series_hint"))
                 .on_click(cx.listener(move |s, _, _, cx| {
                     if !s.sending() && s.stagger_commands(cx) != sequential {
@@ -80,7 +83,7 @@ impl Dispatch {
                         .text_color(cx.theme().muted_foreground)
                         .child(title),
                 )
-                .child(buttons.small().compact().outline())
+                .child(buttons.small().compact())
         };
         div()
             .flex_none()

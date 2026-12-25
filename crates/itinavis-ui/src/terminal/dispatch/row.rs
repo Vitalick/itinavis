@@ -1,6 +1,7 @@
 use super::recipients::terminal_count;
 use super::*;
-use gpui_kit::component::{Icon, input::Textarea};
+use gpui_kit::component::Icon;
+use itinavis_ui_components::Textarea;
 
 impl Dispatch {
     fn direct_button(&self, id: &'static str, win: &Window, cx: &Context<Self>) -> Button {
@@ -36,7 +37,7 @@ impl Dispatch {
             } else {
                 "command.dispatch.direct_paused"
             });
-            return div()
+            return itinavis_ui_components::field_style(div(), cx)
                 .id("command-live")
                 .test_support()
                 .role(Role::TextInput)
@@ -54,15 +55,9 @@ impl Dispatch {
                 .h_8()
                 .px_2()
                 .gap_2()
-                .rounded_md()
                 .border_1()
                 .cursor_text()
-                .border_color(if focused {
-                    cx.theme().ring
-                } else {
-                    cx.theme().input
-                })
-                .bg(cx.theme().background)
+                .when(focused, |d| d.border_color(cx.theme().ring))
                 .overflow_hidden()
                 .when(focused, |d| {
                     d.child(

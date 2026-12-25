@@ -1,12 +1,10 @@
 //! An overview is a navigation destination, never a writable file source.
 use super::*;
 use gpui_kit::component::{
-    WindowExt,
-    input::{Input, InputState},
-    progress::Progress,
-    scroll::ScrollableElement,
+    WindowExt, input::InputState, progress::Progress, scroll::ScrollableElement,
 };
 use itinavis_files::drives::Space;
+use itinavis_ui_components::Input;
 
 fn drive_usage(space: Space) -> Option<(Space, f32)> {
     if space.total == 0 {

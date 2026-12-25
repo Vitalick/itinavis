@@ -1,6 +1,7 @@
 //! An edit belongs to one entry, irrespective of how its row is sorted or drawn.
 use super::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
+use itinavis_ui_components::Input;
 use std::ffi::OsStr;
 
 pub(super) struct Editor {

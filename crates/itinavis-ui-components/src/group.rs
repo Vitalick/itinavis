@@ -1,4 +1,4 @@
-use crate::Button;
+use crate::{Button, control};
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, StyleRefinement,
     Styled, Window, div, prelude::FluentBuilder, px,
@@ -6,7 +6,7 @@ use gpui::{
 use gpui_kit::{
     base::LogicalStyledExt,
     component::{
-        Disableable, Selectable, Sizable, Size, StyledExt,
+        ActiveTheme, Disableable, Selectable, Sizable, Size, StyledExt,
         button::{ButtonVariant, ButtonVariants},
     },
 };
@@ -21,7 +21,6 @@ pub struct ButtonGroup {
     variant: Option<ButtonVariant>,
     disabled: bool,
     compact: bool,
-    outline: bool,
 }
 impl ButtonGroup {
     pub fn new(id: impl Into<ElementId>) -> Self {
@@ -33,7 +32,6 @@ impl ButtonGroup {
             variant: None,
             disabled: false,
             compact: false,
-            outline: false,
         }
     }
     pub fn child(mut self, button: Button) -> Self {
@@ -46,10 +44,6 @@ impl ButtonGroup {
     }
     pub fn compact(mut self) -> Self {
         self.compact = true;
-        self
-    }
-    pub fn outline(mut self) -> Self {
-        self.outline = true;
         self
     }
 }
@@ -106,13 +100,21 @@ impl RenderOnce for JoinedButton {
 impl RenderOnce for ButtonGroup {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let n = self.buttons.len();
+        // A single shadow keeps the dividers between adjacent buttons clean.
+        let raised = n > 0
+            && !self.disabled
+            && self.variant.is_none_or(|v| v == ButtonVariant::Default)
+            && self.buttons.iter().all(Button::standard);
         let rtl = gpui_kit::base::LayoutDirection::global(cx).is_rtl();
-        div()
-            .id(self.id)
+        // A column may stretch the outer row. Keep the shadow on the
+        // content-sized strip so it stops at the last button.
+        let buttons = div()
             .flex()
             .flex_row_dir(cx)
             .items_center()
-            .refine_style(&self.style)
+            .when(raised, |group| {
+                control::raised(group.rounded(cx.theme().radius))
+            })
             .children(self.buttons.into_iter().enumerate().map(|(i, b)| {
                 let selected = b.is_selected();
                 let position = if rtl { n - 1 - i } else { i };
@@ -122,13 +124,20 @@ impl RenderOnce for ButtonGroup {
                     .when_some(self.variant, |b, v| b.with_variant(v))
                     .when(self.disabled, |b| b.disabled(true))
                     .when(self.compact, |b| b.compact())
-                    .when(self.outline, |b| b.outline())
+                    .when(raised, Button::joined)
                     .when(position + 1 < n, |b| b.rounded_r_none());
                 if position > 0 {
                     JoinedButton(button.rounded_l_none().border_l_0()).into_any_element()
                 } else {
                     button.into_any_element()
                 }
-            }))
+            }));
+        div()
+            .id(self.id)
+            .flex()
+            .flex_row_dir(cx)
+            .items_center()
+            .refine_style(&self.style)
+            .child(buttons)
     }
 }

@@ -2,14 +2,14 @@ use super::*;
 use gpui_kit::{
     component::{
         Selectable,
-        input::{Editor, EditorState, Input, InputEvent, InputState},
+        input::{Editor, EditorState, InputEvent, InputState},
         menu::PopupMenuItem,
         resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
         scroll::{ScrollableElement, ScrollbarAxis},
     },
     prelude::FluentBuilder,
 };
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{DropdownMenu, Input};
 use itinavis_viewer::document::{Kind, Row, Style};
 use std::{collections::BTreeSet, path::Path};
 

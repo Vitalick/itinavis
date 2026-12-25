@@ -1,6 +1,7 @@
 //! Saved commands, their previews, and explicit run and draft actions.
 use super::*;
-use gpui_kit::component::{Selectable as _, input::Textarea};
+use gpui_kit::component::Selectable as _;
+use itinavis_ui_components::Textarea;
 mod editor;
 #[cfg(test)]
 mod interaction_tests;

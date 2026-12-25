@@ -40,7 +40,8 @@ impl Workspace {
 
     pub(super) fn help_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
         if matches!(cmd, Item::Handbook | Item::Diagnostics) {
-            use gpui_kit::component::input::{Textarea, TextareaState};
+            use gpui_kit::component::input::TextareaState;
+            use itinavis_ui_components::Textarea;
             let text = if cmd == Item::Handbook {
                 if self.settings.language == "ru" {
                     concat!(

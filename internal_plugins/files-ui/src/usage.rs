@@ -1,13 +1,8 @@
 //! A bounded view of a scan. Navigation rechecks paths on the live source.
 use super::*;
-use gpui_kit::component::{
-    WindowExt,
-    input::{Textarea, TextareaState},
-    menu::PopupMenuItem,
-    tooltip::Tooltip,
-};
+use gpui_kit::component::{WindowExt, input::TextareaState, menu::PopupMenuItem, tooltip::Tooltip};
 use itinavis_analysis::{Node, Report, ScanMethod};
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{DropdownMenu, Textarea};
 use std::{collections::HashMap, fmt::Write as _};
 
 mod layout;

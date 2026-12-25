@@ -1,9 +1,7 @@
 use super::*;
 use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::{
-    dialog::DialogFooter,
-    input::{Textarea, TextareaState},
-};
+use gpui_kit::component::{dialog::DialogFooter, input::TextareaState};
+use itinavis_ui_components::Textarea;
 
 impl Shell {
     pub(super) fn paste(&mut self, win: &mut Window, cx: &mut Context<Self>) {

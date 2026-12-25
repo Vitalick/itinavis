@@ -10,6 +10,9 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) fn count_label(count: u64, forms: [&str; 3]) -> String {
     let form = if gpui_kit::component::locale().starts_with("ru") {
         match (count % 100, count % 10) {

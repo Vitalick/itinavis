@@ -1,6 +1,7 @@
 use super::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use itinavis_analysis::search::{Index, Query};
+use itinavis_ui_components::Input;
 const PAGE: usize = 6;
 const KEYS: [&str; 7] = [
     "filter.name_part",

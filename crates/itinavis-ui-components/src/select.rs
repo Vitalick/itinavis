@@ -1,5 +1,5 @@
 use crate::motion::{Pointer, mix};
-use gpui::prelude::FluentBuilder;
+use crate::{control, field_style};
 use gpui::*;
 use gpui_kit::component::{
     ActiveTheme, Sizable,
@@ -52,12 +52,12 @@ where
         let id = ElementId::from(("choice-field", self.state.entity_id()));
         let field = div().id(id.clone()).w_full().min_w_0();
         if self.disabled {
-            return field.child(select);
+            return field.child(select.border_color(control::edge(cx)));
         }
         let (state, [hover, press]) = Pointer::attach(id, window, cx);
         let t = cx.theme();
         let fill = mix(
-            mix(t.input_background(), t.button_hover, hover),
+            mix(control::fill(cx), t.button_hover, hover),
             t.button_active,
             press,
         );
@@ -65,6 +65,10 @@ where
             .on_hover(move |over, _, cx| {
                 Pointer::change(&state, Some(*over), (!*over).then_some(false), cx)
             })
-            .child(select.when(hover > 0. || press > 0., |s| s.bg(fill)))
+            .child(field_style(select, cx).bg(fill).border_color(mix(
+                control::edge(cx),
+                t.input,
+                hover,
+            )))
     }
 }

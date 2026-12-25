@@ -38,9 +38,9 @@ mod visual_check {
 }
 use gpui_kit::component::{
     WindowExt,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
 };
-use itinavis_ui_components::Button;
+use itinavis_ui_components::{Button, Input};
 use std::path::PathBuf;
 use terminal::Shell;
 

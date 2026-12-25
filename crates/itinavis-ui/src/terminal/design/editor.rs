@@ -257,9 +257,9 @@ impl Editor {
         cx.notify();
     }
 
-    fn number(&self, index: usize, key: &'static str) -> impl IntoElement + use<> {
+    fn number(&self, index: usize, key: &'static str, cx: &App) -> impl IntoElement + use<> {
         div().id(key).test_support().w(rems(6.)).child(
-            NumberInput::new(&self.numbers[index])
+            itinavis_ui_components::field_style(NumberInput::new(&self.numbers[index]), cx)
                 .small()
                 .accessibility_label(label(key)),
         )
@@ -717,7 +717,7 @@ impl Editor {
                     row()
                         .flex_wrap()
                         .child(self.swatch(BG, "terminal.design.fill"))
-                        .child(self.number(4, "terminal.design.strength"))
+                        .child(self.number(4, "terminal.design.strength", cx))
                         .child("%")
                         .child(div().w_2())
                         .child(
@@ -746,7 +746,7 @@ impl Editor {
                     d.child(
                         row()
                             .child(label("terminal.design.opacity"))
-                            .child(self.number(3, "terminal.design.opacity")),
+                            .child(self.number(3, "terminal.design.opacity", cx)),
                     )
                 }),
         );

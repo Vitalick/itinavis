@@ -4,9 +4,9 @@ use crate::activity::Status;
 use gpui_kit::component::{
     WindowExt,
     checkbox::Checkbox,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
 };
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{DropdownMenu, Input};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;

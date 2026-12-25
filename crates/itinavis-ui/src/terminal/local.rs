@@ -2,11 +2,12 @@ use super::*;
 use crate::controls::Checkbox;
 use gpui_kit::component::{
     IndexPath,
-    input::{Textarea, TextareaState},
+    input::TextareaState,
     menu::PopupMenu,
     select::{SelectEvent, SelectItem, SelectState},
 };
 use itinavis_local::{Command, Terminal};
+use itinavis_ui_components::Textarea;
 use std::{cell::OnceCell, io, rc::Rc};
 
 mod integration;

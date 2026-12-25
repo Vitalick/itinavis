@@ -52,11 +52,14 @@ In the dark theme, headings such as **Application** are easy to miss. In the lig
 
 **DONE**
 
+Use the button palette, corner radius, border and soft shadow for segmented controls and input fields across the app. Keep the chosen option, keyboard focus and disabled fields distinct in both themes.
+
 Use the same icon and selection conventions in settings and the editor toolbar. Start with **Terminal profiles > Font > Style**. Try a row of independent buttons for **Italic**, **Underline** and **Strikethrough**. Give each a styled letter, a short label and a checkmark when enabled. Show the combined effect in the preview. Keep font weight separate.
 
 Keep **Smooth text** as a separate checkbox below the style buttons. Preserve size, weight, spacing and all other controls even when a mockup omits them. Apply the same conventions to other groups where icons help users recognize the choices. Give each button an accessible name and a visible keyboard focus indicator.
 
 - [x] Windows - 0.5.4 debug, combined all three styles, checked the preview and verified Apply and Cancel with separate weight and smoothing controls.
+- [x] macOS - 0.5.4 debug, checked the shared fill, borders and shadows of buttons, input fields and selectors in both themes. The search field retained keyboard focus.
 
 ### Search and samples in the terminal font picker
 
@@ -137,7 +140,7 @@ Long names in the header and large buttons take up several lines. In the open **
 **Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
 
 - [x] Windows - 0.5.4 debug, verified pane selection while collapsed, keyboard focus, long names, unchanged drafts and restored delivery order. Checked the tree in D3D11 in both languages and both themes.
-- [x] macOS - 0.5.4 debug, checked both button groups in English and Russian in light and dark windows. Verified ⌘↩, the default ↩, repeated selections and restoration of the delivery order.
+- [x] macOS - 0.5.4 debug, checked both button groups in English and Russian in light and dark windows. Verified ⌘↩, the default ↩, repeated selections and restoration of the delivery order. Switching choices moved the checkmark without shifting any button.
 
 ### Choose what to import from SecureCRT XML
 

@@ -1,10 +1,11 @@
 //! Application surfaces on the public Kit button. Kit owns hit testing,
 //! keyboard activation, icons, loading, accessible names and focus rings.
+use crate::control;
 use crate::motion::{Pointer, mix};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, Hsla, InteractiveElement, Interactivity,
-    IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, point,
-    prelude::FluentBuilder, px,
+    IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window,
+    prelude::FluentBuilder,
 };
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable, Size, StyledExt,
@@ -54,7 +55,7 @@ pub struct Button {
     colors: Option<ButtonCustomVariant>,
     disabled: bool,
     loading: bool,
-    outline: bool,
+    joined: bool,
     on_hover: Option<Hover>,
     tooltip: Option<SharedString>,
 }
@@ -69,7 +70,7 @@ impl Button {
             colors: None,
             disabled: false,
             loading: false,
-            outline: false,
+            joined: false,
             on_hover: None,
             tooltip: None,
         }
@@ -78,8 +79,11 @@ impl Button {
         self.colors = Some(colors);
         self
     }
-    pub fn outline(mut self) -> Self {
-        self.outline = true;
+    pub(crate) fn standard(&self) -> bool {
+        self.variant == ButtonVariant::Default && self.colors.is_none()
+    }
+    pub(crate) fn joined(mut self) -> Self {
+        self.joined = true;
         self
     }
     pub fn loading(mut self, loading: bool) -> Self {
@@ -283,16 +287,9 @@ impl Button {
                     t.button_warning_hover,
                     t.button_warning_active,
                 ),
-                _ if self.outline => (
-                    t.input_background(),
-                    t.input,
-                    t.button_foreground,
-                    t.input.opacity(0.5),
-                    t.input.opacity(0.7),
-                ),
                 _ => (
-                    t.button.opacity(0.86),
-                    t.border.opacity(0.58),
+                    control::fill(cx),
+                    control::edge(cx),
                     t.foreground.blend(t.muted_foreground.opacity(0.50)),
                     t.button_hover,
                     t.button_active,
@@ -301,7 +298,7 @@ impl Button {
         };
         let ghost = self.colors.is_none() && self.variant.is_ghost();
         let selected = self.is_selected() || self.is_open();
-        let default = self.colors.is_none() && self.variant == ButtonVariant::Default;
+        let default = self.standard();
         let style = self.inner.style();
         let fill = if selected {
             if ghost { t.secondary_active } else { down }
@@ -367,14 +364,10 @@ impl Button {
                 ButtonVariant::Text | ButtonVariant::Link | ButtonVariant::Custom(_)
             )
         {
-            return (
-                self.inner
-                    .with_variant(self.variant)
-                    .when(self.outline, |b| b.outline()),
-                None,
-            );
+            return (self.inner.with_variant(self.variant), None);
         }
         let selected = self.is_selected() || self.is_open();
+        let normal = self.standard();
         let [rest, hover, press] = self.surfaces(cx);
         let (state, [over, down]) = Pointer::attach(self.id, window, cx);
         let frame = if self.loading {
@@ -389,23 +382,14 @@ impl Button {
             .foreground(frame.ink)
             .hover(frame.fill)
             .active(frame.fill);
-        let normal = self.variant == ButtonVariant::Default && self.colors.is_none();
-        if normal || self.outline {
+        if normal {
             let style = self.inner.style().clone();
             self.inner = self.inner.border_1().refine_style(&style);
         }
         let mut inner = self
             .inner
             .custom(colors)
-            .when(normal && !self.outline, |b| {
-                b.shadow(vec![gpui::BoxShadow {
-                    inset: false,
-                    color: Hsla::black().opacity(0.09),
-                    offset: point(px(0.), px(1.)),
-                    blur_radius: px(3.),
-                    spread_radius: px(0.),
-                }])
-            })
+            .when(normal && !self.joined, control::raised)
             .bg(frame.fill)
             .border_color(frame.edge)
             .text_color(frame.ink);
@@ -418,9 +402,6 @@ impl Button {
             });
         }
         let highlighted = selected || (!self.loading && (over > 0. || down > 0.));
-        (
-            inner,
-            (highlighted && (normal || self.outline)).then_some(frame.edge),
-        )
+        (inner, (highlighted && normal).then_some(frame.edge))
     }
 }

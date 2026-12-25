@@ -1,9 +1,7 @@
 use super::*;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Sizable, WindowExt,
-        button::ButtonVariants,
-        input::{Textarea, TextareaState},
+        ActiveTheme, Disableable, Sizable, WindowExt, button::ButtonVariants, input::TextareaState,
         live_region::LiveRegion,
     },
     prelude::FluentBuilder,
@@ -11,6 +9,7 @@ use gpui_kit::{
 };
 use itinavis::label;
 use itinavis_ui_components::Button;
+use itinavis_ui_components::Textarea;
 use std::sync::Arc;
 
 #[cfg(test)]

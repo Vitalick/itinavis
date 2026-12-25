@@ -1,7 +1,7 @@
 use super::*;
-use gpui_kit::component::input::{MoveDown, MoveUp, Textarea, TextareaState};
+use gpui_kit::component::input::{MoveDown, MoveUp, TextareaState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{DropdownMenu, Textarea};
 
 /// Keep the same footer in views that have no active execution target.
 pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
@@ -699,14 +699,11 @@ impl Workspace {
     pub(crate) fn preview_command_bar(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
         use gpui_kit::component::Icon;
         let field = |text: SharedString| {
-            div()
+            itinavis_ui_components::field_style(div(), cx)
                 .flex_1()
                 .min_w_0()
                 .h_7()
-                .rounded_md()
                 .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().background)
                 .px_2()
                 .text_sm()
                 .line_height(rems(1.625))

@@ -144,7 +144,7 @@ impl Editor {
             .font_picker
             .as_ref()
             .expect("Font tab creates its picker on entry");
-        let family = Select::new(picker)
+        let family = itinavis_ui_components::field_style(Select::new(picker), cx)
             .id("design-family")
             .accessibility_id("design-family")
             .small()
@@ -220,7 +220,7 @@ impl Editor {
                     .child(
                         row()
                             .child(label("terminal.font_size.title"))
-                            .child(self.number(0, "terminal.font_size.title"))
+                            .child(self.number(0, "terminal.font_size.title", cx))
                             .child(label("terminal.font_size.unit")),
                     )
                     .child(
@@ -287,7 +287,7 @@ impl Editor {
                     .flex_wrap()
                     .justify_between()
                     .child(label(key))
-                    .child(self.number(index, key))
+                    .child(self.number(index, key, cx))
             }),
         );
         column().gap_4().child(font).child(styles).child(spacing)

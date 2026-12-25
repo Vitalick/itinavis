@@ -804,6 +804,13 @@ async fn send_options_are_independent_and_reselecting_keeps_the_mode(cx: &mut Te
                 Some(itinavis::shortcut(keys).as_str())
             );
         }
+        let buttons = [
+            "send-enter",
+            "send-modified-enter",
+            "send-simultaneous",
+            "send-series",
+        ];
+        let initial = buttons.map(|id| win.find(id).bounds());
         for (button, modified, sequential) in [
             ("send-enter", false, false),
             ("send-modified-enter", true, false),
@@ -812,6 +819,7 @@ async fn send_options_are_independent_and_reselecting_keeps_the_mode(cx: &mut Te
             ("send-simultaneous", true, false),
         ] {
             win.click(button, cx);
+            assert_eq!(initial, buttons.map(|id| win.find(id).bounds()), "{button}");
             for (id, selected) in [
                 ("send-enter", !modified),
                 ("send-modified-enter", modified),

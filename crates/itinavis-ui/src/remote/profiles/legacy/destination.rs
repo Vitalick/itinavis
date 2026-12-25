@@ -3,8 +3,9 @@
 use super::*;
 use gpui_kit::{
     TestSupportExt,
-    component::input::{Input, InputState, Textarea, TextareaState},
+    component::input::{InputState, TextareaState},
 };
+use itinavis_ui_components::{Input, Textarea};
 
 pub(super) struct Destination {
     owner: WeakEntity<Preview>,

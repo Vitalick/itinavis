@@ -1,6 +1,7 @@
 //! Address editing stays in the pane. A failed LIST leaves the draft and cursor intact.
 use super::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
+use itinavis_ui_components::Input;
 
 pub(super) struct Editor {
     field: Entity<InputState>,

@@ -236,7 +236,6 @@ impl Manager {
     fn key_sources(&self, busy: bool, cx: &Context<Self>) -> ButtonGroup {
         ButtonGroup::new("ssh-key-sources")
             .small()
-            .outline()
             .disabled(busy)
             .child(
                 Button::new("pick-key-file")

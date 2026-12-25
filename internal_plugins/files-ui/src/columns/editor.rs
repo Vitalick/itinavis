@@ -1,11 +1,8 @@
 use super::*;
 use gpui_kit::component::{
-    WindowExt,
-    checkbox::Checkbox,
-    input::{Input, InputState},
-    scroll::ScrollableElement,
+    WindowExt, checkbox::Checkbox, input::InputState, scroll::ScrollableElement,
 };
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{DropdownMenu, Input};
 
 /// Edit a draft. The callback runs only after an explicit confirmation.
 pub fn edit_column_settings(

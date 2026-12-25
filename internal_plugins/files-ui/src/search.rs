@@ -2,9 +2,10 @@
 use super::*;
 use gpui_kit::component::{
     Selectable,
-    input::{Enter, Input, InputState, MoveDown, MoveUp},
+    input::{Enter, InputState, MoveDown, MoveUp},
     scroll::ScrollableElement,
 };
+use itinavis_ui_components::Input;
 mod archives;
 mod content;
 mod form;
