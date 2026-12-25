@@ -45,7 +45,7 @@ pub(super) enum Offer {
     Manual(Version, ReleaseNotes),
 }
 
-pub(super) fn repository_url() -> String {
+pub(crate) fn repository_url() -> String {
     format!("https://github.com/{REPOSITORY}")
 }
 

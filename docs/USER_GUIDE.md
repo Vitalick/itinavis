@@ -41,6 +41,15 @@ The portable ZIP selects its own profile automatically. When running from an ord
 
 On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **Ctrl+Q** or **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings, **⌘M** to minimize the window and **⌘Q** to quit Itinavis. You can cancel quitting if a window has unsaved edits, live sessions or active transfers. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
 
+### Open the project on GitHub
+
+To find the installed version and visit the project, start Itinavis with a browser available.
+
+1. Open **Help > About Itinavis** (**Itinavis > About Itinavis** on macOS).
+2. Click **Repository on GitHub** below the version.
+
+Your browser opens [Vitalick/itinavis](https://github.com/Vitalick/itinavis). The link is available even during an update check.
+
 ### Update Itinavis
 
 Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup and every four hours while the app stays open. Background checks pause while you confirm or download an update. After restarting, choose **Dismiss** on the update result to resume checks.
@@ -67,7 +76,7 @@ The default profile is already outside the app. These steps apply only if you us
 
 ![Release notes and the choice to cancel or install and restart](images/update-en.png)
 
-Itinavis compares stable `vX.Y.Z` versions across release branches. Drafts, Preview builds and release candidates are excluded. **About Itinavis** always links to the [project repository](https://github.com/Vitalick/itinavis).
+Itinavis compares stable `vX.Y.Z` versions across release branches. Drafts, Preview builds and release candidates are excluded.
 
 The app checks GitHub and the **Alternative source** in parallel. Each connection has a two-second timeout. Signature checks and downloads can take longer. If a source lists the installed version or an older one, the app skips the package check. It picks the newest verified version for your installation. If both have that version, the alternative source takes priority. If either source is unavailable, the other can still provide the update.
 

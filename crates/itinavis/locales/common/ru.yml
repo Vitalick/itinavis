@@ -19,7 +19,6 @@ update:
   manual_only: "Доступно только ручное обновление."
   source_failed: "Не удалось проверить источник."
   current: "Доступных обновлений нет."
-  repository: "Репозиторий"
   new_version: "Доступна {version}"
   open_release: "Открыть выпуск"
   open_releases: "Выпуски на GitHub"

@@ -81,12 +81,17 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         );
         assert!(win.find("check-updates").visible());
         assert!(win.find("about-update").visible());
-        assert!(win.find("update-repository").visible());
+        assert!(win.find("about-repository").visible());
+        win.click("about-repository", cx);
         assert!(win.try_find("about-release").is_none());
         assert!(win.find("update-notes").visible());
         win.click("about-update", cx);
     })
     .unwrap();
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/Vitalick/itinavis")
+    );
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -126,7 +131,7 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         assert!(win.try_find("manual-update").is_none());
         assert!(win.try_find("update-notes").is_none());
         assert!(win.try_find("install-update").is_none());
-        assert!(win.find("update-repository").visible());
+        assert!(win.find("about-repository").visible());
         assert!(win.find("about-release").visible());
         cx.set_global(UpdateState::Unavailable("update.profile_in_bundle"));
         cx.refresh_windows();

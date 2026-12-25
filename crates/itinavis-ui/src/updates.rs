@@ -14,6 +14,7 @@ use std::{
 
 mod notification;
 mod releases;
+pub(crate) use releases::repository_url;
 use releases::{CheckPhase, Offer, Source, check};
 #[cfg(test)]
 mod tests;

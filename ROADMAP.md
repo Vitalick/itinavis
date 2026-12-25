@@ -19,9 +19,21 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### GitHub repository in About Itinavis
 
-**IN PROGRESS**
+**CHECKING**
 
 Add a GitHub icon and a [Repository on GitHub](https://github.com/Vitalick/itinavis) link to **About Itinavis**, separate from the update controls. Open the project home page in the browser. Add a short invitation beside the link, for example “If you like Itinavis, give it a star on GitHub.”
+
+### Prevent accidental changes to terminal recipients
+
+**IN PROGRESS**
+
+Keep the send and keyboard icons and underline recipient tabs. Clicking an icon or a compact status dot should work like clicking the tab title. Change recipients through **Recipients** or **Send commands here** in the context menu of selected tabs or a pane.
+
+### Readable icons at 100% scaling
+
+**IN PROGRESS**
+
+Review the icons on an HD display at 100% before taking the guide screenshots. Simplify small shapes and align strokes to pixels, as for the server list buttons. Keep the original artwork on high-density displays.
 
 ### README - a first look at Itinavis
 

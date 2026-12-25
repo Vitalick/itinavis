@@ -19,7 +19,6 @@ update:
   manual_only: "Manual update only."
   source_failed: "Could not check this source."
   current: "No updates available."
-  repository: "Repository"
   new_version: "{version} available"
   open_release: "Open release"
   open_releases: "GitHub releases"

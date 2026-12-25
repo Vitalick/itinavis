@@ -466,7 +466,6 @@ fn installed_message() -> String {
 }
 
 pub(crate) fn render_about_updates(win: &mut Window, cx: &mut App) -> Div {
-    // TODO: Add a public website link next to the repository once the site is ready.
     let notes = release_notes(win, cx);
     let state = cx.try_global::<UpdateState>();
     let message = match state {
@@ -488,23 +487,6 @@ pub(crate) fn render_about_updates(win: &mut Window, cx: &mut App) -> Div {
         .flex()
         .flex_col()
         .gap_3()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_sm()
-                .child(label("update.repository"))
-                .child(
-                    Button::new("update-repository")
-                        .small()
-                        .link()
-                        .compact()
-                        .label(format!("github.com/{REPOSITORY}"))
-                        .tooltip(releases::repository_url())
-                        .on_click(|_, _, cx| cx.open_url(&releases::repository_url())),
-                ),
-        )
         .child(LiveRegion::new("about-update-status", message).text_sm())
         .children(notes)
         .child(

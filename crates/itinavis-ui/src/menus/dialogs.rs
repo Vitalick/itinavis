@@ -1,6 +1,33 @@
 use super::{bars::Launcher, *};
 use gpui_kit::component::{label::Label, scroll::ScrollableElement};
 
+fn render_about_repository(cx: &App) -> Div {
+    let url = updates::repository_url();
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap_1()
+        .pb_3()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(
+            Button::new("about-repository")
+                .link()
+                .compact()
+                .icon(assets::IconName::Github)
+                .label(label("menu.about_repository"))
+                .tooltip(url.clone())
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(label("menu.about_star")),
+        )
+}
+
 impl Workspace {
     pub(super) fn mask_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
         let pane = self.files[&self.active].pane.clone();
@@ -118,6 +145,7 @@ impl Workspace {
                             .id("about-version"),
                     )
                     .child(Label::new(label("menu.about_text")))
+                    .child(render_about_repository(cx))
                     .child(updates::render_about_updates(win, cx));
             }
             let mut rows = div()
