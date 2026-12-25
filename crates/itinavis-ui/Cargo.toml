@@ -88,4 +88,5 @@ rand = "0.10"
 gpui-kit = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]
+png = "0.18"
 itinavis-files-ui = { path = "../../internal_plugins/files-ui", features = ["test-support"] }

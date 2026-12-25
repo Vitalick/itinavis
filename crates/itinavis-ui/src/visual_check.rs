@@ -4,6 +4,7 @@ mod browser;
 mod editor;
 mod fonts;
 mod grid;
+mod guide;
 mod input;
 mod recipients;
 mod strip;

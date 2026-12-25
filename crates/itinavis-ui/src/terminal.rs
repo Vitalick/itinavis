@@ -692,6 +692,11 @@ impl Shell {
         }
     }
 
+    #[cfg(all(test, windows))]
+    pub(crate) fn guide_output(&self) -> String {
+        self.parser.screen().contents()
+    }
+
     pub(crate) fn exited_normally(&self) -> bool {
         self.closed && self.terminal.exit_code().is_some()
     }

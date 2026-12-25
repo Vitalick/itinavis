@@ -25,6 +25,7 @@ param(
     [switch] $CallbackOnly,
     [switch] $WithUI,
     [switch] $WithSudo,
+    [ValidatePattern('^[a-z0-9][a-z0-9-]{0,62}$')] [string] $HostName = 'itinavis-test',
     [ValidateRange(5, 180)] [int] $StartupSeconds = 60
 )
 Set-StrictMode -Version Latest
@@ -81,7 +82,7 @@ try {
     try {
         [Environment]::SetEnvironmentVariable('USER_PASSWORD', $Secret)
         $ArgsForDocker = @(
-            'run', '--detach', '--rm', '--name', $ContainerName,
+            'run', '--detach', '--rm', '--name', $ContainerName, '--hostname', $HostName,
             '--publish', '127.0.0.1::2222/tcp', '--tmpfs', '/config:rw,nosuid,nodev',
             '--env', "USER_NAME=$Login", '--env', 'PASSWORD_ACCESS=true',
             '--env', 'USER_PASSWORD', '--env', 'SUDO_ACCESS=false', $Image
