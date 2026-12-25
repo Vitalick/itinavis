@@ -508,6 +508,18 @@ async fn secondary_press_keeps_edit_and_search_triggers_stable(cx: &mut TestAppC
     }
 }
 
+// Shrink and expand across all three layouts, then change scale at a fixed width.
+const FOOTER_SIZES: &[(f32, f32)] = &[
+    (1600., 1.),
+    (1060., 1.25),
+    (560., 1.5),
+    (336., 2.),
+    (560., 1.25),
+    (760., 1.5),
+    (1600., 2.),
+    (1600., 1.),
+];
+
 #[gpui_kit::test]
 async fn footer_always_describes_the_action_and_key_at_every_width(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
@@ -525,11 +537,13 @@ async fn footer_always_describes_the_action_and_key_at_every_width(cx: &mut Test
         })
         .await
         .unwrap();
-    for width in [1600., 560., 336.] {
+    for &(width, scale) in FOOTER_SIZES {
+        cx.simulate_window_scale_factor_change(window, scale);
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            assert_eq!(win.scale_factor(), scale);
             for &item in Bars::default().entries(Bar::Bottom) {
                 let button = win.find(item.label());
                 let description = button.description().unwrap();
@@ -759,6 +773,9 @@ async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext
                 for &item in keys.entries(Bar::Bottom) {
                     let disabled = count == 0 || (item == Item::Rename && count == 2);
                     let button = win.find(item.label());
+                    let tip = button.description().unwrap();
+                    assert!(tip.starts_with(button.label().unwrap()), "{item:?} {tip}");
+                    assert!(tip.contains(item.shortcut(false)), "{item:?} {tip}");
                     assert_eq!(
                         button.disabled() == Some(true),
                         disabled,
@@ -1246,7 +1263,8 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     })
     .unwrap();
     press(cx, "escape");
-    for width in [1600., 1060., 560., 336., 760., 1600.] {
+    for &(width, scale) in FOOTER_SIZES {
+        cx.simulate_window_scale_factor_change(window, scale);
         cx.simulate_window_resize(window, size(px(width), px(480.)));
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {

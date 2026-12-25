@@ -108,12 +108,12 @@ Use the release position when dragging the edge of the servers and commands side
 
 ### Icons on the bottom and vertical toolbars
 
-**CHECKING**
+**DONE**
 
 Use the same icon for each action on the bottom toolbar, between panes and in the pane menu. Place the icon on the left of the command name and the shortcut on the right. Hide all names when one stops fitting. If any shortcut no longer fits, keep only the icons across the row. Always show the name and assigned shortcut on hover, including the reason when an action is unavailable.
 
-- [ ] Windows - in 0.5.2, check F2–F8 in English and Russian at different window widths and display scales. Check tooltips for enabled and disabled actions.
-- [ ] Linux - in 0.5.2, check all three F2–F8 button layouts while shrinking and widening the window, including tooltips for disabled actions.
+- [x] Windows - 0.5.2, GPUI tests in English and Russian covered widths from 336 to 1600 px at 100%, 125%, 150% and 200% scale. All F2-F8 buttons switched layouts together. Tooltips included the action and key, plus the reason for disabled commands.
+- [x] Linux - 0.5.2, in English and Russian Xvfb windows, narrowing from 1400 to 560 and 336 px hid titles first, then keys. Both returned when widened. The F2 tooltip requested a single item and enabled F3 showed its title and key.
 - [x] macOS - 0.5.2, from 336 to 1400 px the whole row switched together in both languages, with icons on the left and shortcuts on the right. Checked tooltips for enabled and disabled actions, reordered buttons, a command without a shortcut and matching icons between panes.
 
 ### Five main menus
