@@ -1,4 +1,7 @@
 editor:
+  more: "More"
+  undo: "Undo"
+  redo: "Redo"
   close: "Close document"
   confirm_save: "Save changes to this file?"
   dirty: "Unsaved changes will be lost"

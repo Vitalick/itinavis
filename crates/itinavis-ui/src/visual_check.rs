@@ -1,6 +1,7 @@
 //! Manual Windows checks. The snapshot test reads a hidden D3D11 target.
 //! The input test opens one visible sample window and lets Windows paint it.
 mod browser;
+mod editor;
 mod fonts;
 mod grid;
 mod input;
@@ -172,6 +173,7 @@ fn saved_commands_ru() {
 enum Sample {
     Workspace,
     Plugins,
+    Editor(&'static str),
     Fonts(&'static str),
     Recipients(&'static str),
     Servers(&'static str),
@@ -239,7 +241,7 @@ fn workspace_snapshots(sample: Sample) {
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
-            Sample::Fonts(language) => language,
+            Sample::Editor(language) | Sample::Fonts(language) => language,
             Sample::Recipients(language) => {
                 settings.command = true;
                 language
@@ -355,6 +357,9 @@ fn workspace_snapshots(sample: Sample) {
                     });
                 });
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+                if let Sample::Editor(language) = sample {
+                    return editor::check(cx, window, &workspace, &output.join("debug"), language).await;
+                }
                 if let Sample::Recipients(language) = sample {
                     return recipients::check(cx, window, &output.join("debug"), language).await;
                 }

@@ -87,6 +87,10 @@ A server-side S3 copy needs permission to read source tags and complete a multip
 
 ## Editing and comparison
 
+1. Select a text file and press **F4**. With the viewer enabled, use **Preview** and **Edit** on the left of the toolbar to switch views without saving. A checkmark shows the active mode.
+2. Hover over the icons for command names and shortcuts. Narrow the pane and open **More** (the three dots) for actions that no longer fit. Choose **Wrap lines** there or on the toolbar.
+3. Widen the pane. Check that the wrap setting is still marked and the draft is unchanged. Use **Undo** or **Redo** to review edits and **Find** to search the text.
+
 Use **Find regex** to jump to the next match. **Replace all by regex** inserts the replacement literally. An empty replacement removes matches. Undo with Ctrl+Z before saving. Toggle **Wrap lines** to change how both comparison panes display long lines.
 
 **F4** opens the editor in the preview pane. You can also select **Edit** in F3 and switch back to preview an unsaved draft with syntax highlighting. Editing always loads the full document. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** requests confirmation before saving. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.

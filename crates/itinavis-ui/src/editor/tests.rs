@@ -3,6 +3,97 @@ use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt};
 
 #[gpui_kit::test]
+async fn toolbar_keeps_modes_and_moves_commands_without_duplicating_them(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        owner.update(cx, |w, cx| w.edit_document(true, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (width, narrow) in [(780., true), (2360., false), (780., true)] {
+        cx.simulate_window_resize(window, size(px(width), px(780.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let bounds = win.find("editor-toolbar").bounds();
+            let preview = win.find("editor.preview").bounds();
+            for key in ["editor.save", "editor.undo", "editor.find", "editor.close"] {
+                let button = win.find(key).bounds();
+                assert!(
+                    button.right() <= bounds.right(),
+                    "{width} {key} {button:?} {bounds:?}"
+                );
+                assert_eq!(button.top(), preview.top());
+            }
+            assert_eq!(win.try_find("editor.more").is_some(), narrow);
+            assert_eq!(win.try_find("editor.versions.base").is_none(), narrow);
+            if narrow {
+                win.click("editor.more", cx);
+                win.render_frame(cx);
+                let mut menu = win.within("popup-menu");
+                let button = menu.find_by_label(&itinavis::label("editor.wrap"));
+                menu.click(button.path().last().unwrap().clone(), cx);
+            } else {
+                win.click("editor.wrap", cx);
+            }
+            win.render_frame(cx);
+            win.click("editor.preview", cx);
+            win.render_frame(cx);
+            assert_eq!(win.find("editor.preview").bounds(), preview);
+            assert_eq!(win.find("editor.preview").checked(), Some(true));
+            win.click("editor.edit", cx);
+            win.render_frame(cx);
+            assert_eq!(win.find("editor.edit").checked(), Some(true));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let input = cx
+        .update_window(window, |_, win, cx| {
+            let editor = owner.read(cx).editor.clone().unwrap();
+            assert!(!editor.read(cx).tabs[0].wrap);
+            let input = editor.read(cx).tabs[0].input.clone();
+            win.input("test", cx);
+            win.render_frame(cx);
+            assert_eq!(input.read(cx).value().as_ref(), "test");
+            win.click("editor.undo", cx);
+            input
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(input.read(cx).value().is_empty());
+        win.click("editor.find", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(input.read(cx).search_activation_revision() > 0);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn reopening_through_sudo_uses_a_separate_editor_and_writes_through_that_channel(
     cx: &mut TestAppContext,
 ) {

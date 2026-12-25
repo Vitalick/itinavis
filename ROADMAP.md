@@ -154,12 +154,14 @@ The importer currently skips a server if its name is taken in the destination fo
 
 ### Text editor toolbar
 
-**IN PROGRESS**
+**DONE**
 
 Long rows of text buttons take space away from the document when they wrap. Before implementation, compare how rich text editors group actions, show active modes and handle limited space. Mock up **Preview** and **Edit** at wide and narrow widths. Keep the mode switch in the same place in both views.
 
 - Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
 - Group file actions, editing, search and version comparison. Use consistent icon sizes and spacing. Make toggles such as **Wrap lines** show their state even without color. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
+
+- [x] Windows - 0.5.4 debug, D3D11 rendered both languages at eight window widths from 640 to 2360. The mode controls stayed in place. Wrap, undo and search worked after resizing.
 
 ### Disk usage analyzer
 

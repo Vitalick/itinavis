@@ -5,6 +5,7 @@ use std::io;
 mod search;
 #[cfg(test)]
 mod tests;
+mod toolbar;
 
 struct Tab {
     doc: Arc<Document>,
@@ -569,12 +570,6 @@ impl Render for Documents {
         let tab = &self.tabs[self.active];
         let location = tab.doc.file().unwrap_or(&tab.doc.folder);
         let path = location.display_path();
-        let button = |key: &'static str| {
-            Button::new(key)
-                .small()
-                .label(label(key))
-                .disabled(self.busy)
-        };
         let writable = tab.writable();
         let surface = div()
             .size_full()
@@ -616,6 +611,16 @@ impl Render for Documents {
                             .on_click(cx.listener(move |ed, _, win, cx| ed.select(i, win, cx)))
                     })),
             )
+            .child(
+                div()
+                    .h_7()
+                    .flex_shrink_0()
+                    .child(container_query(cx.processor(
+                        |docs, size: Size<Pixels>, win, cx| {
+                            docs.render_toolbar(size.width / win.rem_size(), cx)
+                        },
+                    ))),
+            )
             .when_some(tab.save_error.clone(), |d, error| {
                 d.child(
                     div()
@@ -635,106 +640,9 @@ impl Render for Documents {
                         self.notice.clone()
                     })
                 })
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .child(
-                            button("common.edit")
-                                .on_click(cx.listener(|ed, _, win, cx| ed.toggle_mode(win, cx))),
-                        )
-                        .child(
-                            button("editor.close").on_click(cx.listener(|ed, _, win, cx| {
-                                if ed.close(false, win, cx) {
-                                    cx.emit(Closed);
-                                }
-                            })),
-                        ),
-                )
                 .child(div().flex_1().min_h_0().child(preview.clone()));
         }
         surface
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .flex_wrap()
-                    .when(
-                        itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer),
-                        |d| {
-                            d.child(
-                                button("common.preview").on_click(
-                                    cx.listener(|ed, _, win, cx| ed.toggle_mode(win, cx)),
-                                ),
-                            )
-                        },
-                    )
-                    .child(button("editor.new").on_click(cx.listener(|ed, _, win, cx| {
-                        ed.add(
-                            Document::draft(ed.tabs[ed.active].doc.folder.clone()),
-                            win,
-                            cx,
-                        )
-                    })))
-                    .child(
-                        button("common.open")
-                            .on_click(cx.listener(|ed, _, win, cx| ed.pick(win, cx))),
-                    )
-                    .child(
-                        button("editor.save")
-                            .primary()
-                            .disabled(!writable || self.busy)
-                            .tooltip(itinavis::shortcut("Ctrl+S"))
-                            .on_click(cx.listener(|ed, _, win, cx| ed.save(false, win, cx))),
-                    )
-                    .child(
-                        button("editor.save_as")
-                            .disabled(!writable || self.busy)
-                            .tooltip(itinavis::shortcut("Ctrl+Shift+S"))
-                            .on_click(cx.listener(|ed, _, win, cx| ed.save(true, win, cx))),
-                    )
-                    .child(
-                        button("editor.versions.base")
-                            .on_click(cx.listener(|ed, _, win, cx| ed.compare(false, win, cx))),
-                    )
-                    .child(
-                        button("editor.wrap")
-                            .selected(tab.wrap)
-                            .on_click(cx.listener(|ed, _, win, cx| {
-                                let tab = &mut ed.tabs[ed.active];
-                                tab.wrap = !tab.wrap;
-                                for state in std::iter::once(&tab.input)
-                                    .chain(tab.compare.as_ref().map(|(state, _)| state))
-                                {
-                                    state.update(cx, |s, cx| s.set_soft_wrap(tab.wrap, win, cx));
-                                }
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        button("editor.search.regex")
-                            .on_click(cx.listener(|ed, _, win, cx| ed.regex(false, win, cx))),
-                    )
-                    .when(writable, |d| {
-                        d.child(
-                            button("editor.search.regex_replace")
-                                .on_click(cx.listener(|ed, _, win, cx| ed.regex(true, win, cx))),
-                        )
-                    })
-                    .when(tab.doc.file().is_some(), |d| {
-                        d.child(
-                            button("editor.versions.current")
-                                .on_click(cx.listener(|ed, _, win, cx| ed.compare(true, win, cx))),
-                        )
-                    })
-                    .child(
-                        button("editor.close").on_click(cx.listener(|ed, _, win, cx| {
-                            if ed.close(false, win, cx) {
-                                cx.emit(Closed)
-                            }
-                        })),
-                    ),
-            )
             .child(
                 div()
                     .text_ellipsis_middle()
