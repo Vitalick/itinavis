@@ -33,11 +33,15 @@ Fix how Itinavis launches the installer so Windows displays a UAC prompt when el
 
 ### Special symbols and emoji in the terminal
 
-**IN PROGRESS**
+**CHECKING**
 
 On macOS, the Itinavis shell prompt shows a boxed question mark instead of the Git branch icon before `master`. Some emoji are also missing. Check Powerline symbols, shell font icons, arrows and emoji. Use a suitable installed fallback when the selected font lacks a glyph. Keep adjacent characters aligned to the grid, the cursor in place and the original text intact when copied.
 
 **Verification.** Open the same Git directory in Itinavis and macOS Terminal with the same shell settings, prompt theme and font. Compare the icon before `master` and the prompt separators. In local and SSH terminals, check `AB`, `A🙂B` and `A👩‍💻B` at different font sizes. Compare the copied text with the original.
+
+- [x] Windows - 0.5.3 copied the three strings intact with B in the expected columns through ConPTY (Windows PowerShell, UTF-8) and loopback OpenSSH. Verified the arrow, branch icon and separators in DirectWrite at 12, 20 and 32 px with smoothing on and off.
+- [x] Linux - 0.5.3 in Docker copied all three strings intact with B in the expected columns through a local PTY and OpenSSH.
+- [ ] macOS - compare the Git prompt in Itinavis and macOS Terminal, then check separators, alignment and copying of the three strings in local and SSH terminals at several font sizes.
 
 ### Fewer buttons in all tabs, panes and dialogs
 

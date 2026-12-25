@@ -1,20 +1,52 @@
+use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthChar as _;
-
-// chosen to make the size of the cell struct 32 bytes
-const CONTENT_BYTES: usize = 22;
 
 const IS_WIDE: u8 = 0b1000_0000;
 const IS_WIDE_CONTINUATION: u8 = 0b0100_0000;
-const LEN_BITS: u8 = 0b0001_1111;
+const LEN_BITS: u8 = 0b0011_1111;
+
+// Keep ordinary scrollback cells at 32 bytes. Longer emoji sequences
+// (e.g. families) spill to a bounded buffer only when necessary.
+const INLINE_BYTES: usize = 15;
+const CONTENT_BYTES: usize = LEN_BITS as usize;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Contents {
+    Inline([u8; INLINE_BYTES]),
+    Extended(Box<[u8; CONTENT_BYTES]>),
+}
+
+impl Contents {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Inline(bytes) => bytes,
+            Self::Extended(bytes) => bytes.as_slice(),
+        }
+    }
+
+    fn reserve(&mut self, len: usize) -> &mut [u8] {
+        if let Self::Inline(bytes) = self {
+            if len > INLINE_BYTES {
+                let mut extended = Box::new([0; CONTENT_BYTES]);
+                extended[..INLINE_BYTES].copy_from_slice(bytes);
+                *self = Self::Extended(extended);
+            }
+        }
+        match self {
+            Self::Inline(bytes) => bytes,
+            Self::Extended(bytes) => bytes.as_mut_slice(),
+        }
+    }
+}
 
 /// Represents a single terminal cell.
 #[derive(Clone, Debug, Eq)]
 pub struct Cell {
-    contents: [u8; CONTENT_BYTES],
+    contents: Contents,
     len: u8,
     attrs: crate::attrs::Attrs,
 }
-const _: () = assert!(std::mem::size_of::<Cell>() == 32);
+const _: () = assert!(std::mem::size_of::<Cell>() <= 32);
 
 impl PartialEq<Self> for Cell {
     fn eq(&self, other: &Self) -> bool {
@@ -24,15 +56,14 @@ impl PartialEq<Self> for Cell {
         if self.attrs != other.attrs {
             return false;
         }
-        let len = self.len();
-        self.contents[..len] == other.contents[..len]
+        self.contents.bytes()[..self.len()] == other.contents.bytes()[..self.len()]
     }
 }
 
 impl Cell {
     pub(crate) fn new() -> Self {
         Self {
-            contents: Default::default(),
+            contents: Contents::Inline([0; INLINE_BYTES]),
             len: 0,
             attrs: crate::attrs::Attrs::default(),
         }
@@ -51,31 +82,42 @@ impl Cell {
     pub(crate) fn set(&mut self, c: char, a: crate::attrs::Attrs) {
         self.len = 0;
         self.append_char(0, c);
-        // strings in this context should always be an arbitrary character
-        // followed by zero or more zero-width characters, so we should only
-        // have to look at the first character
         self.set_wide(c.width().unwrap_or(1) > 1);
         self.attrs = a;
     }
 
-    pub(crate) fn append(&mut self, c: char) {
+    pub(crate) fn try_append(&mut self, c: char, zero_width: bool) -> bool {
         let len = self.len();
-        if len >= CONTENT_BYTES - 4 {
-            return;
+        if len + c.len_utf8() > CONTENT_BYTES {
+            return false;
         }
         if len == 0 {
-            self.contents[0] = b' ';
-            self.len += 1;
+            if !zero_width {
+                return false;
+            }
+            self.append_char(0, ' ');
         }
-
-        // we already checked that we have space for another codepoint
+        // Only these emoji continuations have a positive width of their
+        // own. Leave ordinary text and its existing cell widths alone.
+        if !zero_width
+            && !matches!(c, '\u{1f1e6}'..='\u{1f1ff}' | '\u{1f3fb}'..='\u{1f3ff}')
+            && !self.contents().ends_with('\u{200d}')
+        {
+            return false;
+        }
         self.append_char(self.len(), c);
+        if !zero_width && self.contents().graphemes(true).nth(1).is_some() {
+            self.len -= u8::try_from(c.len_utf8()).unwrap();
+            return false;
+        }
+        true
     }
 
     // Writes bytes representing c at start
-    // Requires caller to verify start <= CODEPOINTS_IN_CELL * 4
+    // Requires caller to verify start + c.len_utf8() <= CONTENT_BYTES.
     fn append_char(&mut self, start: usize, c: char) {
-        c.encode_utf8(&mut self.contents[start..]);
+        let bytes = self.contents.reserve(start + c.len_utf8());
+        c.encode_utf8(&mut bytes[start..]);
         self.len += u8::try_from(c.len_utf8()).unwrap();
     }
 
@@ -86,14 +128,12 @@ impl Cell {
 
     /// Returns the text contents of the cell.
     ///
-    /// Can include multiple unicode characters if combining characters are
-    /// used, but will contain at most one character with a non-zero character
-    /// width.
+    /// Can include combining characters or an entire emoji sequence.
     // Since contents has been constructed by appending chars encoded as UTF-8 it will be valid UTF-8
     #[allow(clippy::missing_panics_doc)]
     #[must_use]
     pub fn contents(&self) -> &str {
-        std::str::from_utf8(&self.contents[..self.len()]).unwrap()
+        std::str::from_utf8(&self.contents.bytes()[..self.len()]).unwrap()
     }
 
     /// Returns whether the cell contains any text data.
@@ -116,7 +156,7 @@ impl Cell {
         self.len & IS_WIDE_CONTINUATION != 0
     }
 
-    fn set_wide(&mut self, wide: bool) {
+    pub(crate) fn set_wide(&mut self, wide: bool) {
         if wide {
             self.len |= IS_WIDE;
         } else {

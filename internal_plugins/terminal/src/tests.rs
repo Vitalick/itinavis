@@ -1,6 +1,8 @@
 use super::*;
 use vt100::Parser;
 
+mod symbols;
+
 #[test]
 fn resize_keeps_the_prompt_at_the_bottom_and_restores_history() {
     let mut p = Parser::new(4, 20, 100);

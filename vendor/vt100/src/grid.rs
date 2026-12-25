@@ -693,6 +693,13 @@ impl Grid {
             let mut prev_pos = self.pos;
             self.pos.col = 0;
             let scrolled = self.row_inc_scroll(1);
+            if scrolled > prev_pos.row {
+                // In a one-row viewport the previous row is already history.
+                if let Some(previous) = self.scrollback.back_mut() {
+                    previous.wrap(wrap);
+                }
+                return;
+            }
             prev_pos.row -= scrolled;
             let new_pos = self.pos;
             self.drawing_row_mut(prev_pos.row)

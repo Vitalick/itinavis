@@ -1,5 +1,5 @@
 use crate::term::BufWrite as _;
-use unicode_width::UnicodeWidthChar as _;
+use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 
 const MODE_APPLICATION_KEYPAD: u8 = 0b0000_0001;
 const MODE_APPLICATION_CURSOR: u8 = 0b0000_0010;
@@ -749,21 +749,61 @@ impl Screen {
 
 impl Screen {
     pub(crate) fn text(&mut self, c: char) {
-        let pos = self.grid().pos();
-        let size = self.grid().size();
-        let attrs = self.attrs;
-
         let width = c.width();
-        if width.is_none() && (u32::from(c)) < 256 {
-            // don't even try to draw control characters
+        if width.is_none() && u32::from(c) < 256 {
+            // Don't even try to draw control characters.
             return;
         }
-        let width = width
-            .unwrap_or(1)
-            .try_into()
-            // width() can only return 0, 1, or 2
-            .unwrap();
+        let zero_width = width == Some(0);
+        // Extend before wrapping: a ZWJ sequence may end at the right margin
+        // or arrive one codepoint at a time across multiple parser calls.
+        if !c.is_ascii() && (self.extend_previous(c, zero_width) || zero_width) {
+            return;
+        }
+        let mut glyph = crate::Cell::new();
+        glyph.set(c, self.attrs);
+        self.draw_cell(glyph);
+    }
 
+    fn extend_previous(&mut self, c: char, zero_width: bool) -> bool {
+        let mut pos = self.grid().pos();
+        let size = self.grid().size();
+        let at_start = pos.col == 0;
+        if at_start {
+            if pos.row == 0 || !self.grid().drawing_row(pos.row - 1).unwrap().wrapped() {
+                return false;
+            }
+            pos.row -= 1;
+            pos.col = size.cols;
+        }
+        pos.col -= 1;
+        if self.grid().drawing_cell(pos).unwrap().is_wide_continuation() {
+            pos.col = pos.col.saturating_sub(1);
+        }
+        let cell = self.grid_mut().drawing_cell_mut(pos).unwrap();
+        if !cell.try_append(c, zero_width) {
+            return false;
+        }
+        // A variation selector, modifier or second regional indicator can
+        // turn a narrow base into an emoji. Reuse normal wide-cell drawing
+        // to clear an overwritten neighbor or wrap the whole cluster.
+        if !cell.is_wide() && !at_start && size.cols >= 2 && cell.contents().width() == 2 {
+            let mut glyph = std::mem::replace(cell, crate::Cell::new());
+            glyph.set_wide(true);
+            self.grid_mut().col_dec(1);
+            self.draw_cell(glyph);
+        }
+        true
+    }
+
+    fn draw_cell(&mut self, mut glyph: crate::Cell) {
+        let pos = self.grid().pos();
+        let size = self.grid().size();
+        let attrs = *glyph.attrs();
+        if size.cols == 1 {
+            glyph.set_wide(false);
+        }
+        let width = 1 + u16::from(glyph.is_wide());
         // A wide glyph may wrap with one unused column on the previous row.
         let mut wrap = false;
         if pos.col > size.cols - width {
@@ -783,200 +823,126 @@ impl Screen {
         }
         self.grid_mut().col_wrap(width, wrap);
         let pos = self.grid().pos();
+        if self
+            .grid()
+            .drawing_cell(pos)
+            // pos.row is valid because we assume self.grid().pos() to
+            // always have a valid row value. pos.col is valid because we
+            // called col_wrap() immediately before this, which ensures
+            // that self.grid().pos().col has a valid value.
+            .unwrap()
+            .is_wide_continuation()
+        {
+            let prev_cell = self
+                .grid_mut()
+                .drawing_cell_mut(crate::grid::Pos {
+                    row: pos.row,
+                    col: pos.col - 1,
+                })
+                // pos.row is valid because we assume self.grid().pos() to
+                // always have a valid row value. pos.col is valid because
+                // we called col_wrap() immediately before this, which
+                // ensures that self.grid().pos().col has a valid value.
+                // pos.col - 1 is valid because the cell at pos.col is a
+                // wide continuation character, so it must have the first
+                // half of the wide character before it.
+                .unwrap();
+            prev_cell.clear(attrs);
+        }
 
-        if width == 0 {
-            if pos.col > 0 {
-                let mut prev_cell = self
-                    .grid_mut()
-                    .drawing_cell_mut(crate::grid::Pos {
-                        row: pos.row,
-                        col: pos.col - 1,
-                    })
-                    // pos.row is valid, since it comes directly from
-                    // self.grid().pos() which we assume to always have a
-                    // valid row value. pos.col - 1 is valid because we just
-                    // checked for pos.col > 0.
-                    .unwrap();
-                if prev_cell.is_wide_continuation() {
-                    prev_cell = self
-                        .grid_mut()
-                        .drawing_cell_mut(crate::grid::Pos {
-                            row: pos.row,
-                            col: pos.col - 2,
-                        })
-                        // pos.row is valid, since it comes directly from
-                        // self.grid().pos() which we assume to always have a
-                        // valid row value. we know pos.col - 2 is valid
-                        // because the cell at pos.col - 1 is a wide
-                        // continuation character, which means there must be
-                        // the first half of the wide character before it.
-                        .unwrap();
-                }
-                prev_cell.append(c);
-            } else if pos.row > 0 {
-                let prev_row = self
-                    .grid()
-                    .drawing_row(pos.row - 1)
-                    // pos.row is valid, since it comes directly from
-                    // self.grid().pos() which we assume to always have a
-                    // valid row value. pos.row - 1 is valid because we just
-                    // checked for pos.row > 0.
-                    .unwrap();
-                if prev_row.wrapped() {
-                    let mut prev_cell = self
-                        .grid_mut()
-                        .drawing_cell_mut(crate::grid::Pos {
-                            row: pos.row - 1,
-                            col: size.cols - 1,
-                        })
-                        // pos.row is valid, since it comes directly from
-                        // self.grid().pos() which we assume to always have a
-                        // valid row value. pos.row - 1 is valid because we
-                        // just checked for pos.row > 0. col of size.cols - 1
-                        // is always valid.
-                        .unwrap();
-                    if prev_cell.is_wide_continuation() {
-                        prev_cell = self
-                            .grid_mut()
-                            .drawing_cell_mut(crate::grid::Pos {
-                                row: pos.row - 1,
-                                col: size.cols - 2,
-                            })
-                            // pos.row is valid, since it comes directly from
-                            // self.grid().pos() which we assume to always
-                            // have a valid row value. pos.row - 1 is valid
-                            // because we just checked for pos.row > 0. col of
-                            // size.cols - 2 is valid because the cell at
-                            // size.cols - 1 is a wide continuation character,
-                            // so it must have the first half of the wide
-                            // character before it.
-                            .unwrap();
-                    }
-                    prev_cell.append(c);
-                }
-            }
-        } else {
+        if self
+            .grid()
+            .drawing_cell(pos)
+            // pos.row is valid because we assume self.grid().pos() to
+            // always have a valid row value. pos.col is valid because we
+            // called col_wrap() immediately before this, which ensures
+            // that self.grid().pos().col has a valid value.
+            .unwrap()
+            .is_wide()
+        {
+            let next_cell = self
+                .grid_mut()
+                .drawing_cell_mut(crate::grid::Pos {
+                    row: pos.row,
+                    col: pos.col + 1,
+                })
+                // pos.row is valid because we assume self.grid().pos() to
+                // always have a valid row value. pos.col is valid because
+                // we called col_wrap() immediately before this, which
+                // ensures that self.grid().pos().col has a valid value.
+                // pos.col + 1 is valid because the cell at pos.col is a
+                // wide character, so it must have the second half of the
+                // wide character after it.
+                .unwrap();
+            next_cell.set(' ', attrs);
+        }
+
+        let cell = self
+            .grid_mut()
+            .drawing_cell_mut(pos)
+            // pos.row is valid because we assume self.grid().pos() to
+            // always have a valid row value. pos.col is valid because we
+            // called col_wrap() immediately before this, which ensures
+            // that self.grid().pos().col has a valid value.
+            .unwrap();
+        *cell = glyph;
+        self.grid_mut().col_inc(1);
+        if width > 1 {
+            let pos = self.grid().pos();
             if self
                 .grid()
                 .drawing_cell(pos)
                 // pos.row is valid because we assume self.grid().pos() to
-                // always have a valid row value. pos.col is valid because we
-                // called col_wrap() immediately before this, which ensures
-                // that self.grid().pos().col has a valid value.
-                .unwrap()
-                .is_wide_continuation()
-            {
-                let prev_cell = self
-                    .grid_mut()
-                    .drawing_cell_mut(crate::grid::Pos {
-                        row: pos.row,
-                        col: pos.col - 1,
-                    })
-                    // pos.row is valid because we assume self.grid().pos() to
-                    // always have a valid row value. pos.col is valid because
-                    // we called col_wrap() immediately before this, which
-                    // ensures that self.grid().pos().col has a valid value.
-                    // pos.col - 1 is valid because the cell at pos.col is a
-                    // wide continuation character, so it must have the first
-                    // half of the wide character before it.
-                    .unwrap();
-                prev_cell.clear(attrs);
-            }
-
-            if self
-                .grid()
-                .drawing_cell(pos)
-                // pos.row is valid because we assume self.grid().pos() to
-                // always have a valid row value. pos.col is valid because we
-                // called col_wrap() immediately before this, which ensures
-                // that self.grid().pos().col has a valid value.
+                // always have a valid row value. pos.col is valid because
+                // we called col_wrap() earlier, which ensures that
+                // self.grid().pos().col has a valid value. this is true
+                // even though we just called col_inc, because this branch
+                // only happens if width > 1, and col_wrap takes width
+                // into account.
                 .unwrap()
                 .is_wide()
             {
-                let next_cell = self
+                let next_next_pos = crate::grid::Pos {
+                    row: pos.row,
+                    col: pos.col + 1,
+                };
+                let next_next_cell = self
                     .grid_mut()
-                    .drawing_cell_mut(crate::grid::Pos {
-                        row: pos.row,
-                        col: pos.col + 1,
-                    })
-                    // pos.row is valid because we assume self.grid().pos() to
-                    // always have a valid row value. pos.col is valid because
-                    // we called col_wrap() immediately before this, which
-                    // ensures that self.grid().pos().col has a valid value.
-                    // pos.col + 1 is valid because the cell at pos.col is a
-                    // wide character, so it must have the second half of the
+                    .drawing_cell_mut(next_next_pos)
+                    // pos.row is valid because we assume
+                    // self.grid().pos() to always have a valid row value.
+                    // pos.col is valid because we called col_wrap()
+                    // earlier, which ensures that self.grid().pos().col
+                    // has a valid value. this is true even though we just
+                    // called col_inc, because this branch only happens if
+                    // width > 1, and col_wrap takes width into account.
+                    // pos.col + 1 is valid because the cell at pos.col is
+                    // wide, and so it must have the second half of the
                     // wide character after it.
                     .unwrap();
-                next_cell.set(' ', attrs);
+                next_next_cell.clear(attrs);
+                if next_next_pos.col == size.cols - 1 {
+                    self.grid_mut()
+                        .drawing_row_mut(pos.row)
+                        // we assume self.grid().pos().row is always valid
+                        .unwrap()
+                        .wrap(false);
+                }
             }
-
-            let cell = self
+            let next_cell = self
                 .grid_mut()
                 .drawing_cell_mut(pos)
                 // pos.row is valid because we assume self.grid().pos() to
-                // always have a valid row value. pos.col is valid because we
-                // called col_wrap() immediately before this, which ensures
-                // that self.grid().pos().col has a valid value.
+                // always have a valid row value. pos.col is valid because
+                // we called col_wrap() earlier, which ensures that
+                // self.grid().pos().col has a valid value. this is true
+                // even though we just called col_inc, because this branch
+                // only happens if width > 1, and col_wrap takes width
+                // into account.
                 .unwrap();
-            cell.set(c, attrs);
+            next_cell.clear(crate::attrs::Attrs::default());
+            next_cell.set_wide_continuation(true);
             self.grid_mut().col_inc(1);
-            if width > 1 {
-                let pos = self.grid().pos();
-                if self
-                    .grid()
-                    .drawing_cell(pos)
-                    // pos.row is valid because we assume self.grid().pos() to
-                    // always have a valid row value. pos.col is valid because
-                    // we called col_wrap() earlier, which ensures that
-                    // self.grid().pos().col has a valid value. this is true
-                    // even though we just called col_inc, because this branch
-                    // only happens if width > 1, and col_wrap takes width
-                    // into account.
-                    .unwrap()
-                    .is_wide()
-                {
-                    let next_next_pos = crate::grid::Pos {
-                        row: pos.row,
-                        col: pos.col + 1,
-                    };
-                    let next_next_cell = self
-                        .grid_mut()
-                        .drawing_cell_mut(next_next_pos)
-                        // pos.row is valid because we assume
-                        // self.grid().pos() to always have a valid row value.
-                        // pos.col is valid because we called col_wrap()
-                        // earlier, which ensures that self.grid().pos().col
-                        // has a valid value. this is true even though we just
-                        // called col_inc, because this branch only happens if
-                        // width > 1, and col_wrap takes width into account.
-                        // pos.col + 1 is valid because the cell at pos.col is
-                        // wide, and so it must have the second half of the
-                        // wide character after it.
-                        .unwrap();
-                    next_next_cell.clear(attrs);
-                    if next_next_pos.col == size.cols - 1 {
-                        self.grid_mut()
-                            .drawing_row_mut(pos.row)
-                            // we assume self.grid().pos().row is always valid
-                            .unwrap()
-                            .wrap(false);
-                    }
-                }
-                let next_cell = self
-                    .grid_mut()
-                    .drawing_cell_mut(pos)
-                    // pos.row is valid because we assume self.grid().pos() to
-                    // always have a valid row value. pos.col is valid because
-                    // we called col_wrap() earlier, which ensures that
-                    // self.grid().pos().col has a valid value. this is true
-                    // even though we just called col_inc, because this branch
-                    // only happens if width > 1, and col_wrap takes width
-                    // into account.
-                    .unwrap();
-                next_cell.clear(crate::attrs::Attrs::default());
-                next_cell.set_wide_continuation(true);
-                self.grid_mut().col_inc(1);
-            }
         }
     }
 

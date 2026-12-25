@@ -2,6 +2,7 @@
 //! resolve its printable ASCII glyphs once instead of shaping every changed
 //! number, space and coloured meter in a full-screen application.
 mod aliased;
+mod symbols;
 use super::*;
 use gpui_kit::{LineLayout, ShapedGlyphs, ShapedLine, ShapedRun, StrikethroughStyle};
 use itinavis_terminal::Style as CellStyle;
@@ -175,10 +176,8 @@ struct Faces {
     scale: f32,
     raster: Option<RefCell<aliased::Raster>>,
     glyphs: [Option<Glyphs>; 4],
-    powerline: [[bool; 4]; 4],
+    symbols: RefCell<symbols::Fallbacks>,
 }
-
-const POWERLINE: &str = "\u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3}";
 
 struct Glyphs {
     font: FontId,
@@ -200,7 +199,6 @@ impl Faces {
             .filter(|width| *width > px(0.))
             .unwrap_or(size * 0.63);
         let sample: SharedString = (b' '..=b'~').map(char::from).collect::<String>().into();
-        let mut powerline = [[false; 4]; 4];
         let glyphs = std::array::from_fn(|i| {
             let mut font = font.clone();
             if i & 1 != 0 {
@@ -209,23 +207,11 @@ impl Faces {
             if i & 2 != 0 {
                 font.style = FontStyle::Italic;
             }
-            let id = system.resolve_font(&font);
-            let mut runs = [TextRun {
-                len: POWERLINE.len(),
+            let runs = [TextRun {
+                len: sample.len(),
                 font,
                 ..Default::default()
             }];
-            // A missing glyph can have a valid advance (DirectWrite).
-            // Only keep real glyphs from the chosen face.
-            let symbols = system.shape_line(POWERLINE.into(), size, &runs, None);
-            for run in symbols.runs.iter().filter(|run| run.font_id == id) {
-                for glyph in &run.glyphs {
-                    if glyph.id != GlyphId(0) {
-                        powerline[i][glyph.index / '\u{e0b0}'.len_utf8()] = true;
-                    }
-                }
-            }
-            runs[0].len = sample.len();
             let line = system.shape_line(sample.clone(), size, &runs, None);
             let [run] = line.runs.as_slice() else {
                 return None;
@@ -255,24 +241,28 @@ impl Faces {
             scale: win.scale_factor(),
             raster: None,
             glyphs,
-            powerline,
+            symbols: RefCell::default(),
         }
     }
 }
 
-struct Separator {
+struct Powerline {
     byte: usize,
     symbol: char,
     color: u32,
 }
 
-impl Separator {
+impl Powerline {
     fn paint(&self, cell: Bounds<Pixels>, win: &mut Window) {
         // Match GPUI's background edges even at fractional cell widths.
         let cell = Bounds::from_corners(
             win.pixel_snap_point(cell.origin),
             win.pixel_snap_point(cell.bottom_right()),
         );
+        if self.symbol == '\u{e0a0}' {
+            self.paint_branch(cell, win);
+            return;
+        }
         let (base, tip) = match self.symbol {
             '\u{e0b0}' | '\u{e0b1}' => (cell.left(), cell.right()),
             _ => (cell.right(), cell.left()),
@@ -293,32 +283,35 @@ impl Separator {
             win.paint_path(path, rgb(self.color));
         }
     }
-}
 
-fn reserve_separators(
-    line: &str,
-    range: Range<usize>,
-    supported: [bool; 4],
-    color: u32,
-    text: &mut String,
-    separators: &mut Vec<Separator>,
-) {
-    let start = range.start;
-    for (offset, symbol) in line[range].char_indices() {
-        if !matches!(symbol, '\u{e0b0}'..='\u{e0b3}')
-            || supported[symbol as usize - '\u{e0b0}' as usize]
-        {
-            continue;
+    fn paint_branch(&self, cell: Bounds<Pixels>, win: &mut Window) {
+        let w = cell.size.width;
+        let h = cell.size.height;
+        let left = cell.left() + w * 0.25;
+        let right = cell.left() + w * 0.75;
+        let top = cell.top() + h * 0.23;
+        let bottom = cell.bottom() - h * 0.23;
+        let mut path = PathBuilder::stroke((w * 0.14).max(px(1.)));
+        path.move_to(point(left, top));
+        path.line_to(point(left, bottom));
+        path.move_to(point(left, bottom));
+        path.curve_to(point(right, top), point(right, cell.center().y));
+        if let Ok(path) = path.build() {
+            win.paint_path(path, rgb(self.color));
         }
-        let byte = start + offset;
-        // A figure space reserves the cell and keeps the UTF-8 byte
-        // offsets used by GPUI backgrounds and the VT column map.
-        text.replace_range(byte..byte + symbol.len_utf8(), "\u{2007}");
-        separators.push(Separator {
-            byte,
-            symbol,
-            color,
-        });
+        let radius = w * 0.21;
+        for center in [point(left, top), point(right, top), point(left, bottom)] {
+            win.paint_quad(
+                fill(
+                    Bounds::new(
+                        center - point(radius, radius),
+                        size(radius * 2., radius * 2.),
+                    ),
+                    rgb(self.color),
+                )
+                .corner_radii(radius),
+            );
+        }
     }
 }
 
@@ -399,8 +392,7 @@ impl Frame {
         let mut runs = self.runs.as_slice();
         let mut start = 0;
         let mut y = bounds.top();
-        let mut shaped_runs = Vec::new();
-        let mut separators = Vec::new();
+        let mut shaping = symbols::Row::default();
         for (row_index, line) in self.text.split('\n').enumerate() {
             if y >= bounds.bottom() {
                 break;
@@ -421,17 +413,9 @@ impl Frame {
                     style.is_underlined() || faces.glyphs[index(*style)].is_none()
                 })
             {
-                shaped_runs.clear();
-                let mut text = line.to_owned();
+                let columns = self.columns.get(row_index).map_or(&[][..], Vec::as_slice);
+                shaping.reset(line);
                 for_each_run(start..end, pieces, plain, |range, style| {
-                    reserve_separators(
-                        line,
-                        range.start - start..range.end - start,
-                        faces.powerline[index(style)],
-                        style.foreground(),
-                        &mut text,
-                        &mut separators,
-                    );
                     let mut font = faces.font.clone();
                     if style.is_bold() {
                         font.weight = FontWeight::BOLD;
@@ -439,7 +423,7 @@ impl Frame {
                     if style.is_italic() {
                         font.style = FontStyle::Italic;
                     }
-                    shaped_runs.push(TextRun {
+                    let run = TextRun {
                         len: range.len(),
                         font,
                         color: rgb(style.foreground()).into(),
@@ -455,17 +439,15 @@ impl Frame {
                             thickness: px(1.),
                             ..Default::default()
                         }),
-                    });
+                    };
+                    shaping.push(run, columns, faces, win);
                 });
-                let mut shaped =
-                    win.text_system()
-                        .shape_line(text.into(), faces.size, &shaped_runs, None);
-                let columns = self.columns.get(row_index).map_or(&[][..], Vec::as_slice);
+                let mut shaped = shaping.shape(faces.size, win);
                 align_to_grid(&mut shaped, columns, faces.width);
                 let _ = shaped.paint_background(row.origin, height, TextAlign::Left, None, win, cx);
-                for separator in separators.drain(..) {
-                    let origin = point(row.left() + shaped.x_for_index(separator.byte), y);
-                    separator.paint(Bounds::new(origin, size(faces.width, height)), win);
+                for icon in &shaping.icons {
+                    let origin = point(row.left() + shaped.x_for_index(icon.byte), y);
+                    icon.paint(Bounds::new(origin, size(faces.width, height)), win);
                 }
                 if let Some(raster) = &faces.raster {
                     let mut raster = raster.borrow_mut();
@@ -480,9 +462,16 @@ impl Frame {
                                 .find(|(r, _)| r.contains(&byte))
                                 .map_or(plain, |(_, s)| *s);
                             let ch = shaped.text[g.index..].chars().next().unwrap_or(' ');
+                            // A per-character raster cannot reproduce a shaped
+                            // cluster. Leave its glyphs to the system shaper.
+                            let single = columns.is_empty()
+                                || (g.index == 0 || columns[g.index - 1] != columns[g.index])
+                                    && columns.get(g.index + ch.len_utf8()) != columns.get(g.index);
                             if g.is_emoji {
                                 let _ = win.paint_emoji(at, run.font_id, g.id, faces.size);
-                            } else if !ch.is_whitespace() && !raster.paint(ch, style, at, win) {
+                            } else if !ch.is_whitespace()
+                                && !(single && raster.paint(ch, style, at, win))
+                            {
                                 let _ = win.paint_glyph(
                                     at,
                                     run.font_id,
@@ -604,44 +593,11 @@ fn for_each_run(
 pub(super) mod tests {
     #[cfg(windows)]
     use super::{Appearance, Faces, TextRun, Window};
-    use super::{align_to_grid, cell_columns, reserve_separators};
+    use super::{align_to_grid, cell_columns};
     use gpui_kit::{
         FontId, GlyphId, LineLayout, ShapedGlyph, ShapedGlyphs, ShapedLine, ShapedRun, point, px,
     };
     use std::sync::Arc;
-
-    #[test]
-    fn powerline_fallback_preserves_columns_and_supported_glyphs() {
-        let line = "界e\u{301}\u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3}\u{e0b4}X";
-        let mut parser = vt100::Parser::new(1, 16, 0);
-        parser.process(line.as_bytes());
-        let columns = cell_columns(parser.screen(), 0, line);
-        let mut text = line.to_owned();
-        let mut separators = Vec::new();
-        let start = line.find('\u{e0b0}').unwrap();
-        reserve_separators(
-            line,
-            start..line.len(),
-            [false, true, false, false],
-            0x123456,
-            &mut text,
-            &mut separators,
-        );
-        assert_eq!(text, "界e\u{301}\u{2007}\u{e0b1}\u{2007}\u{2007}\u{e0b4}X");
-        assert_eq!(text.find('X'), line.find('X'));
-        let cells: Vec<_> = separators
-            .iter()
-            .map(|s| (columns[s.byte], s.symbol, s.color))
-            .collect();
-        assert_eq!(
-            cells,
-            [
-                (3, '\u{e0b0}', 0x123456),
-                (5, '\u{e0b2}', 0x123456),
-                (6, '\u{e0b3}', 0x123456)
-            ]
-        );
-    }
 
     #[test]
     fn fallback_graphs_leave_the_next_field_at_its_terminal_column() {
