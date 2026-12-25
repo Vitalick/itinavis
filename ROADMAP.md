@@ -394,7 +394,9 @@ Explore opening a terminal in the selected running Docker container directly fro
 
 **CHECKING**
 
-- [ ] Release host - once the 0.5.0 tag and builds are ready, run `uv run packaging/distribute.py verify v0.5.0` and look for `4 update signatures`. During the release, confirm that `publish` verifies the GitHub draft automatically before making it public.
+- [x] Release host - `uv run packaging/distribute.py verify v0.5.0` on `526a65d` reported `4 update signatures`. SHA-256 matched all eight GitHub assets. All four published signatures passed `--signed-packages` verification.
+- [x] In the test, `publish` downloaded the draft and stopped on a corrupt signature. With valid signatures, publication followed verification.
+- [ ] Release host - at the next release, check the `publish` log for `Verified 4 update signatures and matched all 8 GitHub draft files` before publication. GitHub Actions skipped v0.5.0 and the local publication log was unavailable.
 
 ### Pinch to zoom in a terminal on Windows
 
