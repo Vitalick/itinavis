@@ -122,6 +122,26 @@ impl Layout {
 mod tests {
     use super::*;
     #[test]
+    fn inline_key_names_follow_the_platform_without_changing_english_verbs() {
+        let enter = shortcut("Enter");
+        for language in ["en", "ru"] {
+            for key in [
+                "command.ssh_draft",
+                "command.dispatch.direct_hint",
+                "command.dispatch.send_draft",
+                "search.results.hint",
+                "server.connection.double_click_hint",
+                "terminal.end.reconnect",
+                "transfer.copy.choose_keys",
+            ] {
+                let text = label_in(key, language);
+                assert!(text.contains(&enter), "{key} in {language}: {text}");
+            }
+        }
+        assert!(label_in("ssh.profile.invalid_name", "en").starts_with("Enter "));
+    }
+
+    #[test]
     fn moving_panes_keeps_existing_subtrees_and_display_order() {
         let mut tree = Layout::Pane(3);
         tree.split(3, 5, Axis::Rows);
@@ -161,7 +181,11 @@ pub fn label(key: &str) -> String {
 
 /// Resolve a notice using its owning window's language.
 pub fn label_in(key: &str, language: &str) -> String {
-    let text = rust_i18n::t!(key, locale = language).into_owned();
+    let mut text = rust_i18n::t!(key, locale = language).into_owned();
+    // In English, “Enter” can also be a verb. Translate only explicit key names.
+    if text.contains("{enter_key}") {
+        text = text.replace("{enter_key}", &shortcut("Enter"));
+    }
     if cfg!(target_os = "macos") && text.contains('+') {
         // Inline prose only. Structured keycaps use shortcut() for chords
         // whose macOS binding differs from the original key.

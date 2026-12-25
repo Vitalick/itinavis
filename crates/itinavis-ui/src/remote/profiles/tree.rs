@@ -179,9 +179,10 @@ impl Manager {
             Some(key) => format!("{} · {}", profile.name, label(key)),
             None if storage => profile.name.clone(),
             None => format!(
-                "{} · {} / Enter - {}",
+                "{} · {} / {} - {}",
                 profile.name,
                 label("server.connection.double_click"),
+                itinavis::shortcut("Enter"),
                 primary.list_label()
             ),
         };

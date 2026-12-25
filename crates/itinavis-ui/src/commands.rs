@@ -59,7 +59,11 @@ pub(crate) fn draft_state(win: &mut Window, cx: &mut Context<TextareaState>) -> 
 
 pub(crate) fn newline_button(input: &Entity<TextareaState>) -> Button {
     let input = input.clone();
-    let hint = format!("{} · Shift+Enter", label("command.newline"));
+    let hint = format!(
+        "{} · {}",
+        label("command.newline"),
+        itinavis::shortcut("Shift+Enter")
+    );
     Button::new("command-newline")
         .small()
         .compact()

@@ -82,6 +82,11 @@ mod tests {
     #[test]
     fn mac_keycaps_follow_bindings_and_leave_app_switching_and_quit_available() {
         for (caption, binding, symbols) in [
+            ("Enter", "enter", "↩"),
+            ("Return", "return", "↩"),
+            ("Ctrl+Enter", "cmd-enter", "⌘↩"),
+            ("Shift+Enter", "shift-enter", "⇧↩"),
+            ("Ctrl+Shift+Enter", "cmd-shift-enter", "⇧⌘↩"),
             ("Ctrl+C", "cmd-c", "⌘C"),
             ("Ctrl+Alt+L", "cmd-alt-l", "⌥⌘L"),
             ("Ctrl+Shift+F", "cmd-shift-f", "⇧⌘F"),

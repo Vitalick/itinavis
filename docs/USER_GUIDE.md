@@ -113,7 +113,7 @@ The main window remembers its display, position, size and maximized or full-scre
 
 **Ctrl+Alt+N** opens an empty window ready to receive tabs. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work.
 
-The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Check the recipients before sending. Recipient tabs are underlined at every width. Click the terminal icon to add or remove a recipient. When space runs out, file and terminal icons disappear together. Click the colored dot on a compact terminal tab instead. Green means ready, yellow means waiting, red indicates an error or disconnection and blue indicates unread output. Sending from the field itself requires no confirmation. Send a line to all recipients at once or in order with a 150 ms delay between recipients.
+The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** (**⇧↩** on Mac) or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Check the recipients before sending. Recipient tabs are underlined at every width. Click the terminal icon to add or remove a recipient. When space runs out, file and terminal icons disappear together. Click the colored dot on a compact terminal tab instead. Green means ready, yellow means waiting, red indicates an error or disconnection and blue indicates unread output. Sending from the field itself requires no confirmation. Send a line to all recipients at once or in order with a 150 ms delay between recipients.
 
 **Send input to several terminals**
 
@@ -129,12 +129,12 @@ Open several connected terminals with the command bar visible. In draft mode, ty
 To pick individual recipients and check the delivery modes, follow these steps.
 
 1. Open three connected terminal tabs in one window and start with an empty draft. Click **Recipients** or press **Ctrl+Shift+M**. Right-clicking the bar opens the same controls. Select the first two terminals. Check their highlighted rows and the **2 terminals** heading.
-2. Under **Send with**, choose **Enter** or **Ctrl+Enter** (**⌘Enter** on Mac). Under **Delivery order**, choose **All at once** or **One at a time · 150 ms**. Each group highlights one button. The delay applies only between deliveries of a complete command. Press **Esc**. After restarting, reopen **Recipients** to check that the delivery order was saved.
+2. Under **Send with**, choose **Enter** or **Ctrl+Enter** (**↩** or **⌘↩** on Mac). Under **Delivery order**, choose **All at once** or **One at a time · 150 ms**. Each group highlights one button. The delay applies only between deliveries of a complete command. Press **Esc**. After restarting, reopen **Recipients** to check that the delivery order was saved.
 3. Click **Direct input · off**. Any existing draft goes to the recipients immediately without Enter. When **Direct input · on** and the caret are visible, every keystroke goes straight to the marked terminals. The field stays empty.
 4. Click the indicator on the second tab to remove it, then the indicator on the third to add it. Check the underlines on the first and third tabs. Wide tabs also show keyboard icons. Type `hostname` without Enter. Only those two shells should echo it. The active tab stays in place.
 5. Click inside a terminal to type there alone. **Direct input · paused** indicates that shared input is suspended. Click the shared field to resume, then press **Esc**. The draft stays empty and the recipients remain selected. Text already sent stays in each shell.
 
-![Two selected bash sessions with underlined titles. Enter and sequential delivery at 150 ms intervals are selected](images/recipients-en.png)
+![Two selected bash sessions with underlined titles. Return (↩) and sequential delivery at 150 ms intervals are selected](images/recipients-en.png)
 
 In file tabs, click the path or right-click the bar to open its menu. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
 
@@ -328,7 +328,7 @@ On the first save after an upgrade, Itinavis backs up the old `appearance` file 
 
 The last folder you closed opens first. Each folder gets a tab in the same pane. Once the history is empty, the shortcut leaves the layout unchanged.
 
-**Ctrl+Enter** on Windows and Linux or **⌘Enter** on macOS uses the same action as **Open** in the context menu. On macOS, **Enter** browses a local `.app` folder. On Linux, **Enter** opens a type 2 `.AppImage` as a read-only SquashFS archive without running it. Double-click or use **Open** to launch the application. An AppImage needs execute permission.
+**Ctrl+Enter** on Windows and Linux or **⌘↩** on macOS uses the same action as **Open** in the context menu. On macOS, **Enter** browses a local `.app` folder. On Linux, **Enter** opens a type 2 `.AppImage` as a read-only SquashFS archive without running it. Double-click or use **Open** to launch the application. An AppImage needs execute permission.
 
 Press **Enter** or double-click to run a program or open a file with its default application. **F3** opens the built-in viewer.
 
@@ -384,7 +384,7 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 **Move a running terminal to its own window**
 
 1. Click inside a terminal. The line along the outer edge of the current tab marks the active pane in both terminal and file views. With tabs hidden, look for the line on the pane header. When the command bar has focus, its caret shows where typing goes.
-2. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the terminal. With the strip hidden, **Ctrl+Shift+T** still opens the content menu. On Windows and Linux, press and release **Alt** and choose **File > New tab** with the arrow keys to open a tab in the current pane. Press **Esc** to dismiss the menu and repeat the expand shortcut to restore the panes.
+2. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the terminal. With the strip hidden, **Ctrl+Shift+T** still opens the content menu. On Windows and Linux, press and release **Alt** and choose **File > New tab** with the arrow keys to open a tab in the current pane. Press **Esc** to dismiss the menu and repeat the expand shortcut to restore the panes.
 3. With at least two tabs, drag the terminal outside the window. You can also right-click it and choose **Move to new window**. Scroll back in the new window to check earlier output. The same shell or SSH session stays connected.
 
 **Find the tools for a pane**
@@ -476,7 +476,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
-**Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to see more columns. Press it again to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
+**Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to see more columns. Press it again to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
 
 - The name and extension masks start at `[N]` and `[E]`. Try `[YMD]_[C]_[N-4-]` for the modification date, a counter and the last four characters of the stem. Sort the preview to change the counter order.
 - Use `a|b` and `x|y` to replace two strings together. In regular expressions, use `$1` for the first capture. **Replace whole name** uses just the substituted match. **F2** opens saved presets. **Name list** loads one name per line or sends the list to a text editor that waits until you close the file.
@@ -499,7 +499,7 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
-Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Disk usage**. Press **Ctrl+Shift+Enter** (**⇧⌘Enter** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
+Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Disk usage**. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -848,7 +848,7 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
-- Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘Enter** on macOS) to expand it or restore the previous layout without restarting the shell.
+- Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘↩** on macOS) to expand it or restore the previous layout without restarting the shell.
 - **Show files here** (Ctrl+Shift+F) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
 - In the file pane, use **cd here** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
 - Paste into the terminal with **Ctrl+Shift+V** or **Shift+Insert** on Windows and Linux, **⌘V** on macOS, or **Paste** in the context menu. **Ctrl+V** goes to the shell. A single line is pasted directly. A line break, including one at the end, opens an editable preview. **Paste** starts focused, so Enter confirms immediately. Click the text to edit it or press Esc to cancel.

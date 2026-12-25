@@ -257,7 +257,7 @@ search:
     copy: "Copy full path"
     copy_all: "Copy paths of all visible results"
     filter: "Filter results"
-    hint: "Click a result or use ↑ ↓ and Enter to show it in the file pane."
+    hint: "Click a result or use ↑ ↓ and {enter_key} to show it in the file pane."
     missing: "The item is no longer in this folder"
     name: "Name"
     panel_toggle: "Collapse or expand search results"

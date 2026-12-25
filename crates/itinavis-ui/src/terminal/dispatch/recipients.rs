@@ -40,7 +40,8 @@ impl Dispatch {
     fn send_options(&self, cx: &Context<Self>) -> Div {
         let shortcut = |id: &'static str, title: &'static str, modified| {
             Button::new(id)
-                .label(title)
+                .label(itinavis::shortcut(title))
+                .min_w(rems(3.))
                 .selected(self.switch_enter == modified)
                 .on_click(cx.listener(move |s, _, _, cx| {
                     s.switch_enter = modified;
@@ -93,15 +94,7 @@ impl Dispatch {
                 "command.dispatch.send_key",
                 ButtonGroup::new("send-key")
                     .child(shortcut("send-enter", "Enter", false))
-                    .child(shortcut(
-                        "send-modified-enter",
-                        if cx.platform_info().is_mac() {
-                            "⌘Enter"
-                        } else {
-                            "Ctrl+Enter"
-                        },
-                        true,
-                    )),
+                    .child(shortcut("send-modified-enter", "Ctrl+Enter", true)),
             ))
             .child(setting(
                 "command.dispatch.delivery",

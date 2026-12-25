@@ -17,7 +17,7 @@ terminal:
     ssh_connection: "SSH connection closed. The server provided no reason or exit code."
     ssh_server: "The server closed the SSH connection"
     ssh_error: "SSH connection closed"
-    reconnect: "Press Enter to reconnect."
+    reconnect: "Press {enter_key} to reconnect."
     timeout: "Connection timed out"
     stream: "Connection closed. No reason was reported."
     stream_error: "Connection closed"

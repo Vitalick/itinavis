@@ -58,7 +58,7 @@ transfer:
   copy:
     attrs: "Preserve supported attributes and permissions"
     choose_folder: "Choose a destination pane"
-    choose_keys: "Use the arrow keys to select, Enter to continue, Esc to cancel"
+    choose_keys: "Use the arrow keys to select, {enter_key} to continue, Esc to cancel"
     copy_pending: "Copying will start when the selected items have been checked."
     dest_folder: "Folder"
     incomplete: "Some items were left in place"

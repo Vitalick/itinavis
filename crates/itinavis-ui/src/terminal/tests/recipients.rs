@@ -795,10 +795,15 @@ async fn send_options_are_independent_and_reselecting_keeps_the_mode(cx: &mut Te
     tabs.act(cx, |win, cx| {
         win.click("command-targets", cx);
         let mac = cx.platform_info().is_mac();
-        assert_eq!(
-            win.find("send-modified-enter").label(),
-            Some(if mac { "⌘Enter" } else { "Ctrl+Enter" })
-        );
+        for (id, keys) in [
+            ("send-enter", "Enter"),
+            ("send-modified-enter", "Ctrl+Enter"),
+        ] {
+            assert_eq!(
+                win.find(id).label(),
+                Some(itinavis::shortcut(keys).as_str())
+            );
+        }
         for (button, modified, sequential) in [
             ("send-enter", false, false),
             ("send-modified-enter", true, false),
