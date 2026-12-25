@@ -21,10 +21,13 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
 
 ## Features
 
+[Terminals](#terminals) · [Files and transfers](#files-and-transfers) · [Tabs, panes and windows](#tabs-panes-and-windows)
+
+### Terminals
+
+Open a local shell or connect over SSH, Telnet (with or without TLS) or raw TCP. You can also use serial ports, local pipes and sockets.
+
 <table>
-<tr>
-  <th colspan="2" align="left">Terminals<br><sub>Local shells, SSH, Telnet with or without TLS, TCP, serial ports, local pipes and sockets</sub></th>
-</tr>
 <tr>
   <td width="50%" valign="top">
     <strong><a href="docs/USER_GUIDE.md#run-a-command-on-several-servers">Send a command to several terminals</a></strong>
@@ -61,11 +64,15 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
     </picture>
   </td>
 </tr>
+</table>
+
+### Files and transfers
+
+Work with local folders, SFTP, WebDAV and S3 side by side. FTP, FTPS, direct HTTPS links and configured rclone remotes are read-only. Plain HTTP works only on localhost.
+
+<table>
 <tr>
-  <th colspan="2" align="left">Files and transfers<br><sub>Local folders, SFTP, FTP, FTPS, WebDAV, HTTP, HTTPS and S3</sub></th>
-</tr>
-<tr>
-  <td valign="top">
+  <td width="50%" valign="top">
     <strong><a href="docs/USER_GUIDE.md#copy-a-file-to-a-server">Copy a file over SFTP</a></strong>
     <p>Select <code>website.zip</code> on the left and press <kbd>F5</kbd>. Check the server folder on the right and confirm the copy.</p>
     <picture>
@@ -73,7 +80,7 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
       <img src="docs/images/sftp-copy-demo-en.png" width="100%" alt="Selecting the file, confirming the destination and watching the transfer in Operations">
     </picture>
   </td>
-  <td valign="top">
+  <td width="50%" valign="top">
     <strong><a href="docs/USER_GUIDE.md#preview-files-over-sftp">Quick preview over SFTP</a></strong>
     <p>Press <kbd>Ctrl</kbd>+<kbd>Q</kbd> and move through the list. The next pane shows the selected file.</p>
     <picture>
@@ -110,11 +117,15 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
     </picture>
   </td>
 </tr>
+</table>
+
+### Tabs, panes and windows
+
+Arrange folders and terminals side by side or spread them across windows. Moving a tab keeps its folder open or its terminal session running.
+
+<table>
 <tr>
-  <th colspan="2" align="left">Tabs, panes and windows<br><sub>Rearrange your workspace without interrupting open sessions.</sub></th>
-</tr>
-<tr>
-  <td valign="top">
+  <td width="50%" valign="top">
     <strong><a href="docs/USER_GUIDE.md#move-a-tab-into-a-new-pane">Split the window in two</a></strong>
     <p>Drag a tab to the bottom or side of a pane. The session stays open and your command recipients stay selected.</p>
     <picture>
@@ -122,7 +133,7 @@ Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully
       <img src="docs/images/tab-drag-demo-en.png" width="100%" alt="The bash (1) tab becomes the lower pane. Both recipients stay underlined.">
     </picture>
   </td>
-  <td valign="top">
+  <td width="50%" valign="top">
     <strong><a href="docs/USER_GUIDE.md#turn-four-tabs-into-four-panes">Arrange four tabs in a grid</a></strong>
     <p>Drag one tab to the right edge. Drop another at the bottom of each column to see all four folders at once.</p>
     <picture>
