@@ -7,7 +7,7 @@ use std::io;
 
 #[cfg(test)]
 mod tests;
-mod windows;
+pub(crate) mod windows;
 
 pub(super) fn active() -> bool {
     windows::elevated()

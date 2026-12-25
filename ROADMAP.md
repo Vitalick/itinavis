@@ -19,7 +19,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### UAC prompt for all-users updates on Windows
 
-**IN PROGRESS**
+**CHECKING**
 
 On an installation set up **For all users**, the update from 0.5.1 to 0.5.2 failed again with Windows Installer error `1639` (“Invalid command line argument”). Selecting **Install and restart** did not bring up a UAC prompt. The installed version, 0.5.1, supplies the MSI arguments. The fix for paths containing spaces applies to updates started from 0.5.2 or later.
 
@@ -28,6 +28,8 @@ Fix how Itinavis launches the installer so Windows displays a UAC prompt when el
 - [x] Windows Sandbox - the `0.5.1-test` build with the corrected updater from `a5ee884` updated to 0.5.2 from `C:\Program Files\Itinavis` without error `1639`. The SSH plugin, shortcuts and taskbar pin were preserved. Itinavis was already running as administrator, so the UAC prompt could not be tested.
 - [ ] Windows - after error `1639` on an all-users installation of 0.5.1, run the 0.5.3 MSI manually. Check that the update preserves the installation folder, all-users scope and shortcuts.
 - [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
+- [x] Windows - 19 updater tests passed on 0.5.3, including spaces and Cyrillic in paths, installation scope and package signatures.
+- [ ] Windows - from an unelevated all-users installation of 0.5.3, decline and then accept UAC for a newer signed release. Expect 0.5.3 to reopen after cancellation and the new version to start with normal privileges after approval.
 
 ### Special symbols and emoji in the terminal
 

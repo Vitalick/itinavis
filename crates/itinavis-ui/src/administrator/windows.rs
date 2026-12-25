@@ -10,7 +10,7 @@ use std::{
         fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
     sync::OnceLock,
     time::{Duration, Instant},
@@ -233,9 +233,19 @@ pub(super) fn relaunch(data: Vec<u8>, hwnd: isize) -> io::Result<()> {
     let key = random_key()?;
     let pipe = create_pipe(&key)?;
     let path = env::current_exe()?;
+    let process = launch_elevated(&path, OsStr::new(&format!("{FLAG} {key}")), hwnd)?;
+    deliver(pipe, &process, &data)
+}
+
+/// Only for trusted executables and parameters constructed by Itinavis.
+pub(crate) fn launch_elevated(
+    path: &Path,
+    parameters: &OsStr,
+    hwnd: isize,
+) -> io::Result<OwnedHandle> {
     let exe = wide(path.as_os_str());
     let cwd = wide(path.parent().ok_or(ErrorKind::InvalidInput)?.as_os_str());
-    let params = wide(OsStr::new(&format!("{FLAG} {key}")));
+    let params = wide(parameters);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
@@ -247,8 +257,7 @@ pub(super) fn relaunch(data: Vec<u8>, hwnd: isize) -> io::Result<()> {
         nShow: SW_SHOWNORMAL,
         ..Default::default()
     };
-    // SAFETY: only this executable and an internally generated nonce are passed
-    // to the shell. No path from a file, profile or remote host is a command.
+    // SAFETY: all three terminated strings remain live through the synchronous call.
     unsafe {
         // Some shell extensions require COM. Balance only successful calls on
         // this worker, including S_FALSE if its apartment already existed.
@@ -263,8 +272,7 @@ pub(super) fn relaunch(data: Vec<u8>, hwnd: isize) -> io::Result<()> {
         return Err(ErrorKind::NotConnected.into());
     }
     // SAFETY: SEE_MASK_NOCLOSEPROCESS transfers the returned handle to us.
-    let process = unsafe { OwnedHandle::from_raw_handle(info.hProcess) };
-    deliver(pipe, &process, &data)
+    Ok(unsafe { OwnedHandle::from_raw_handle(info.hProcess) })
 }
 
 fn deliver(mut pipe: File, process: &impl AsRawHandle, data: &[u8]) -> io::Result<()> {

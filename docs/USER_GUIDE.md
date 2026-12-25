@@ -57,7 +57,7 @@ The default profile is already outside the app. These steps apply only if you us
 
 1. On macOS, open **Itinavis > About Itinavis**. On Windows and Linux, open **Help > About Itinavis**. Check the installed version and click **Check for updates**.
 2. Click **Update to 0.5.1** next to Search or in **About Itinavis**. Review **What’s new in 0.5.1**. You can scroll and copy the text. GitHub provides the full description in both languages. The primary server provides notes in your interface language, with English as a fallback. If the release has no notes, the dialog says so.
-3. Choose **Cancel** to return without downloading the package. When ready, save your work, finish transfers and close active sessions. Choose **Install and restart** to download and verify the package. Windows may request administrator rights for an all-users installation.
+3. Choose **Cancel** to return without downloading the package. When ready, save your work, finish transfers and close active sessions. Choose **Install and restart** to download and verify the package. For an all-users installation, Windows may ask for administrator approval. When updating from 0.5.3 or later, approve the installer prompt to proceed. If you decline, the current version reopens. You can start Itinavis with normal privileges.
 4. After the automatic restart, look for **Itinavis was updated to 0.5.1.** The app checks the running version before showing this message. Choose **Dismiss**. Verify the version in **About Itinavis** and your selection in **Settings > Plugins**. The installation location and profile stay the same.
 
 ![Release notes and the choice to cancel or install and restart](images/update-en.png)

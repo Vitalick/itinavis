@@ -1,6 +1,21 @@
 use super::*;
-use std::os::windows::{fs::MetadataExt, process::CommandExt};
+use std::{
+    ffi::OsString,
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+        io::AsRawHandle,
+        process::CommandExt,
+    },
+};
 use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+use windows_sys::Win32::{
+    Foundation::WAIT_OBJECT_0,
+    System::{
+        SystemInformation::GetSystemDirectoryW,
+        Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+    },
+};
 
 pub(super) struct Native;
 const PORTABLE: &str = "x86_64-pc-windows-msvc.portable.zip";
@@ -23,22 +38,69 @@ fn msi_machine(folder: &Path) -> Option<bool> {
         })
 }
 
-fn msi_update_command(package: &Path, machine: bool) -> io::Result<Command> {
-    let system = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
-    let mut installer = Command::new(PathBuf::from(system).join(r"System32\msiexec.exe"));
-    installer
-        .arg("/i")
-        .arg(package)
-        .args(["/qb!", "/norestart"])
-        .creation_flags(0x08000000);
-    if machine {
-        // ALLUSERS=1 is sufficient. A trailing MSIINSTALLPERUSER= consumes
-        // MSI's CURRENTDIRECTORY and fails with 1639 when it contains spaces.
-        installer.arg("ALLUSERS=1");
-    } else {
-        installer.args(["ALLUSERS=2", "MSIINSTALLPERUSER=1"]);
+fn system_installer() -> io::Result<PathBuf> {
+    // Resolve the executable independently of the caller's environment and PATH.
+    let mut buffer = [0; 512];
+    // SAFETY: the length is in UTF-16 units and covers the writable array.
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if len == 0 {
+        return Err(io::Error::last_os_error());
     }
-    Ok(installer)
+    if len >= buffer.len() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(PathBuf::from(OsString::from_wide(&buffer[..len])).join("msiexec.exe"))
+}
+
+fn msi_parameters(package: &Path, machine: bool) -> io::Result<OsString> {
+    if !package.is_absolute()
+        || !package
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("msi"))
+        || package
+            .as_os_str()
+            .encode_wide()
+            .any(|c| matches!(c, 0 | 34))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut parameters = OsString::from("/i \"");
+    parameters.push(package);
+    // A trailing empty MSIINSTALLPERUSER= consumes CURRENTDIRECTORY and
+    // fails with 1639 for paths containing spaces.
+    parameters.push(if machine {
+        "\" /qb! /norestart ALLUSERS=1"
+    } else {
+        "\" /qb! /norestart ALLUSERS=2 MSIINSTALLPERUSER=1"
+    });
+    Ok(parameters)
+}
+
+fn run_msi(package: &Path, machine: bool) -> io::Result<u32> {
+    let exe = system_installer()?;
+    let parameters = msi_parameters(package, machine)?;
+    if !machine {
+        return Command::new(exe)
+            .raw_arg(parameters)
+            .creation_flags(0x08000000)
+            .status()?
+            .code()
+            .map(|code| code as u32)
+            .ok_or_else(|| io::ErrorKind::UnexpectedEof.into());
+    }
+    // Keep the worker (and the restarted application) at the original level.
+    // Declining consent returns an error to Job::apply, which reopens the old version.
+    let process = crate::administrator::windows::launch_elevated(&exe, &parameters, 0)?;
+    let mut code = 0;
+    // SAFETY: the owned process handle outlives both calls and code is writable.
+    unsafe {
+        if WaitForSingleObject(process.as_raw_handle(), INFINITE) != WAIT_OBJECT_0
+            || GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(code)
 }
 
 impl Platform for Native {
@@ -104,8 +166,8 @@ impl Platform for Native {
             return portable(root, package);
         }
         let machine = msi_machine(root).ok_or(io::ErrorKind::NotFound)?;
-        let result = msi_update_command(package, machine)?.status()?;
-        if matches!(result.code(), Some(0 | 3010)) {
+        let result = run_msi(package, machine)?;
+        if matches!(result, 0 | 3010) {
             Ok(())
         } else {
             Err(io::Error::other(format!("Windows Installer {result}")))
@@ -209,17 +271,19 @@ mod tests {
     #[test]
     fn msi_update_keeps_the_scope_and_passes_the_package_as_one_argument() {
         let package = r"C:\Test User\Обновление Itinavis.msi";
+        let exe = system_installer().unwrap();
+        assert!(exe.is_absolute() && exe.is_file() && exe.ends_with("msiexec.exe"));
         for (machine, properties) in [
-            (true, &["ALLUSERS=1"][..]),
-            (false, &["ALLUSERS=2", "MSIINSTALLPERUSER=1"][..]),
+            (true, "ALLUSERS=1"),
+            (false, "ALLUSERS=2 MSIINSTALLPERUSER=1"),
         ] {
-            let command = msi_update_command(Path::new(package), machine).unwrap();
-            let mut args = command.get_args();
             assert_eq!(
-                args.by_ref().take(4).collect::<Vec<_>>(),
-                ["/i", package, "/qb!", "/norestart"]
+                msi_parameters(Path::new(package), machine).unwrap(),
+                OsString::from(format!("/i \"{package}\" /qb! /norestart {properties}"))
             );
-            assert_eq!(args.collect::<Vec<_>>(), properties);
+        }
+        for invalid in ["relative.msi", "C:\\a\0b.msi", "C:\\a\" b.msi", "C:\\dir\\"] {
+            assert!(msi_parameters(Path::new(invalid), true).is_err());
         }
     }
 
