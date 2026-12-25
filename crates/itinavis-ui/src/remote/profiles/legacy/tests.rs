@@ -5,6 +5,8 @@ use gpui_kit::{TestAppContext, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
+mod commands;
+
 fn normal_font_xml() -> String {
     let mut font = [0; 96];
     font[..4].copy_from_slice(&(-17_i32).to_le_bytes());

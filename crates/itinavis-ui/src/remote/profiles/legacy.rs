@@ -30,8 +30,9 @@ use crate::commands::buttons;
 use crate::controls::Checkbox;
 use crate::settings::Settings;
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollStrategy, Styled,
-    UniformListScrollHandle, WeakEntity, Window,
+    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    ScrollStrategy, StatefulInteractiveElement, Styled, UniformListScrollHandle, WeakEntity,
+    Window,
     component::{
         ActiveTheme, Disableable, Sizable, WindowExt,
         button::ButtonVariants,
@@ -142,6 +143,21 @@ struct Choice {
 }
 
 impl Choice {
+    fn named_issue(&self) -> Option<String> {
+        let reason = self.issue_label()?;
+        let name = if self.name.is_empty() {
+            label("legacy.review.unnamed")
+        } else {
+            self.name.clone()
+        };
+        let path = if self.group.is_empty() {
+            name
+        } else {
+            format!("{}/{name}", self.group)
+        };
+        Some(format!("{path} - {reason}"))
+    }
+
     fn issue_label(&self) -> Option<String> {
         self.reason.map(|key| match self.report.missing {
             Some(plugin) => format!("{plugin} · {}", label(key)),
@@ -167,6 +183,8 @@ struct Plan {
     xml: bool,
     excluded: Vec<String>,
     unknown_sections: usize,
+    commands: Vec<(String, String)>,
+    import_commands: bool,
     skipped_commands: usize,
     ids: BTreeSet<uuid::Uuid>,
 }
@@ -730,30 +748,58 @@ impl Manager {
             };
             let mut settings = owner.read(cx).settings.clone();
             plan.link_designs(&mut next.profiles[base.profiles.len()..], &mut settings);
-            if settings.terminal_profiles != owner.read(cx).settings.terminal_profiles {
+            let designs_changed =
+                settings.terminal_profiles != owner.read(cx).settings.terminal_profiles;
+            if designs_changed || plan.import_commands {
                 let Some(path) = store.path.clone() else {
                     return;
                 };
-                let result =
-                    super::ServerImport::save_profiles_with(path, base.clone(), next, || {
-                        settings.save()
-                    });
+                let commands_path = path.with_file_name("terminal-commands.json");
+                let mut error = "ssh.profile.write_error";
+                let result = super::ServerImport::save_profiles_with(
+                    path.clone(),
+                    base.clone(),
+                    next,
+                    || {
+                        let save_settings = || {
+                            if designs_changed {
+                                settings.save()
+                            } else {
+                                Ok(())
+                            }
+                        };
+                        if plan.import_commands {
+                            error = "legacy.xml.commands_error";
+                            crate::terminal::Library::import_commands(
+                                &commands_path,
+                                &plan.commands,
+                                save_settings,
+                                &owner,
+                                cx,
+                            )
+                        } else {
+                            save_settings()
+                        }
+                    },
+                );
                 match result {
                     Ok(saved) => {
-                        owner.update(cx, |w, cx| {
-                            w.settings = settings;
-                            w.share_settings(cx);
-                            cx.notify();
-                        });
+                        if designs_changed {
+                            owner.update(cx, |w, cx| {
+                                w.settings = settings;
+                                w.share_settings(cx);
+                                cx.notify();
+                            });
+                        }
                         self.store.update(cx, |store, cx| {
+                            store.can_undo_import = catalog::before_import(&path, &saved).is_ok();
                             store.replace_data(saved, cx);
-                            store.can_undo_import = true;
                             store.error = None;
                             cx.notify();
                         });
                         self.error = None;
                     }
-                    Err(_) => self.import_error("ssh.profile.write_error", cx),
+                    Err(_) => self.import_error(error, cx),
                 }
                 return;
             }
@@ -793,6 +839,9 @@ impl Preview {
     }
 
     fn set_all(&mut self, checked: bool, cx: &mut Context<Self>) {
+        if !self.issues_only && !self.plan.commands.is_empty() {
+            self.plan.import_commands = checked;
+        }
         for row in self
             .plan
             .rows
@@ -809,22 +858,32 @@ impl Render for Preview {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problems = self.plan.rows.iter().filter(|r| r.reason.is_some()).count();
         let count = self.plan.rows.iter().filter(|r| r.checked).count();
+        let commands_only = self.plan.rows.is_empty();
         let pending = self
             .plan
             .rows
             .iter()
-            .any(|r| r.checked && r.reason.is_some());
+            .filter(|r| r.checked)
+            .find_map(Choice::named_issue);
         let can_select = |on: bool| {
-            self.plan
-                .rows
-                .iter()
-                .any(|r| r.in_scope(self.issues_only) && r.checked != on)
+            (!self.issues_only && !self.plan.commands.is_empty() && self.plan.import_commands != on)
+                || self
+                    .plan
+                    .rows
+                    .iter()
+                    .any(|r| r.in_scope(self.issues_only) && r.checked != on)
         };
-        let selected = format!(
-            "{} {count}/{}",
-            label("legacy.selected"),
-            self.plan.rows.len()
-        );
+        let selected = if commands_only {
+            let total = self.plan.commands.len();
+            let count = if self.plan.import_commands { total } else { 0 };
+            format!("{} {count}/{total}", label("legacy.selected"))
+        } else {
+            format!(
+                "{} {count}/{}",
+                label("legacy.selected"),
+                self.plan.rows.len()
+            )
+        };
         let meta = if self.plan.xml {
             format!(
                 "{} {} · {} {}",
@@ -905,12 +964,57 @@ impl Render for Preview {
                             })),
                     )
                     .child(div().flex_1().min_w_0())
-                    .when(self.plan.xml, |d| d.child(self.source_bar(cx))),
+                    .when(self.plan.xml && !self.plan.rows.is_empty(), |d| {
+                        d.child(self.source_bar(cx))
+                    }),
             )
+            .when(!self.plan.commands.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            Checkbox::new("legacy-commands")
+                                .label(format!(
+                                    "{} ({})",
+                                    label("legacy.xml.commands"),
+                                    self.plan.commands.len()
+                                ))
+                                .checked(self.plan.import_commands)
+                                .on_change(cx.listener(|p, checked, _, cx| {
+                                    p.plan.import_commands = *checked;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(label("legacy.xml.commands_hint")),
+                        ),
+                )
+            })
             .when_some(self.plan.plugin_notice(), |d, notice| {
                 d.child(div().text_xs().text_color(cx.theme().danger).child(notice))
             })
-            .child(self.tree_view(cx))
+            .when(!self.plan.rows.is_empty(), |d| d.child(self.tree_view(cx)))
+            .when(commands_only, |d| {
+                d.child(
+                    div()
+                        .id("legacy-command-names")
+                        .min_h_0()
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .children(
+                            self.plan
+                                .commands
+                                .iter()
+                                .map(|(name, _)| div().child(name.clone())),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -919,12 +1023,8 @@ impl Render for Preview {
                     .gap_2()
                     .text_xs()
                     .child(selected)
-                    .when(pending, |d| {
-                        d.child(
-                            div()
-                                .text_color(cx.theme().danger)
-                                .child(label("legacy.review.method_required")),
-                        )
+                    .when_some(pending.clone(), |d, issue| {
+                        d.child(div().text_color(cx.theme().danger).child(issue))
                     })
                     .when(self.plan.xml, |d| {
                         let customized = self
@@ -940,7 +1040,9 @@ impl Render for Preview {
                             ))
                         })
                     })
-                    .child(div().text_color(cx.theme().muted_foreground).child(meta)),
+                    .when(!commands_only, |d| {
+                        d.child(div().text_color(cx.theme().muted_foreground).child(meta))
+                    }),
             )
             .child(
                 div()
@@ -967,7 +1069,9 @@ impl Render for Preview {
                         Button::new("legacy-apply")
                             .primary()
                             .label(label("legacy.import"))
-                            .disabled(count == 0 || pending)
+                            .disabled(
+                                (count == 0 && !self.plan.import_commands) || pending.is_some(),
+                            )
                             .on_click(cx.listener(|p, _, win, cx| {
                                 let _ = p.owner.update(cx, |m, cx| match p.plan.apply(&p.before) {
                                     Ok(next) => {

@@ -81,9 +81,12 @@ legacy:
     mixed: "Mixed"
     no_issues: "All issues resolved. Choose “All sessions” to return to the list."
     overview: "Import report"
+    problems: "Issues"
     ready: "Ready"
+    servers: "Server issues"
     skipped: "Skipped"
     title: "Details"
+    unnamed: "Unnamed server"
     unknown_names: "Fields without a readable name"
     unmapped: "Review manually · non-empty source fields not fully mapped"
 
@@ -95,6 +98,9 @@ legacy:
     title: "Undo the last import?"
 
   xml:
+    commands: "Saved commands"
+    commands_error: "Could not save commands. Check the command library and try again."
+    commands_hint: "Commands are saved without running. Existing commands are kept. Undo removes only imported servers and groups."
     hint: "A missing username defaults to the current OS account at sign-in. Passwords, keys, scripts and automatic connections are excluded."
-    invalid: "Choose an unencrypted session export in XML format (up to 32 MiB)."
+    invalid: "Choose an unencrypted XML export of sessions or saved commands (up to 32 MiB)."
     title: "SecureCRT / SecureFX XML…"

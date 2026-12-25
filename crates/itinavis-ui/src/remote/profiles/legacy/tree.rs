@@ -106,6 +106,7 @@ impl Preview {
             .map(|&i| &self.plan.rows[i])
             .filter(|row| !self.issues_only || row.reason.is_some());
         let count = visible.clone().count();
+        let issues = visible.clone().filter(|row| row.reason.is_some()).count();
         let selectable = visible.clone().filter(|row| row.selectable()).count();
         let selected = visible.filter(|row| row.checked).count();
         let summary = format!("{selected}/{count}");
@@ -163,6 +164,14 @@ impl Preview {
                                     .text_color(cx.theme().muted_foreground)
                                     .child(summary),
                             )
+                            .when(issues > 0, |d| {
+                                d.child(
+                                    div().text_xs().text_color(cx.theme().danger).child(format!(
+                                        "{} {issues}",
+                                        label("legacy.review.problems")
+                                    )),
+                                )
+                            })
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 let branch = &mut v.tree.0[id];
                                 if v.issues_only {

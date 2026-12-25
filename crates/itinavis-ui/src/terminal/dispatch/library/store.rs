@@ -150,6 +150,53 @@ pub(super) fn update(path: &Path, expected: &Entries, entries: &Entries) -> io::
     itinavis_config::write_config(path, &bytes)
 }
 
+/// Keep local templates (including their prompts). Importing the same
+/// export twice must also recognize a previously renamed conflict.
+pub(super) fn import_commands(
+    path: &Path,
+    commands: &[(String, String)],
+    save_settings: impl FnOnce() -> io::Result<()>,
+) -> io::Result<Entries> {
+    let before = load(path)?;
+    let mut next = before.clone();
+    for (name, body) in commands {
+        if !valid(name, body) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut key = name.clone();
+        let mut suffix = 2;
+        while let Some(existing) = next.get(&key) {
+            if existing.body() == body {
+                break;
+            }
+            let tail = format!(" ({suffix})");
+            let prefix = &name[..name.floor_char_boundary(256 - tail.len())];
+            key = if prefix.ends_with('/') {
+                format!("{prefix}({suffix})")
+            } else {
+                format!("{prefix}{tail}")
+            };
+            suffix += 1;
+        }
+        next.entry(key)
+            .or_insert_with(|| Command::Plain(body.clone()));
+        if next.len() > 2000 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
+    if next == before {
+        save_settings()?;
+    } else {
+        update(path, &before, &next)?;
+        if let Err(error) = save_settings() {
+            // Refuse to overwrite any intervening edit during rollback.
+            update(path, &next, &before)?;
+            return Err(error);
+        }
+    }
+    Ok(next)
+}
+
 #[derive(Deserialize)]
 struct Snippet {
     name: String,
@@ -206,6 +253,52 @@ pub(super) fn legacy(path: &Path) -> io::Result<Entries> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xml_commands_disambiguate_utf8_names_at_the_size_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("commands.json");
+        let name = format!("A{}/тэ", "я".repeat(125));
+        assert_eq!(name.len(), 256);
+        let incoming = [(name.clone(), "one".into()), (name.clone(), "two".into())];
+        let merged = import_commands(&path, &incoming, || Ok(())).unwrap();
+        assert_eq!(merged[&name].body(), "one");
+        assert_eq!(merged[&format!("A{}/(2)", "я".repeat(125))].body(), "two");
+        assert_eq!(
+            import_commands(&path, &incoming, || Ok(())).unwrap(),
+            merged
+        );
+    }
+
+    #[test]
+    fn xml_commands_are_additive_repeatable_and_rolled_back_with_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("commands.json");
+        let before = Entries::from([("Team/Run".into(), Command::new("{{value}}".into(), "Name"))]);
+        update(&path, &Entries::new(), &before).unwrap();
+        let incoming = [
+            ("Team/Run".into(), "echo 1\n".into()),
+            ("Tools/Next".into(), "echo ".into()),
+        ];
+        assert!(
+            import_commands(&path, &incoming, || Err(
+                io::ErrorKind::PermissionDenied.into()
+            ))
+            .is_err()
+        );
+        assert_eq!(load(&path).unwrap(), before);
+        let merged = import_commands(&path, &incoming, || Ok(())).unwrap();
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged["Team/Run"].prompt(), Some("Name"));
+        assert_eq!(merged["Team/Run (2)"].body(), "echo 1\n");
+        assert_eq!(merged["Tools/Next"].body(), "echo ");
+        assert_eq!(
+            import_commands(&path, &incoming, || Ok(())).unwrap(),
+            merged
+        );
+        assert!(import_commands(&path, &[("../Bad".into(), "text".into())], || Ok(())).is_err());
+        assert_eq!(load(&path).unwrap(), merged);
+    }
 
     #[test]
     fn prompts_round_trip_without_rewriting_plain_templates() {

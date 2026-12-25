@@ -30,7 +30,18 @@ unsafe extern "C" fn accept(ctx: *mut c_void, data: *const u8, len: usize) -> u3
     // SAFETY: the plugin owns this bounded slice, which we deserialize into owned values.
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     match std::panic::catch_unwind(|| serde_json::from_slice::<Export>(bytes)) {
-        Ok(Ok(export)) if (1..=rules::MAX_SESSIONS).contains(&export.rows.len()) => {
+        Ok(Ok(export))
+            if export.rows.len() <= rules::MAX_SESSIONS
+                && export
+                    .commands
+                    .as_ref()
+                    .is_none_or(|c| c.entries.len() <= rules::MAX_COMMANDS)
+                && (!export.rows.is_empty()
+                    || export
+                        .commands
+                        .as_ref()
+                        .is_some_and(|c| !c.entries.is_empty())) =>
+        {
             *output = Some(export);
             rules::SUCCESS
         }
@@ -109,9 +120,14 @@ impl Plan {
             return Err(INVALID);
         }
         super::check_format()?;
-        // SAFETY: the symbol and function signature belong to the same SDK version.
+        // SAFETY: both XML symbols use the SDK's ReadXml signature. Older
+        // plugins only provide sessions and explicitly exclude Commands.
         let parse = unsafe {
-            itinavis_plugins::native_symbol::<rules::ReadXml>(Plugin::Import, rules::XML_SYMBOL)
+            itinavis_plugins::native_symbol::<rules::ReadXml>(
+                Plugin::Import,
+                rules::XML_COMMANDS_SYMBOL,
+            )
+            .or_else(|| itinavis_plugins::native_symbol(Plugin::Import, rules::XML_SYMBOL))
         }
         .ok_or("plugins.unavailable")?;
         let mut output = None::<Export>;
@@ -123,8 +139,12 @@ impl Plan {
             _ => return Err(INVALID),
         }
         let export = output.ok_or(INVALID)?;
+        let commands = export.commands.unwrap_or_default();
         let mut plan = Plan {
             xml: true,
+            import_commands: !commands.entries.is_empty(),
+            commands: commands.entries,
+            skipped_commands: commands.skipped,
             excluded: export.excluded,
             unknown_sections: export.unknown_sections,
             ..Default::default()

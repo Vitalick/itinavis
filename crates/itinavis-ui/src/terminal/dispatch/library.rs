@@ -387,6 +387,33 @@ impl Render for Library {
     }
 }
 
+impl Library {
+    pub(crate) fn import_commands(
+        path: &std::path::Path,
+        commands: &[(String, String)],
+        save_settings: impl FnOnce() -> std::io::Result<()>,
+        owner: &Entity<Workspace>,
+        cx: &mut App,
+    ) -> std::io::Result<()> {
+        let saved = store::import_commands(path, commands, save_settings)?;
+        let windows = Workspace::workspaces(cx)
+            .filter(|window| window != owner)
+            .chain(std::iter::once(owner.clone()))
+            .collect::<Vec<_>>();
+        for window in windows {
+            if let Some(library) = window.read(cx).command_library.clone() {
+                library.update(cx, |library, cx| {
+                    if library.path.as_deref() == Some(path) {
+                        library.saved.clone_from(&saved);
+                        cx.notify();
+                    }
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::expand;

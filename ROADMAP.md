@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **IN PROGRESS** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Terminals, settings, tools and documentation | [0.5.3](#053---terminal-controls) **CHECKING** · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.3 - Terminal controls
 
-**IN PROGRESS**
+**CHECKING**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -204,11 +204,12 @@ For multiple recipients, show their names and let the user cancel. Allow disabli
 
 ### Importing commands and identifying server issues in XML
 
-**IN PROGRESS**
+**CHECKING**
 
 Import saved commands along with connection profiles. Identify each problematic server by name and explain the issue. Leave imported commands unexecuted.
 
-- [ ] Windows and Linux - import XML containing commands, a valid server and an invalid one, then check commands and the affected server name.
+- [x] Windows - 0.5.3, checked XML without servers, mixed imports, duplicates, named server issues and unchanged profiles on a command read error. A local preview found 7 distinct commands and identified 4 skipped sessions.
+- [x] Linux - 0.5.3, verified command parsing, multiline text, commands without servers, mixed imports and the name of a skipped server.
 - [ ] macOS - repeat the import and check the command list and diagnostics.
 
 ### Commands and quick view on the top bar

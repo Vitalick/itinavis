@@ -633,6 +633,12 @@ The connection tab shows the current step, prompts, cancellation and retry optio
 
 Select a file under **Import** to review its scrollable folder tree. Select sessions individually, by folder or all at once. The importer accepts unencrypted session XML in UTF-8 or UTF-16 with a byte order mark (32 MiB, 4,096 entries). **Details** shows terminal settings and source fields to review. A direct username takes precedence over a unique named credential. If neither supplies a username, the field stays empty and sign-in uses the current OS username. Edit the server profile to override it. Assign an agent or an Itinavis key to the checked SSH sessions or to one session. Applying the selection adds profiles without connecting. Passwords, private keys, scripts, trusted hosts and global application settings stay in the source.
 
+**Import commands from XML**
+
+1. In **Server list**, open **Import** and choose the XML option. Select an unencrypted export containing commands.
+2. Check **Saved commands**. To import only commands, first click **Deselect all**, then check this option. Open **Import report** to verify the count. **Server issues** lists affected servers by name and explains each issue.
+3. Click **Import selected**, then open **Saved commands** on the left. Check the folders and line breaks in the preview. Commands with identical names and content appear once. A different command with the same name receives a numbered suffix. Importing leaves commands unexecuted. Undoing the server import keeps the commands.
+
 If the XML specifies an unknown sign-in method, the session stays checked. Choose a method for the checked SSH sessions, fix it in **Details** or uncheck the session before importing. **Show issues** limits bulk sign-in changes to the checked sessions with issues.
 
 Use **Import settings** to choose fields for all servers or a subset, independently of which sessions you are importing. Open **Details** to change one entry. Clear **All terminal appearance settings** to skip fonts, styles and colors together. You can also keep your own colors while importing the font, keyboard layout and connection settings. The summary counts unsupported fields and manual exclusions separately for checked sessions, including flags set to zero.

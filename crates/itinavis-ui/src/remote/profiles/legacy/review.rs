@@ -41,17 +41,39 @@ impl Preview {
             omitted,
             fields,
         } = self.plan.summary();
-        let status = format!(
-            "{} {}/{} · {} {} · {} {}",
-            label("legacy.selected"),
-            ready + attention,
-            self.plan.rows.len(),
-            label("legacy.review.ready"),
-            ready,
-            label("legacy.review.attention"),
-            attention
-        );
+        let has_sessions = !self.plan.rows.is_empty();
+        let status = has_sessions.then(|| {
+            format!(
+                "{} {}/{} · {} {} · {} {}",
+                label("legacy.selected"),
+                ready + attention,
+                self.plan.rows.len(),
+                label("legacy.review.ready"),
+                ready,
+                label("legacy.review.attention"),
+                attention
+            )
+        });
         let skipped = self.plan.plugin_notice();
+        let issues = self
+            .plan
+            .rows
+            .iter()
+            .filter_map(Choice::named_issue)
+            .collect::<Vec<_>>();
+        let commands = self
+            .plan
+            .commands
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect::<Vec<_>>();
+        let commands_skipped = self.plan.skipped_commands;
+        let selected_commands = if self.plan.import_commands {
+            commands.len()
+        } else {
+            0
+        };
+        let can_edit = self.plan.rows.iter().any(|r| r.profile.is_some());
         let mut excluded = self.plan.excluded.join(", ");
         if self.plan.unknown_sections > 0 {
             excluded.push_str(&format!(" (+{})", self.plan.unknown_sections));
@@ -75,32 +97,35 @@ impl Preview {
             crate::controls::import_dialog_layout(d, 0.06, win, cx)
                 .title(label("legacy.review.overview"))
                 .width(px(820.).min(win.viewport_size().width * 0.94))
-                .child(status.clone())
+                .when_some(status.clone(), |d, status| d.child(status))
                 .when_some(skipped.clone(), |d, notice| {
                     d.child(div().text_sm().child(notice))
                 })
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .text_sm()
-                                .child(label("legacy.manual")),
-                        )
-                        .child(
-                            Button::new("legacy-summary-fields")
-                                .small()
-                                .label(label("legacy.fields.title"))
-                                .on_click(move |_, win, cx| {
-                                    win.close_dialog(cx);
-                                    let _ = edit.update(cx, |v, cx| v.options(None, win, cx));
-                                }),
-                        ),
-                )
+                .when(has_sessions, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .items_center()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .text_sm()
+                                    .child(label("legacy.manual")),
+                            )
+                            .child(
+                                Button::new("legacy-summary-fields")
+                                    .small()
+                                    .label(label("legacy.fields.title"))
+                                    .disabled(!can_edit)
+                                    .on_click(move |_, win, cx| {
+                                        win.close_dialog(cx);
+                                        let _ = edit.update(cx, |v, cx| v.options(None, win, cx));
+                                    }),
+                            ),
+                    )
+                })
                 .when(!omitted.is_empty(), |d| {
                     d.child(
                         div()
@@ -115,7 +140,6 @@ impl Preview {
                             .child(format!("{} · {excluded}", label("legacy.review.global"))),
                     )
                 })
-                .child(div().text_sm().child(label("legacy.review.unmapped")))
                 .child(
                     div()
                         .id("legacy-unmapped")
@@ -124,6 +148,26 @@ impl Preview {
                         )
                         .overflow_y_scroll()
                         .text_xs()
+                        .when(!issues.is_empty(), |d| {
+                            d.child(div().text_sm().child(label("legacy.review.servers")))
+                                .children(issues.iter().map(|issue| {
+                                    div().text_color(cx.theme().danger).child(issue.clone())
+                                }))
+                        })
+                        .when(!commands.is_empty(), |d| {
+                            d.child(div().text_sm().child(format!(
+                                "{} ({selected_commands}/{})",
+                                label("legacy.xml.commands"),
+                                commands.len()
+                            )))
+                            .children(commands.iter().cloned().map(|name| div().child(name)))
+                        })
+                        .when(commands_skipped > 0, |d| {
+                            d.child(format!("{} {commands_skipped}", label("legacy.commands")))
+                        })
+                        .when(!fields.is_empty(), |d| {
+                            d.child(div().text_sm().child(label("legacy.review.unmapped")))
+                        })
                         .children(fields.iter().map(|(name, count)| {
                             div()
                                 .flex()
