@@ -15,6 +15,16 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.3 - Terminal controls
 
+### UAC prompt for all-users updates on Windows
+
+On an installation set up **For all users**, the update from 0.5.1 to 0.5.2 failed again with Windows Installer error `1639` (“Invalid command line argument”). Selecting **Install and restart** did not bring up a UAC prompt. The installed version, 0.5.1, supplies the MSI arguments. The fix for paths containing spaces applies to updates started from 0.5.2 or later.
+
+Fix how Itinavis launches the installer so Windows displays a UAC prompt when elevation is needed. Users should be able to update without first running Itinavis as administrator or uninstalling it.
+
+- [x] Windows Sandbox - the `0.5.1-test` build with the corrected updater from `a5ee884` updated to 0.5.2 from `C:\Program Files\Itinavis` without error `1639`. The SSH plugin, shortcuts and taskbar pin were preserved. Itinavis was already running as administrator, so the UAC prompt could not be tested.
+- [ ] Windows - after error `1639` on an all-users installation of 0.5.1, run the 0.5.3 MSI manually. Check that the update preserves the installation folder, all-users scope and shortcuts.
+- [ ] Windows - install 0.5.2 **For all users** in `C:\Program Files\Itinavis`, launch it from the Start menu without elevation and select **Install and restart** for a signed 0.5.3 build. Expect a UAC prompt instead of error `1639`. Decline it and check that 0.5.2 still opens. Retry, approve the prompt and check that 0.5.3 starts automatically.
+
 ### Special symbols and emoji in the terminal
 
 On macOS, the Itinavis shell prompt shows a boxed question mark instead of the Git branch icon before `master`. Some emoji are also missing. Check Powerline symbols, shell font icons, arrows and emoji. Use a suitable installed fallback when the selected font lacks a glyph. Keep adjacent characters aligned to the grid, the cursor in place and the original text intact when copied.
@@ -270,14 +280,6 @@ Inside **Docker**, let users open an item as a folder, navigate up and down the 
 Explore opening a terminal in the selected running Docker container directly from the file pane, both locally and over SSH. If the container has no shell, keep file browsing available.
 
 ## Possible issues
-
-### Administrator prompt during Windows updates
-
-**CHECKING**
-
-In Windows Sandbox, the corrected updater ran in `C:\Program Files\Itinavis` without error `1639`. The update from 0.5.1 to 0.5.2 preserved the SSH plugin, shortcuts and taskbar pin. Windows skipped the prompt because Itinavis was already running as administrator.
-
-- [ ] Windows - install 0.5.2 **For all users** and launch it from the Start menu without elevation. When a newer signed build is available, select **Install and restart**. Decline the administrator prompt and check that the old version still runs. Retry, approve the prompt and check that the new version opens.
 
 ### Signature checks before publication
 
