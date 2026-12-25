@@ -26,6 +26,42 @@ pub(crate) fn count_label(count: u64, forms: [&str; 3]) -> String {
 
 type Change<T> = Rc<dyn Fn(&T, &mut Window, &mut App)>;
 
+/// Keep the same section boundaries in settings and the standalone profile editor.
+pub(crate) fn settings_group(key: &str, compact: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+    let inset = rems(if compact { 0.5 } else { 0.75 });
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .flex_shrink_0()
+        .gap_2()
+        .rounded_md()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.group_box)
+        .p(inset)
+        .when(!key.is_empty(), |d| {
+            d.child(
+                div()
+                    .mx(-inset)
+                    .mt(-inset)
+                    .px(inset)
+                    .py_1p5()
+                    .rounded_t_md()
+                    .bg(if theme.is_dark() {
+                        theme.muted
+                    } else {
+                        theme.sidebar
+                    })
+                    .text_color(theme.foreground)
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label(key)),
+            )
+        })
+}
+
 /// The macOS viewport includes the system window buttons. Measure the
 /// available area on every render, including while a dialog is already open.
 pub(crate) fn workspace_dialog(

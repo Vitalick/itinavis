@@ -36,7 +36,7 @@ In 0.5.3, local and SSH terminals on all three platforms preserved the original 
 
 ### Finding a settings page
 
-**IN PROGRESS**
+**DONE**
 
 In the dark theme, headings such as **Application** are easy to miss. In the light theme, adjacent groups of controls blend together. Use the [light](docs/images/roadmap/terminal-font-light.webp) and [dark](docs/images/roadmap/terminal-font-dark.webp) mockups to try the layout with all settings present. Compare how easily users can find a page and tell which controls belong together before implementing the layout.
 
@@ -46,23 +46,31 @@ In the dark theme, headings such as **Application** are easy to miss. In the lig
 
 **Verification.** In a narrow window in both themes, find **Application > Terminal** by browsing, then search for `Font` in English or `Шрифт` in Russian. Clear the search. Check that the selected page and its parent group remain easy to identify in both languages.
 
+- [x] Windows - 0.5.4 debug, found Terminal under Application, searched and cleared Font in English and Russian. Group and selection stayed visible at 800×640 in both themes.
+
 ### Compact controls in settings
 
-**IN PROGRESS**
+**DONE**
 
 Use the same icon and selection conventions in settings and the editor toolbar. Start with **Terminal profiles > Font > Style**. Try a row of independent buttons for **Italic**, **Underline** and **Strikethrough**. Give each a styled letter, a short label and a checkmark when enabled. Show the combined effect in the preview. Keep font weight separate.
 
 Keep **Smooth text** as a separate checkbox below the style buttons. Preserve size, weight, spacing and all other controls even when a mockup omits them. Apply the same conventions to other groups where icons help users recognize the choices. Give each button an accessible name and a visible keyboard focus indicator.
 
+- [x] Windows - 0.5.4 debug, combined all three styles, checked the preview and verified Apply and Cancel with separate weight and smoothing controls.
+
 ### Search and samples in the terminal font picker
 
-**IN PROGRESS**
+**CHECKING**
 
 On Windows, the list currently shows only font names. In **Terminal profiles > Font**, let users search installed monospaced fonts by part of the name. Show a sample beside each name in that font, using the same text throughout, for example `0O 1Il Aa {} ->`. Mark the current font and update the terminal preview on selection.
 
 Keep **System monospace** available and retain **System fonts…** on macOS. Clearing a search or dismissing the list without choosing a font should leave the selection intact.
 
 **Verification.** On Windows with several monospaced fonts installed, compare two samples, search for a name with no matches and clear the search. Choose a different font, check the preview and cancel the settings changes. Reopen the profile and check that the original font is selected.
+
+- [x] Windows - 0.5.4 debug, D3D11 showed installed font samples. Checked no matches, clear, Esc, selection, preview and cancellation on reopening.
+- [x] Linux - 0.5.4 debug in Docker with Xvfb, verified installed X11 font families, filtering, preview and cancellation.
+- [ ] macOS - compare installed monospaced families and sample glyphs with the native System fonts… panel. Select a font in that panel and check preview and cancellation.
 
 ### Select and delete multiple saved commands
 

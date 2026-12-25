@@ -33,6 +33,9 @@ terminal:
   design:
     colors: "Colors"
     font: "Font"
+    font_search: "Search fonts"
+    font_empty: "No fonts found. Change or clear the search."
+    weight: "Weight"
     spacing: "Spacing"
     style: "Style"
     fixed: "Choose an installed fixed-width font."

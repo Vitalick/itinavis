@@ -6,7 +6,7 @@ English | [Русский](USER_GUIDE.ru.md)
 
 - [Install on Windows](#install-on-windows) · [Update Itinavis](#update-itinavis)
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
-- [Terminal profiles](#terminal-profiles) · [Terminal encodings](#terminal-encodings) · [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
+- [Terminal profiles](#terminal-profiles) · [Terminal font and style](#terminal-font-and-style) · [Terminal encodings](#terminal-encodings) · [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [SSH agent and Git on Windows](#ssh-agent-and-git-on-windows) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
@@ -157,7 +157,7 @@ Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted v
 
 ### Terminal profiles
 
-Open **Settings > Terminal > Terminal profiles**. Install any additional fixed-width fonts on this computer first.
+Open **Settings**. Under **Application**, choose **Terminal > Terminal profiles**.
 
 1. Select **Basic**, **Ocean** or another profile on the left. The preview shows a selected file, different text styles, all 16 ANSI colors and the cursor. In a narrow window click **Choose profile…** to see the list.
 2. On **Colors**, set the background color and opacity. **Choose image…** adds a local PNG, JPEG or WebP file with its own opacity. Keep it in place. If it is unavailable the background color remains visible. **Solid Colors** includes a removable pink backdrop over a white fill.
@@ -171,11 +171,23 @@ Use **••• > Export…** to save the current design as an Itinavis JSON fil
 
 To style one SSH connection, open its **Profile** tab, choose **Terminal profiles**, edit and click **Apply**, then **Save**. **Inherit appearance** clears this connection’s overrides. Use **Individual overrides** for a single field or a saved color scheme. The same controls in **Default settings** apply to servers that inherit their appearance. Compare two connections to verify which one changed.
 
+### Terminal font and style
+
+Install any additional fixed-width fonts on this computer before opening the profile.
+
+1. In **Settings**, choose **Application > Terminal > Terminal profiles > Font**. You can also type `Font` in **Find a setting**. Clear the query to see all sections again. **Terminal** stays selected under **Application**.
+2. Under **Terminal font**, open the list. Type part of a name in **Search fonts**. Each row shows `0O 1Il Aa {} ->` in that font. The checkmark identifies the current choice. If nothing matches, clear the search. Press **Esc** to close the list without changing the font.
+3. Choose a family or **System monospace** and check the preview. On macOS, **System fonts…** also opens the system font panel. Set **Weight** and [**Font size**](#terminal-font-size) separately.
+4. Under **Style**, combine **Italic**, **Underline** and **Strikethrough**. Each enabled button has a checkmark. Use **Smooth text** independently and adjust character and line spacing under **Spacing**.
+5. Click **OK** and reopen the profile to verify the font and styles. To discard changes made since the last **Apply**, click **Cancel** instead.
+
+![Installed fonts with a search field and a sample in each family](images/font-picker-en.png)
+
 ### Terminal encodings
 
 Check the character encoding used by the shell or device. A new profile starts with UTF-8.
 
-1. Open **Settings > Terminal > Encodings**. Check the entries you need, for example **Windows-1251**. **Enable all**, **Disable all** and **Restore defaults** change the menu list. UTF-8 and the current choice stay accessible.
+1. Open **Settings > Application > Terminal > Encodings**. Check the entries you need, for example **Windows-1251**. **Enable all**, **Disable all** and **Restore defaults** change the menu list. UTF-8 and the current choice stay accessible.
 2. Under **Terminal profiles** use the encoding menu beside **Cursor**. Click **OK**. To save an independent choice for SSH, use the same menu in the connection’s **Terminal profiles**, then click **Apply** and **Save**.
 3. To change only the active tab, right-click the terminal and open **Encodings**. Check newly printed text and type a few familiar characters. Existing output stays unchanged. If a character cannot be represented, the terminal rejects that input. Recording and hex inspection preserve the original bytes.
 
@@ -185,12 +197,12 @@ Check the character encoding used by the shell or device. A new profile starts w
 
 Start a local terminal and, if available, open an SSH terminal alongside it.
 
-1. In **Settings > Terminal > Terminal profiles**, click **Font** and set **Font size**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. On macOS, **Restore default** and the first launch use the font size of the default system terminal profile when available. Otherwise the default is 14 pixels. Previously saved sizes remain in effect until changed.
+1. In **Settings > Application > Terminal > Terminal profiles**, click **Font** and set **Font size**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. On macOS, **Restore default** and the first launch use the font size of the default system terminal profile when available. Otherwise the default is 14 pixels. Previously saved sizes remain in effect until changed.
 2. Compare the open terminals. The size changes without reconnecting and persists across restarts. An explicit size in the SSH profile takes priority over the server list defaults. Both take priority over the application setting.
 3. Right-click the terminal to see the current size and its source. Use **Increase font size** or **Decrease font size**. Only this tab changes. **Reset font size** restores the latest configured size.
 4. On a Mac or a Windows PC with a compatible trackpad, point at the terminal. Spread two fingers to enlarge the text or pinch them together to reduce it. No modifier key is needed. Right-click inside the terminal to check the size.
 
-![Terminal font size set to 16 pixels and the Restore default button](images/font-en.png)
+![Font size set to 16 pixels with Italic enabled and spacing controls below](images/font-en.png)
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
@@ -241,7 +253,7 @@ On macOS, **Option+←** and **Option+→** move by word. The shell decides wher
 To adjust how quickly you scroll through previous output, use a terminal with scrollback enabled.
 
 1. Run `seq 1 200` on macOS or Linux, or `1..200` in PowerShell. Wait for the prompt and scroll up with the wheel or trackpad.
-2. Open **Settings > Terminal > Scrolling and sound**. Under **Scrollback speed**, select **Manual**. Drag the slider or focus it and use the arrow keys to adjust the value in steps of 1%. The number beside it shows the speed as a percentage of the system speed, from 10% to 300%.
+2. Open **Settings > Application > Terminal > Scrolling and sound**. Under **Scrollback speed**, select **Manual**. Drag the slider or focus it and use the arrow keys to adjust the value in steps of 1%. The number beside it shows the speed as a percentage of the system speed, from 10% to 300%.
 3. Set 50% and click **OK**. Repeat the same movement from the same line. In open terminals the view should move half as far, with the same history limit. Select **System** and click **OK** to restore the original speed.
 
 Programs that handle mouse input receive wheel events directly. On the alternate screen, programs with mouse input off receive **↑** or **↓** instead. Back at the prompt, scrolling moves through history without changing the command.
@@ -752,9 +764,9 @@ With the **import** plugin enabled, open **View > Settings > Import settings** (
 
 ## SSH terminal
 
-**Settings > Terminal > Terminal profiles > Font** lists installed monospaced fonts. The system default is Consolas on Windows, Menlo on macOS and monospace on Linux. An SSH profile can override it. A missing or proportional font falls back to the system default, including after import.
+**Settings > Application > Terminal > Terminal profiles > Font** lists installed monospaced fonts. The system default is Consolas on Windows, Menlo on macOS and monospace on Linux. An SSH profile can override it. A missing or proportional font falls back to the system default, including after import.
 
-Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal > Scrolling and sound**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
+Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Application > Terminal > Scrolling and sound**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
 [Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 

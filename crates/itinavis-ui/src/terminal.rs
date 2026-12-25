@@ -73,6 +73,7 @@ const FONT: &str = if cfg!(windows) {
 } else {
     "monospace"
 };
+const FONT_SAMPLE: &str = "0O 1Il Aa {} ->";
 
 #[derive(Clone, Default)]
 pub(crate) struct Appearance {
@@ -173,9 +174,30 @@ impl Appearance {
         Self::monospaced(&actual, face, cx).then(|| actual.into())
     }
 
-    pub(crate) fn installed(cx: &App) -> Vec<String> {
+    pub(crate) fn installed(win: &Window, cx: &App) -> Vec<String> {
         let mut names = cx.text_system().all_font_names();
-        names.retain(|name| Self::monospaced(name, Face::default(), cx));
+        names.retain(|name| {
+            if !Self::monospaced(name, Face::default(), cx) {
+                return false;
+            }
+            // A symbol font can pass the width test if the platform returns
+            // the same missing glyph for each letter. Require the sample to
+            // be drawable by the listed family without a fallback.
+            let system = win.text_system();
+            let run = TextRun {
+                font: font(name.clone()),
+                len: FONT_SAMPLE.len(),
+                ..Default::default()
+            };
+            let id = system.resolve_font(&run.font);
+            let sample = system.shape_line(FONT_SAMPLE.into(), win.rem_size(), &[run], None);
+            !sample.runs.is_empty()
+                && sample.runs.iter().all(|r| {
+                    r.font_id == id
+                        && !r.glyphs.is_empty()
+                        && r.glyphs.iter().all(|g| g.id != GlyphId(0))
+                })
+        });
         names.sort_by_cached_key(|s| s.to_lowercase());
         names.dedup();
         names

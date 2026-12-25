@@ -1,6 +1,7 @@
 //! Manual Windows checks. The snapshot test reads a hidden D3D11 target.
 //! The input test opens one visible sample window and lets Windows paint it.
 mod browser;
+mod fonts;
 mod grid;
 mod input;
 mod recipients;
@@ -171,6 +172,7 @@ fn saved_commands_ru() {
 enum Sample {
     Workspace,
     Plugins,
+    Fonts(&'static str),
     Recipients(&'static str),
     Servers(&'static str),
     SavedCommands(&'static str),
@@ -237,6 +239,7 @@ fn workspace_snapshots(sample: Sample) {
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
+            Sample::Fonts(language) => language,
             Sample::Recipients(language) => {
                 settings.command = true;
                 language
@@ -320,7 +323,7 @@ fn workspace_snapshots(sample: Sample) {
                 let (window, workspace) = opened.await.map_err(|e| e.to_string())?;
                 // Hidden windows don't receive the initial Windows size
                 // notification until a resize creates the D3D render target.
-                let height = if matches!(sample, Sample::Servers(_) | Sample::SavedCommands(_)) { 1000. } else { 860. };
+                let height = if matches!(sample, Sample::Servers(_) | Sample::SavedCommands(_) | Sample::Fonts(_)) { 1000. } else { 860. };
                 cx.update_window(window, |_, win, _| win.resize(size(px(1400.), px(height))))
                     .map_err(|e| e.to_string())?;
                 let mut ready = false;
@@ -354,6 +357,9 @@ fn workspace_snapshots(sample: Sample) {
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
                 if let Sample::Recipients(language) = sample {
                     return recipients::check(cx, window, &output.join("debug"), language).await;
+                }
+                if let Sample::Fonts(language) = sample {
+                    return fonts::check(cx, window, &workspace, Some(&output.join("debug")), language).await;
                 }
                 if let Sample::Servers(language) | Sample::SavedCommands(language) = sample {
                     return server_snapshots(cx, window, &workspace, &output, language, matches!(sample, Sample::SavedCommands(_))).await;

@@ -31,6 +31,10 @@ mod versions;
 mod view;
 #[cfg(all(test, target_os = "windows"))]
 mod visual_check;
+#[cfg(all(test, target_os = "linux"))]
+mod visual_check {
+    mod fonts;
+}
 use gpui_kit::component::{
     WindowExt,
     input::{Input, InputEvent, InputState},

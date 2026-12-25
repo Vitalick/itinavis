@@ -40,6 +40,84 @@ async fn open_terminal_settings(
 }
 
 #[gpui_kit::test]
+async fn terminal_font_settings_search_and_styles_respect_apply_and_cancel(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let (window, workspace) = open_terminal_settings(cx, temp.path()).await;
+    cx.simulate_window_resize(window, size(px(800.), px(630.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("settings-search", cx);
+        win.input(&label("terminal.design.font").to_uppercase(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        for filtered in [true, false] {
+            win.render_frame(cx);
+            let section = win.find("settings.sections.terminal");
+            let group = win.find("settings.sections.workspace");
+            assert!(section.visible() && group.visible());
+            assert!(section.bounds().top() >= group.bounds().bottom());
+            assert_eq!(section.checked(), Some(true));
+            assert_eq!(win.find("terminal.design.font").checked(), Some(true));
+            assert!(win.find("design-family").visible());
+            assert_eq!(win.try_find("settings.general").is_none(), filtered);
+            if filtered {
+                win.press("secondary-a", cx);
+                win.press("backspace", cx);
+            }
+        }
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, size(px(1300.), px(980.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let before = workspace.read(cx).settings.terminal_style.clone();
+        win.click("terminal.design.italic", cx);
+        for _ in 0..64 {
+            win.press("tab", cx);
+            if win.find("terminal.design.underline").focused() == Some(true) {
+                break;
+            }
+        }
+        assert_eq!(win.find("terminal.design.underline").focused(), Some(true));
+        win.press("space", cx);
+        win.click("terminal.design.strike", cx);
+        win.click("terminal.design.smooth", cx);
+        win.render_frame(cx);
+        for id in [
+            "terminal.design.italic",
+            "terminal.design.underline",
+            "terminal.design.strike",
+        ] {
+            let button = win.find(id);
+            assert_eq!(button.label(), Some(label(id).as_str()));
+            assert_eq!(button.checked(), Some(true));
+        }
+        assert_eq!(workspace.read(cx).settings.terminal_style, before);
+        win.click("apply", cx);
+        win.render_frame(cx);
+        let mut expected = before;
+        expected.face.italic = true;
+        expected.face.underline = true;
+        expected.face.strike = true;
+        expected.options.smooth = false;
+        assert_eq!(workspace.read(cx).settings.terminal_style, expected);
+        assert_eq!(Settings::read().terminal_style, expected);
+        win.click("terminal.design.italic", cx);
+        win.click("cancel", cx);
+        win.render_frame(cx);
+        assert_eq!(workspace.read(cx).settings.terminal_style, expected);
+        assert_eq!(Settings::read().terminal_style, expected);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn ssh_defaults_apply_only_after_confirmation(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let (window, workspace) = open_terminal_settings(cx, temp.path()).await;

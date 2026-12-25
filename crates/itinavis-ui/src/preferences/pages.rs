@@ -225,39 +225,16 @@ impl Preferences {
                 blocks.push((group, vec![row.element]));
             }
         }
-        let theme = cx.theme();
         blocks
             .into_iter()
             .map(|(key, fields)| {
-                let block = div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .flex_shrink_0()
-                    .gap_3()
-                    .when(compact, |d| d.gap_2());
-                if self.section == Section::Selection {
-                    return block.children(fields);
-                }
-                block
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.table_row_border)
-                    .bg(theme.group_box)
-                    .p_3()
-                    .when(compact, |d| d.p_2())
-                    .when(!key.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .pb_2()
-                                .border_b_1()
-                                .border_color(theme.table_row_border)
-                                .child(label(key)),
-                        )
-                    })
-                    .children(fields)
+                // Selection rows already render their own style and sample blocks.
+                let block = if self.section == Section::Selection {
+                    div().flex().flex_col().min_w_0().flex_shrink_0().gap_2()
+                } else {
+                    crate::controls::settings_group(key, compact, cx)
+                };
+                block.when(!compact, |d| d.gap_3()).children(fields)
             })
             .collect()
     }

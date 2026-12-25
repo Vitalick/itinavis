@@ -33,6 +33,7 @@ DOCUMENTS = (
     "docs/images/confirm-en.png", "docs/images/confirm-ru.png",
     "docs/images/delete-en.png", "docs/images/delete-ru.png",
     "docs/images/font-en.png", "docs/images/font-ru.png",
+    "docs/images/font-picker-en.png", "docs/images/font-picker-ru.png",
     "docs/images/installer-en.png", "docs/images/installer-ru.png",
     "docs/images/recipients-en.png", "docs/images/recipients-ru.png",
     "docs/images/saved-commands-en.png", "docs/images/saved-commands-ru.png",

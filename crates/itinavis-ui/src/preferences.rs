@@ -46,14 +46,31 @@ enum Section {
 }
 
 impl Section {
+    const TERMINAL_FONT_FIELDS: &[&str] = &[
+        "terminal.design.font",
+        "terminal.options.font",
+        "terminal.font_size.title",
+        "terminal.design.weight",
+        "terminal.design.style",
+        "terminal.design.italic",
+        "terminal.design.underline",
+        "terminal.design.strike",
+        "terminal.design.smooth",
+        "terminal.design.spacing",
+        "terminal.design.characters",
+        "terminal.design.lines",
+    ];
+
     const GROUPS: [(&'static str, &'static [Self]); 4] = [
         (
             "settings.sections.workspace",
-            &[Self::General, Self::Startup, Self::Tabs, Self::Bars],
-        ),
-        (
-            "settings.sections.extensions",
-            &[Self::Plugins, Self::PluginOptions],
+            &[
+                Self::General,
+                Self::Startup,
+                Self::Terminal,
+                Self::Tabs,
+                Self::Bars,
+            ],
         ),
         (
             "settings.sections.panes",
@@ -61,11 +78,15 @@ impl Section {
                 Self::Listing,
                 Self::Icons,
                 Self::Selection,
+                Self::Columns,
                 Self::Marking,
                 Self::Navigation,
                 Self::Drives,
-                Self::Columns,
             ],
+        ),
+        (
+            "settings.sections.extensions",
+            &[Self::Plugins, Self::PluginOptions],
         ),
         (
             "settings.sections.tools",
@@ -74,11 +95,35 @@ impl Section {
                 Self::Associations,
                 Self::Transfers,
                 Self::Servers,
-                Self::Terminal,
                 Self::Import,
             ],
         ),
     ];
+
+    fn icon(self) -> assets::IconName {
+        use assets::IconName as Icon;
+        match self {
+            Self::General => Icon::Settings,
+            Self::Startup => Icon::Power,
+            Self::Terminal => Icon::SquareTerminal,
+            Self::Tabs => Icon::Keyboard,
+            Self::Bars => Icon::PanelTop,
+            Self::Listing => Icon::List,
+            Self::Icons => Icon::LayoutGrid,
+            Self::Columns => Icon::Columns3,
+            Self::Navigation => Icon::FolderOpen,
+            Self::Drives => Icon::HardDrive,
+            Self::Selection => Icon::MousePointer,
+            Self::Marking => Icon::Mouse,
+            Self::Plugins => Icon::Puzzle,
+            Self::PluginOptions => Icon::SlidersHorizontal,
+            Self::Files => Icon::Eye,
+            Self::Associations => Icon::ExternalLink,
+            Self::Transfers => Icon::ArrowRightLeft,
+            Self::Servers => Icon::Server,
+            Self::Import => Icon::FileInput,
+        }
+    }
 
     fn key(self) -> &'static str {
         match self {
@@ -138,6 +183,8 @@ struct Preferences {
     profiles: BTreeMap<u64, String>,
     startup_paths: [Entity<InputState>; 2],
     search: Entity<InputState>,
+    navigation_scroll: ScrollHandle,
+    reveal_section: bool,
     default_ssh_user: Entity<InputState>,
     default_ssh_key: Entity<InputState>,
     icon_pattern: Entity<InputState>,
@@ -483,6 +530,9 @@ impl Preferences {
 impl Render for Preferences {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = win.viewport_size().height < win.rem_size() * 40.;
+        // The sidebar must accommodate all four headings before the rest of
+        // the dialog needs its compact layout.
+        let compact_navigation = win.viewport_size().height < win.rem_size() * 52.;
         let narrow = win.viewport_size().width < win.rem_size() * 60.;
         let query = self.search.read(cx).value().trim().to_lowercase();
         let lang = self.language(cx);
@@ -525,15 +575,13 @@ impl Render for Preferences {
                         && [
                             "terminal.encoding.title",
                             "terminal.design.title",
-                            "terminal.options.font",
-                            "terminal.font_size.title",
                             "terminal.colors.title",
                             "terminal.design.palette",
                             "terminal.design.cursor",
                             "terminal.design.background",
-                            "terminal.design.smooth",
                         ]
                         .iter()
+                        .chain(Section::TERMINAL_FONT_FIELDS)
                         .any(|key| label(key).to_lowercase().contains(&query))
                     {
                         fields.clear();
@@ -560,45 +608,68 @@ impl Render for Preferences {
         }
         let empty = pages.is_empty();
         let mut nav = div()
+            .id("settings-navigation")
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_0p5()
             .px_1()
-            .when(compact, |d| d.gap_0());
+            .overflow_y_scroll()
+            .track_scroll(&self.navigation_scroll)
+            .when(compact_navigation, |d| d.gap_0());
         let mut last_group = None;
+        let mut group_index = 0;
+        let mut group_count = 0;
         let mut rows = Vec::new();
-        for (group, section, fields) in pages {
+        for (index, (group, section, fields)) in pages.into_iter().enumerate() {
             if last_group != Some(group) {
                 last_group = Some(group);
+                group_index = index + group_count;
+                group_count += 1;
                 nav = nav.child(
                     div()
+                        .id(group)
+                        .test_support()
+                        .flex_shrink_0()
                         .px_2()
-                        .pt_1()
                         .pb_1()
-                        .text_xs()
-                        .when(compact, |d| d.py_0())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(cx.theme().muted_foreground)
+                        .when(index > 0, |d| {
+                            d.pt_3().when(compact_navigation, |d| d.pt_2())
+                        })
+                        .text_sm()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(cx.theme().foreground)
                         .child(label(group)),
                 );
             }
             let selected = section == self.section;
             if selected {
                 rows = fields;
+                if self.reveal_section {
+                    // Search can move a row to a different position. Show its
+                    // heading too when restoring the unfiltered sidebar.
+                    self.navigation_scroll.scroll_to_top_of_item(group_index);
+                    self.reveal_section = false;
+                }
             }
             nav = nav.child(
                 Button::new(section.key())
+                    .flex_shrink_0()
                     .w_full()
                     .justify_start()
                     .small()
-                    .when(compact, |b| b.xsmall())
+                    .when(compact_navigation, |b| b.xsmall())
                     .ghost()
+                    .pl_4()
+                    .icon(section.icon())
                     .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
                     .tooltip(label(section.key()))
                     .accessibility_label(label(section.key()))
                     .child(
                         div()
-                            .w_full()
+                            .flex_1()
+                            .min_w_0()
                             .text_left()
                             .truncate()
                             .child(label(section.key())),
@@ -618,8 +689,8 @@ impl Render for Preferences {
             .flex_col()
             .flex_shrink_0()
             .h_full()
-            .w(rems(if narrow { 12. } else { 15. }))
-            .bg(cx.theme().muted.opacity(0.35))
+            .w(rems(if narrow { 13. } else { 16. }))
+            .bg(cx.theme().muted)
             .border_r_1()
             .border_color(cx.theme().border)
             .gap_2()
@@ -633,7 +704,7 @@ impl Render for Preferences {
                         .when(compact, |i| i.small()),
                 ),
             )
-            .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(nav))
+            .child(nav.vertical_scrollbar(&self.navigation_scroll))
             .child(
                 div().px_1().child(
                     Button::new("reset-section")
@@ -675,6 +746,7 @@ impl Render for Preferences {
         } else {
             let heading = div()
                 .flex()
+                .flex_wrap()
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
@@ -777,7 +849,7 @@ impl Render for Preferences {
                     .gap_4()
                     .pr_3()
                     .py_1()
-                    .when(compact, |d| d.gap_2())
+                    .when(compact, |d| d.gap_3())
                     .children(self.grouped_fields(rows, compact, cx))
                     .children(self.sample(win, cx));
                 body = body.child(
@@ -951,9 +1023,21 @@ impl Workspace {
                 }
             })
             .detach();
-            cx.subscribe(&search, |form, _, event, cx| {
+            cx.subscribe_in(&search, window, |form, search, event, win, cx| {
                 if matches!(event, InputEvent::Change) {
                     form.plugins.reset_search();
+                    form.reveal_section = true;
+                    let query = search.read(cx).value().trim().to_lowercase();
+                    if !query.is_empty()
+                        && Section::TERMINAL_FONT_FIELDS
+                            .iter()
+                            .any(|key| query == label(key).to_lowercase())
+                    {
+                        form.section = Section::Terminal;
+                        form.terminal_page = TerminalPage::Profiles;
+                        form.terminal_design(win, cx)
+                            .update(cx, |editor, cx| editor.show_font(win, cx));
+                    }
                     cx.notify();
                 }
             })
@@ -980,6 +1064,8 @@ impl Workspace {
                 pending_import: Default::default(),
                 owner,
                 search,
+                navigation_scroll: ScrollHandle::default(),
+                reveal_section: true,
                 default_ssh_user: cx.new(|cx| {
                     InputState::new(window, cx)
                         .default_value(self.settings.default_ssh_user.clone())

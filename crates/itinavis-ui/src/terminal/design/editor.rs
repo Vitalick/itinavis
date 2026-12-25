@@ -10,20 +10,7 @@ enum Page {
 }
 
 fn group(key: &str, cx: &App) -> Div {
-    column()
-        .flex_shrink_0()
-        .gap_2()
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().table_row_border)
-        .bg(cx.theme().group_box)
-        .p_3()
-        .child(
-            heading(key)
-                .pb_2()
-                .border_b_1()
-                .border_color(cx.theme().table_row_border),
-        )
+    crate::controls::settings_group(key, false, cx)
 }
 use super::*;
 use crate::controls::{Checkbox, Radio, RadioGroup};
@@ -96,6 +83,7 @@ pub(crate) struct Editor {
     display: frame::Display,
     sample: Option<([u32; 16], vt100::Parser)>,
     page: Page,
+    font_picker: Option<font::FontPicker>,
     font_panel: Option<font_panel::Panel>,
     encodings: encoding::Menu,
     selected_design: Design,
@@ -111,10 +99,6 @@ fn column() -> Div {
 fn row() -> Div {
     div().flex().items_center().gap_2().min_w_0()
 }
-fn heading(key: &str) -> Div {
-    div().font_weight(FontWeight::SEMIBOLD).child(label(key))
-}
-
 impl Editor {
     pub(crate) fn selected_server_profile(&self) -> Option<&str> {
         self.editing.as_deref().filter(|name| {
@@ -160,6 +144,7 @@ impl Editor {
             display: Default::default(),
             sample: None,
             page: Page::Colors,
+            font_picker: None,
             font_panel: None,
             compact_list: false,
             error: None,
@@ -178,6 +163,7 @@ impl Editor {
 
     fn sync(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
+        self.sync_font_picker(win, cx);
         let d = &self.current;
         let palette = d.appearance(cx).palette(d.scheme, cx);
         let style = &d.style;
@@ -635,26 +621,33 @@ impl Editor {
         let menu = self.encodings.clone();
         let active = self.current.style.options.encoding;
         let tabs = [
-            (Page::Colors, "terminal.design.colors"),
-            (Page::Font, "terminal.design.font"),
-            (Page::Cursor, "terminal.design.cursor"),
+            (
+                Page::Colors,
+                "terminal.design.colors",
+                assets::IconName::Palette,
+            ),
+            (Page::Font, "terminal.design.font", assets::IconName::Type),
+            (
+                Page::Cursor,
+                "terminal.design.cursor",
+                assets::IconName::TextCursor,
+            ),
         ];
         row()
             .gap_1()
             .flex_wrap()
             .flex_shrink_0()
-            .children(tabs.map(|(page, key)| {
+            .children(tabs.map(|(page, key, icon)| {
                 Button::new(key)
                     .small()
                     .ghost()
+                    .icon(icon)
                     .label(label(key))
+                    .accessibility_label(label(key))
                     .selected(page == self.page)
-                    .on_click(cx.listener(move |e, _, _, cx| {
-                        e.page = page;
-                        e.font_panel = None;
-                        e.error = None;
-                        cx.notify();
-                    }))
+                    .toggled(page == self.page)
+                    .when(page == self.page, |b| b.font_weight(FontWeight::SEMIBOLD))
+                    .on_click(cx.listener(move |e, _, win, cx| e.show_page(page, win, cx)))
             }))
             .child(div().flex_1())
             .child(
@@ -681,6 +674,21 @@ impl Editor {
                         m.scrollable(true).max_h(win.viewport_size().height * 0.5)
                     }),
             )
+    }
+
+    fn show_page(&mut self, page: Page, win: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        self.font_panel = None;
+        self.error = None;
+        if page == Page::Font && self.font_picker.is_none() {
+            self.font_picker = Some(self.new_font_picker(Appearance::installed(win, cx), win, cx));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn show_font(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.compact_list = false;
+        self.show_page(Page::Font, win, cx);
     }
 
     fn controls(&self, cx: &Context<Self>) -> Div {
@@ -862,6 +870,14 @@ impl Render for Editor {
             Some((colors, parser)) if *colors == ansi => parser.screen(),
             slot => slot.insert((ansi, preview(&ansi))).1.screen(),
         };
+        // Keep the command, output and example styles above the font controls.
+        // The two ANSI rows remain visible on the Colors tab at this height.
+        let preview_rows =
+            if self.page == Page::Font && win.viewport_size().height < win.rem_size() * 46. {
+                3
+            } else {
+                sample_screen.size().0
+            };
         let sample = self
             .display
             .view(
@@ -874,7 +890,7 @@ impl Render for Editor {
             )
             .relative()
             .w_full()
-            .h(app.metrics().1.to_pixels(win.rem_size()) * f32::from(sample_screen.size().0))
+            .h(app.metrics().1.to_pixels(win.rem_size()) * f32::from(preview_rows))
             .max_h((win.viewport_size().height * 0.28).min(win.rem_size() * 13.))
             .flex_shrink_0();
         self.display
