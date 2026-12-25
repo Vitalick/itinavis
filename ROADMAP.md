@@ -56,6 +56,35 @@ Keep **System monospace** available and retain **System fonts…** on macOS. Cle
 
 **Verification.** On Windows with several monospaced fonts installed, compare two samples, search for a name with no matches and clear the search. Choose a different font, check the preview and cancel the settings changes. Reopen the profile and check that the original font is selected.
 
+### Select and delete multiple saved commands
+
+Today, users have to delete saved commands one at a time. Give **Saved commands** the same selection controls as **Server list**.
+
+- Place **Show selection checkboxes**, **Clear selection** and the trash button above the list. Show the selection count. Let users select individual commands, ranges and entire folders. During a search, the header checkbox selects all matches, including those in collapsed folders.
+- The trash button and `Delete` should show one confirmation listing all selected commands with their folder paths. Delete only those entries. Selecting commands must never run them or insert them into a draft.
+- Use the same selection for other bulk actions. One possibility is moving the selected commands to another folder.
+
+### Choose what to import from SecureCRT XML
+
+The import preview lets users select individual servers, but a single checkbox controls all saved commands. Before importing, let users enable or skip each section independently and choose what to include within it.
+
+| Section | What users can select |
+| --- | --- |
+| Servers | Individual servers, folders or the entire tree. |
+| Saved commands | Individual commands, folders or the entire library. Show each command's text before import. Save commands without running them. |
+| Settings | Groups of supported settings or individual options, such as the terminal font and colors. Keep the existing per-server overrides. |
+
+Show the selection for each section in the import summary. Allow a commands-only import even when some servers need attention. Leave unchecked settings unchanged.
+
+### Resolve name conflicts and choose a sign-in method per server
+
+The importer currently skips a server if its name is taken in the destination folder. It adds a number to a command name if the text differs. Let users resolve each conflict in the preview.
+
+- For either a server or a command, show the destination folder and let the user rename or skip the incoming entry. Check the new name against saved entries and other selected entries in that folder. Keep existing entries intact and avoid duplicating identical commands.
+- If the XML specifies an unknown SSH sign-in method, let the user choose a method in **Details** for that server alone, even if it also needs a new name. Keep the separate option to apply a method to multiple selected servers.
+
+**Verification.** Start with a saved server named `Web` and a command named `Status`. Open an XML file containing `Web` and `DB` with unknown sign-in methods and a `Status` command with different text. Rename the incoming `Web` and `Status`. Choose a method for the renamed server and check that `DB` still needs a choice. Deselect `DB` and finish the import. Both renamed entries should appear alongside the originals. The importer should skip `DB`.
+
 ### Text editor toolbar
 
 Long rows of text buttons take space away from the document when they wrap. Before implementation, compare how rich text editors group actions, show active modes and handle limited space. Mock up **Preview** and **Edit** at wide and narrow widths. Keep the mode switch in the same place in both views.
