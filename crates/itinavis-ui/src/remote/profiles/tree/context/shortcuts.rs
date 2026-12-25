@@ -24,6 +24,13 @@ trait Shortcut {
     fn write(target: &Path, link: &Link) -> io::Result<()>;
 }
 
+#[cfg_attr(
+    not(any(windows, target_os = "linux")),
+    expect(
+        dead_code,
+        reason = "Only desktop shortcut writers read the launch arguments"
+    )
+)]
 struct Link {
     exe: PathBuf,
     workspace: Option<PathBuf>,
@@ -34,10 +41,6 @@ struct Link {
 fn desktop() -> Option<PathBuf> {
     Platform::EXTENSION?;
     dirs::desktop_dir().filter(|dir| dir.is_dir())
-}
-
-pub(super) fn supported() -> bool {
-    desktop().is_some()
 }
 
 impl Link {
@@ -79,6 +82,10 @@ impl Link {
 }
 
 impl Manager {
+    pub(in crate::remote::profiles) fn desktop_shortcuts_supported() -> bool {
+        desktop().is_some()
+    }
+
     pub(super) fn create_shortcuts(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let selected = self
             .launch_profiles(None, self.store.read(cx))

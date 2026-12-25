@@ -37,31 +37,31 @@ Replace the application files in the existing folder without uninstalling Itinav
 
 ### Default username and SSH key for new servers
 
-**CHECKING**
+**DONE**
 
 Let users set a default username and SSH key in the application settings. When they choose **Add server** in **Server list**, prefill the new SSH profile with those values. An override in one profile should apply only to that server. Changing the defaults must leave saved profiles untouched.
 
 - [x] Windows - 0.5.2, UI tests saved both defaults, prefilled a new SSH profile and kept edits local to that profile.
 - [x] Linux - 0.5.2, UI tests saved both defaults, prefilled a new SSH profile and kept edits local to that profile.
-- [ ] macOS - apply default credentials in Settings, edit one new server and check that saved servers keep their values.
+- [x] macOS - 0.5.2, UI tests saved the username and key, prefilled a new SSH profile and verified that editing it left saved servers unchanged.
 
 ### Adding a key to the SSH agent after sign-in
 
-**CHECKING**
+**DONE**
 
-On Linux and Windows, offer to add a key to the local SSH agent after a successful sign-in with that key if the agent is already running. This lets users reuse it for later connections. Declining should leave the current session and the agent's keys unchanged.
+On Linux, Windows and macOS, offer to add a key to the local SSH agent after a successful sign-in with that key if the agent is already running. This lets users reuse it for later connections. Declining should leave the current session and the agent's keys unchanged.
 
-**Verification.** On Linux and Windows, sign in with a key while the agent is running with no keys loaded. Decline the offer and check that the agent stays empty. Accept on the next sign-in and check that the key appears. With the agent stopped, no offer should appear.
+**Verification.** On Linux, Windows and macOS, sign in with a key while the agent is running with no keys loaded. Decline the offer and check that the agent stays empty. Accept on the next sign-in and check that the key appears. With the agent stopped, no offer should appear.
 
 - [x] Windows - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
 - [x] Linux - 0.5.2, in-memory SSH and agent tests covered an unavailable agent, refusal, consent, failure and reuse of the matching key.
 - [x] Windows Sandbox - 0.5.2, tested against an empty Windows OpenSSH service. Declining kept it empty, accepting added one matching key and signing in again reused it after the key file was encrypted.
 - [x] Linux - 0.5.2, repeated the same sign-ins with an isolated OpenSSH `ssh-agent`. Only the accepted key appeared and the next sign-in used it.
-- [ ] macOS - sign in twice with a test key and check that adding it to OpenSSH still requires consent and the second sign-in reuses it.
+- [x] macOS - 0.5.2, declining left a disposable OpenSSH agent empty. Accepting added only the test key. The next sign-in reused it after the key file was encrypted.
 
 ### Terminal profiles when importing sessions from XML
 
-**CHECKING**
+**DONE**
 
 The importer currently copies appearance settings into each connection without saving the named terminal profile for reuse. Preserve how each session gets its appearance and respect the fields selected in **Import settings**.
 
@@ -72,7 +72,7 @@ The importer currently copies appearance settings into each connection without s
 
 - [x] Windows - 0.5.2, the XML tests linked two sessions to one named profile, kept matching manual values independent and checked field exclusions and name conflicts.
 - [x] Linux - 0.5.2, the XML tests linked two sessions to one named profile, kept matching manual values independent and checked field exclusions and name conflicts.
-- [ ] macOS - import two references and one matching manual session, reopen the list and change the shared profile. Only the two linked sessions should change.
+- [x] macOS - 0.5.2, the XML import test reloaded two sessions linked to one named profile. Changing its font size from 21 to 18 left the manual setting at 21.
 
 ### Visible branches in the server tree
 
@@ -91,7 +91,7 @@ In **Server list**, indentation alone makes it hard to tell which folder contain
 
 ### Server list context menu
 
-**CHECKING**
+**DONE**
 
 Allow users to select several servers by dragging across rows in the sidebar with the right mouse button held down. Open the context menu on release.
 
@@ -114,11 +114,11 @@ Group the remaining actions by purpose and show only those that apply to the sel
 
 - [x] Windows - 0.5.2, dragging with the right button opened the menu on release. Tests checked SSH and SFTP tab order, a single new window or pane, search, refresh, copying, moving, export and the arguments read back from a `.lnk` file.
 - [x] Linux - 0.5.2, the same menu and selection tests passed. A `.desktop` file kept the workspace path and profile ID. Starting with `--server 42` opened the matching SSH tab.
-- [ ] macOS - drag across two servers with the secondary button. Check the count on release, SSH and SFTP tab order, one new window and one new pane. Copy a profile to a folder, export it and verify that the desktop shortcut command is hidden.
+- [x] macOS - 0.5.2, dragging with the secondary button opened the menu on release. The menu showed two servers and no desktop shortcut. UI tests checked SSH and SFTP tab order, one window or pane, copying, moving and the contents of the exported file.
 
 ### Resetting terminal appearance for several servers
 
-**CHECKING**
+**DONE**
 
 A server can keep using a large font after the user reduces the default font size. It may be unclear why this happens. The font size set manually or in the assigned terminal profile takes precedence. Today the user has to open each server’s settings separately and choose **Inherit appearance**.
 
@@ -128,7 +128,7 @@ In **Server list**, let users select the affected servers, right-click any of th
 
 - [x] Windows - 0.5.2, after saving and reloading seven servers, all six reset profiles followed the global font size from 14 to 18. The seventh stayed at 31. The shared design and connection settings were unchanged.
 - [x] Linux - 0.5.2, after saving and reloading seven servers, all six reset profiles followed the global font size from 14 to 18. The seventh stayed at 31. The shared design and connection settings were unchanged.
-- [ ] macOS - repeat the seven-server check above. Reopen the sessions after changing the default font size and verify that only six follow the new size.
+- [x] macOS - 0.5.2, after saving and reloading seven servers, six followed the default font size from 14 to 18. The seventh stayed at 31. The shared profile and connection settings were unchanged.
 
 ## 0.5.3 - Terminal controls
 

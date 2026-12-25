@@ -542,6 +542,56 @@ async fn context_launch_creates_one_window_or_one_neighbor_for_the_selection(
 }
 
 #[gpui_kit::test]
+async fn server_menu_exports_the_dragged_range_and_respects_shortcut_support(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{MouseButton, test::TestEventExt};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, _) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let start = win.find(("server", 2usize)).bounds().center();
+        let end = win.find(("server", 3usize)).bounds().center();
+        win.pointer_down(start, MouseButton::Right, cx);
+        win.pointer_move(end, Some(MouseButton::Right), cx);
+        assert!(win.try_find("popup-menu").is_none());
+        win.pointer_up(end, MouseButton::Right, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (scope, key) in [
+        ("popup-menu", "server.actions.profiles"),
+        ("submenu", "server.actions.export"),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within(scope);
+            if scope == "submenu" {
+                assert_eq!(
+                    menu.try_find_by_label(&itinavis::label("server.actions.shortcuts"))
+                        .is_some(),
+                    Manager::desktop_shortcuts_supported()
+                );
+            }
+            let entry = menu.find_by_label(&itinavis::label(key));
+            menu.click(entry.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let output = temp.path().join("servers.json");
+    cx.simulate_new_path_selection(|_| Some(output.clone()));
+    cx.run_until_parked();
+    let backup: serde_json::Value = crate::settings::read_json(&output).unwrap();
+    let profiles = backup["servers"]["profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 2);
+    assert_eq!(profiles[0]["name"], "Server 2");
+    assert_eq!(profiles[1]["name"], "Server 3");
+}
+
+#[gpui_kit::test]
 async fn server_menu_copies_and_moves_only_the_marked_profiles(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

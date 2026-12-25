@@ -193,7 +193,7 @@ impl Manager {
                             Self::export_selection,
                         ));
                     }
-                    if edit && shortcuts::supported() {
+                    if edit && Self::desktop_shortcuts_supported() {
                         menu = menu.item(action(
                             &nested,
                             "server.actions.shortcuts",
