@@ -9,7 +9,7 @@ English | [Русский](USER_GUIDE.ru.md)
 - [Terminal profiles](#terminal-profiles) · [Terminal encodings](#terminal-encodings) · [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
-- [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
+- [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [SSH agent and Git on Windows](#ssh-agent-and-git-on-windows) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
 
 To copy between folders, press **Ctrl+Shift+T** (**⌥⌘T** on macOS) to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
@@ -562,7 +562,7 @@ Drag the divider to resize the sidebar. A double-click resets its width. The fil
 
 In **Other ways to sign in**, choose a private key file or an encrypted copy from **Itinavis keys**. Selecting a key starts a new attempt. Cancelling the file picker leaves the current prompt in place. The OpenSSH agent and Pageant on Windows use keys you have already loaded. Use **Server prompts** for a one-time code or a series of questions.
 
-To reuse a key with OpenSSH on Windows, Linux or macOS, start the local OpenSSH agent before connecting.
+To reuse a key with OpenSSH, start the local agent before connecting. On Windows, first [set up the SSH agent and Git](#ssh-agent-and-git-on-windows).
 
 1. Sign in with a key that the agent does not yet hold. Check the fingerprint in the prompt after sign-in.
 2. Choose **Add key** to allow other clients of that agent to use the key, or **Skip** to keep it out of the agent. The session stays connected even if the agent cannot add the key.
@@ -598,6 +598,44 @@ An SSH or SFTP session signed in directly as `root` has a red **ROOT** badge. To
 Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 
 `ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents stay out of this file. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
+
+### SSH agent and Git on Windows
+
+Itinavis can remember a passphrase even when `ssh` or `git pull` still asks for it. To share the key with other programs, add it to the [Windows OpenSSH agent](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement). Windows disables the `ssh-agent` service by default.
+
+1. Open **Windows PowerShell as administrator** and check whether [OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) is installed. Only the client is needed.
+
+   ```powershell
+   Get-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0
+   ```
+
+2. If `State` is `Installed`, skip to step 3. If it is `NotPresent`, install the client. If Windows requests a restart, restart and reopen PowerShell as administrator.
+
+   ```powershell
+   Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0
+   ```
+
+3. In the same window, enable automatic startup and start the agent. Check that the last command shows `Running` and `Automatic`.
+
+   ```powershell
+   Set-Service -Name ssh-agent -StartupType Automatic
+   Start-Service -Name ssh-agent
+   Get-Service -Name ssh-agent | Select-Object Status, StartType
+   ```
+
+4. Close the administrator window. Open **regular PowerShell** under the same Windows account you use for Itinavis. Git's bundled SSH client may use a different agent. [Configure Git for Windows to use the system SSH client](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent?platform=windows). The `--global` option sets the default for all your repositories. For just one repository, run the command in its directory without `--global`.
+
+   ```powershell
+   git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"
+   ```
+
+5. In Itinavis, open a **new SSH connection** using the same key as Git. When **Add this key to the OpenSSH agent?** appears, verify the fingerprint and click **Add key**. If the agent already holds the key, Itinavis skips the prompt.
+6. In regular PowerShell, check that the Windows agent lists the same fingerprint. Run the second command in a repository whose `origin` uses SSH. It should print a commit hash and `HEAD` without prompting for the key passphrase or changing local files.
+
+   ```powershell
+   & "$env:WINDIR\System32\OpenSSH\ssh-add.exe" -l
+   git ls-remote origin HEAD
+   ```
 
 ### Port forwarding
 
