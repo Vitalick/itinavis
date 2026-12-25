@@ -1,7 +1,7 @@
 //! Exercise the real DirectWrite shaper and the terminal's D3D11 canvas.
 use crate::terminal::{
     Appearance, Scheme,
-    frame::{Display, Faces, align_to_grid, cell_columns, symbols::Row},
+    frame::{CursorState, Display, Faces, align_to_grid, cell_columns, symbols::Row},
 };
 use gpui_kit::{
     AppContext, Context, IntoElement, ParentElement, Render, Styled, TextRun, Window,
@@ -26,7 +26,7 @@ impl Render for Sample {
                 appearance.options.smooth = smooth;
                 let line = Display::default().view(
                     parser.screen(),
-                    true,
+                    CursorState::Active,
                     &palette,
                     None,
                     &appearance,

@@ -235,7 +235,14 @@ impl Render for Monitor {
         let palette = Scheme::Dark.palette(0, 0, true);
         let appearance = Appearance::default();
         let text = match &mut self.display {
-            Some(display) => display.view(screen, true, &palette, None, &appearance, win),
+            Some(display) => display.view(
+                screen,
+                crate::terminal::frame::CursorState::Active,
+                &palette,
+                None,
+                &appearance,
+                win,
+            ),
             None => screen_text(screen, true, &palette, None, &appearance),
         };
         div()

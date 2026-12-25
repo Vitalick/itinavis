@@ -577,7 +577,7 @@ pub(super) struct Shell {
     hex: Option<Entity<hex::Inspector>>,
     log_id: u64,
     draft: Option<Entity<gpui_kit::component::input::TextareaState>>,
-    focus_events: Option<[Subscription; 2]>,
+    focus_events: Option<[Subscription; 3]>,
     _read: Task<()>,
 }
 
@@ -957,7 +957,14 @@ impl RenderOnce for Sample {
         });
         let (_, line) = self.0.metrics();
         frame::Display::default()
-            .view(SAMPLE.screen(), true, &self.1, None, &self.0, win)
+            .view(
+                SAMPLE.screen(),
+                frame::CursorState::Active,
+                &self.1,
+                None,
+                &self.0,
+                win,
+            )
             .relative()
             .w_full()
             .h(line.to_pixels(win.rem_size()) * 3.)
@@ -990,7 +997,7 @@ impl Shell {
             .bg(rgb(palette.plain().background()))
             .child(frame::Display::default().view(
                 self.parser.screen(),
-                !self.closed,
+                frame::CursorState::for_terminal(self.closed, false),
                 &palette,
                 self.pointer.selected,
                 &self.appearance,
@@ -1043,12 +1050,15 @@ impl Render for Shell {
         }
         if self.focus_events.is_none() {
             self.focus_events = Some([
+                cx.observe_window_activation(window, |_, _, cx| cx.notify()),
                 cx.on_focus(&self.focus, window, |s, _, cx| {
+                    cx.notify();
                     if s.parser.callbacks().focus_events {
                         s.report(b"\x1b[I".to_vec(), cx);
                     }
                 }),
                 cx.on_blur(&self.focus, window, |s, _, cx| {
+                    cx.notify();
                     if s.parser.callbacks().focus_events {
                         s.report(b"\x1b[O".to_vec(), cx);
                     }
@@ -1143,11 +1153,12 @@ impl Render for Shell {
         )
         .absolute()
         .size_full();
+        let active = window.is_window_active() && focused;
         let output = self
             .display
             .view(
                 screen,
-                !closed,
+                frame::CursorState::for_terminal(closed, active),
                 &palette,
                 self.pointer.selected,
                 &self.appearance,
@@ -1155,11 +1166,7 @@ impl Render for Shell {
             )
             .relative()
             .child(measure);
-        self.display.animate(
-            window.is_window_active() && focused,
-            &self.appearance.options,
-            cx,
-        );
+        self.display.animate(active, &self.appearance.options, cx);
         div()
             .id("terminal-screen")
             .relative()

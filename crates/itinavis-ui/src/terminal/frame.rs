@@ -9,6 +9,25 @@ use itinavis_terminal::Style as CellStyle;
 use std::cell::RefCell;
 use std::{ops::Range, rc::Rc};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CursorState {
+    Hidden,
+    Inactive,
+    Active,
+}
+
+impl CursorState {
+    pub(super) fn for_terminal(closed: bool, focused: bool) -> Self {
+        if closed {
+            Self::Hidden
+        } else if focused {
+            Self::Active
+        } else {
+            Self::Inactive
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Display {
     screen: Option<Rc<Frame>>,
@@ -71,7 +90,7 @@ impl Display {
     pub(super) fn view(
         &mut self,
         screen: &vt100::Screen,
-        connected: bool,
+        state: CursorState,
         palette: &Palette,
         selected: Option<Selection>,
         appearance: &Appearance,
@@ -79,11 +98,13 @@ impl Display {
     ) -> Div {
         let options = &appearance.options;
         let mut palette = palette.clone();
-        let hidden = self.hidden.get();
+        let hidden = state == CursorState::Active && self.hidden.get();
         palette.set_blink_hidden(hidden);
-        let visible = connected && !screen.hide_cursor() && screen.scrollback() == 0;
+        let visible =
+            state != CursorState::Hidden && !screen.hide_cursor() && screen.scrollback() == 0;
         let show = visible && !(options.blink_cursor && hidden);
-        let cursor = (show && options.cursor != design::Cursor::Block).then(|| {
+        let block = show && state == CursorState::Active && options.cursor == design::Cursor::Block;
+        let cursor = (show && !block).then(|| {
             let (y, x) = screen.display_cursor_position();
             (
                 y,
@@ -97,11 +118,10 @@ impl Display {
                 || old.offset != screen.scrollback()
                 || old.connected != visible
                 || old.cursor != cursor
-                || old.block != (show && options.cursor == design::Cursor::Block)
+                || old.block != block
                 || old.selected != selected
                 || old.palette != palette
         }) {
-            let block = show && options.cursor == design::Cursor::Block;
             let (text, runs) = palette.render_selected(screen, block, selected);
             let (rows, cols) = screen.size();
             let blinking = options.text.blink
@@ -289,29 +309,25 @@ impl Powerline {
         let h = cell.size.height;
         let left = cell.left() + w * 0.25;
         let right = cell.left() + w * 0.75;
-        let top = cell.top() + h * 0.23;
-        let bottom = cell.bottom() - h * 0.23;
+        let join = cell.top() + h * 0.73;
+        let dot = point(right, cell.top() + h * 0.3);
         let mut path = PathBuilder::stroke((w * 0.14).max(px(1.)));
-        path.move_to(point(left, top));
-        path.line_to(point(left, bottom));
-        path.move_to(point(left, bottom));
-        path.curve_to(point(right, top), point(right, cell.center().y));
+        path.move_to(point(left, cell.top() + h * 0.08));
+        path.line_to(point(left, cell.bottom() - h * 0.08));
+        path.move_to(point(left, join));
+        path.curve_to(point(right, cell.center().y), point(right, join));
+        path.line_to(dot);
         if let Ok(path) = path.build() {
             win.paint_path(path, rgb(self.color));
         }
-        let radius = w * 0.21;
-        for center in [point(left, top), point(right, top), point(left, bottom)] {
-            win.paint_quad(
-                fill(
-                    Bounds::new(
-                        center - point(radius, radius),
-                        size(radius * 2., radius * 2.),
-                    ),
-                    rgb(self.color),
-                )
-                .corner_radii(radius),
-            );
-        }
+        let radius = w * 0.18;
+        win.paint_quad(
+            fill(
+                Bounds::new(dot - point(radius, radius), size(radius * 2., radius * 2.)),
+                rgb(self.color),
+            )
+            .corner_radii(radius),
+        );
     }
 }
 
@@ -560,12 +576,21 @@ impl Frame {
         if let Some((row, col, shape, color)) = self.cursor {
             let x = bounds.left() + faces.width * f32::from(col);
             let y = bounds.top() + height * f32::from(row);
-            let area = if shape == design::Cursor::Underline {
-                Bounds::new(point(x, y + height - px(2.)), size(faces.width, px(2.)))
-            } else {
-                Bounds::new(point(x, y), size(px(2.), height))
+            let area = match shape {
+                design::Cursor::Block => gpui_kit::outline(
+                    Bounds::new(point(x, y), size(faces.width, height)),
+                    rgb(color),
+                    gpui_kit::BorderStyle::Solid,
+                ),
+                design::Cursor::Underline => fill(
+                    Bounds::new(point(x, y + height - px(2.)), size(faces.width, px(2.))),
+                    rgb(color),
+                ),
+                design::Cursor::Bar => {
+                    fill(Bounds::new(point(x, y), size(px(2.), height)), rgb(color))
+                }
             };
-            win.paint_quad(fill(area, rgb(color)));
+            win.paint_quad(area);
         }
     }
 }
@@ -598,6 +623,36 @@ pub(super) mod tests {
         FontId, GlyphId, LineLayout, ShapedGlyph, ShapedGlyphs, ShapedLine, ShapedRun, point, px,
     };
     use std::sync::Arc;
+
+    #[gpui_kit::test]
+    fn block_cursor_tracks_focus_without_changing_the_screen(cx: &mut gpui_kit::TestAppContext) {
+        use super::{Appearance, CursorState, Display, Scheme, design::Cursor};
+        cx.add_empty_window().update(|win, _| {
+            let mut parser = vt100::Parser::new(1, 16, 0);
+            parser.process(b"abc");
+            let mut display = Display::default();
+            let palette = Scheme::Dark.palette(0, 0, true);
+            let mut appearance = Appearance::default();
+            appearance.options.blink_cursor = true;
+            let mut cursor = |parser: &vt100::Parser, state, blink_off| {
+                display.hidden.set(blink_off);
+                let _ = display.view(parser.screen(), state, &palette, None, &appearance, win);
+                let frame = display.screen.as_ref().unwrap();
+                (
+                    frame.block,
+                    frame.cursor.map(|(y, x, shape, _)| (y, x, shape)),
+                )
+            };
+            let outline = (false, Some((0, 3, Cursor::Block)));
+            assert_eq!(cursor(&parser, CursorState::Active, false), (true, None));
+            assert_eq!(cursor(&parser, CursorState::Active, true), (false, None));
+            assert_eq!(cursor(&parser, CursorState::Inactive, true), outline);
+            assert_eq!(cursor(&parser, CursorState::Active, false), (true, None));
+            assert_eq!(cursor(&parser, CursorState::Hidden, false), (false, None));
+            parser.process(b"\x1b[?25l");
+            assert_eq!(cursor(&parser, CursorState::Inactive, false), (false, None));
+        });
+    }
 
     #[test]
     fn fallback_graphs_leave_the_next_field_at_its_terminal_column() {

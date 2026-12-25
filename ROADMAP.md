@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **CHECKING** · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Settings, tools and documentation | [0.5.4](#054---settings-and-tools) **IN PROGRESS** · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 | 0.8.x | Docker integration | [0.8.0](#080---docker-in-the-file-manager) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.4 - Settings and tools
 
-**CHECKING**
+**IN PROGRESS**
 
 ### UAC prompt for all-users updates on Windows
 
@@ -28,11 +28,11 @@ In Windows Sandbox, installing the 0.5.2 and 0.5.3 test MSIs as SYSTEM preserved
 
 ### Special symbols and emoji in the macOS terminal
 
-**CHECKING**
+**DONE**
 
-In 0.5.3, local and SSH terminals on all three platforms preserved the original text and cell alignment. The branch icon, separators and emoji were checked in Itinavis on macOS at 11, 16 and 20 px. Compare the icon before `master` and the separators in the same Git directory with the same prompt theme.
+When a font lacks the branch symbol, draw a stem with one branch in the same terminal cell. A block cursor is filled when the terminal has focus and outlined when focus leaves it.
 
-- [ ] macOS - compare the same Git prompt in Terminal and Itinavis with matching fonts and shell settings. Automated access to the Terminal window was blocked.
+- [x] macOS - 0.5.4 debug, compared the same zsh prompt and Git directory with Terminal using SF Mono Terminal 11. The branch, separators and emoji occupied the expected cells. Checked the fallback with Menlo at 11, 16 and 20 px and the cursor on blur and refocus.
 
 ### Finding a settings page
 
@@ -60,7 +60,7 @@ Keep **Smooth text** as a separate checkbox below the style buttons. Preserve si
 
 ### Search and samples in the terminal font picker
 
-**CHECKING**
+**DONE**
 
 On Windows, the list currently shows only font names. In **Terminal profiles > Font**, let users search installed monospaced fonts by part of the name. Show a sample beside each name in that font, using the same text throughout, for example `0O 1Il Aa {} ->`. Mark the current font and update the terminal preview on selection.
 
@@ -70,7 +70,7 @@ Keep **System monospace** available and retain **System fonts…** on macOS. Cle
 
 - [x] Windows - 0.5.4 debug, D3D11 showed installed font samples. Checked no matches, clear, Esc, selection, preview and cancellation on reopening.
 - [x] Linux - 0.5.4 debug in Docker with Xvfb, verified installed X11 font families, filtering, preview and cancellation.
-- [ ] macOS - compare installed monospaced families and sample glyphs with the native System fonts… panel. Select a font in that panel and check preview and cancellation.
+- [x] macOS - 0.5.4 debug, checked monospaced samples against AppKit. Selecting Fira Code 18 in System fonts… changed the preview. Cancel restored Menlo 11 and the original preview.
 
 ### Consistent sidebar controls and multiple saved commands
 
@@ -98,19 +98,19 @@ When dragging a tab, show its icon, protocol badge and title under the pointer. 
 
 ### Move tabs between windows
 
-**CHECKING**
+**IN PROGRESS**
 
-Keep tabs under the pointer along the strip. Above a pane, round all corners and show the icon, full protocol badge and title even when dragging from a compact strip. Hide the active and recipient stripes on floating tabs. Outside the window, show the new window with its tab content before release. Remove it on return or cancellation. Dragging the only tab moves its window. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
+Keep tabs under the pointer along the strip. Above a pane, round all corners and show the icon, full protocol badge and title even when dragging from a compact strip. Hide the active stripe and recipient underline on floating tabs. Outside, show the full Itinavis window with the grabbed tab under the pointer. Dragging the only tab moves its window. On entering another window, hide the moving window and show only a floating tab. Restore the window on leaving or cancellation. Allow drops into a manually opened empty window. Close the empty source only after a successful transfer and checks for unsaved work.
 
 - [x] Windows - 0.5.4 debug, verified return, cancellation, multi-tab order and terminal identity. Native Win32 tests covered captured input, dropping into an empty window, source closure and moving a window by its only tab.
 - [x] Linux - 0.5.4 debug in Docker with Xvfb, verified preview opening and cancellation, moving an X11 window by its only tab and returning the same pane to the original window.
-- [ ] macOS - check AppKit window movement and transfer of the last tab to another window.
+- [ ] macOS - 0.5.4 debug, fast release and last-tab transfer passed in AppKit. Check the full preview, pointer alignment, source visibility on entry, return and cancellation.
 
 ### Choose command recipients from the tab strip
 
-**DONE**
+**CHECKING**
 
-Underline recipient tabs at every width. Hide file and terminal icons together across a strip. Let the status dot on a compact terminal tab toggle the recipient.
+Underline only the titles of recipient tabs at every width. Hide file and terminal icons together across a strip. Let the status dot on a compact terminal tab toggle the recipient.
 
 The current **Direct input to selected tabs** action also switches the input mode. Let the command bar alone control whether users edit a draft or send keystrokes directly. Choosing recipients must leave the mode and draft intact and send nothing.
 
@@ -122,14 +122,14 @@ The current **Direct input to selected tabs** action also switches the input mod
 
 ### Command recipient picker
 
-**DONE**
+**CHECKING**
 
 Long names in the header and large buttons take up several lines. In the open **Recipients** menu, show only the selected terminal count in the header, for example **4 terminals**. Update the count whenever the selection changes. Show each name once in the list below.
 
 - Combine **Active**, **Selected tabs**, **Visible**, **All** and **Clear selection** into one compact button group. Try icons with tooltips and accessible names for actions that are easy to recognize. Keep short labels for the others. **Selected tabs** should still cover all panes in the window.
 - Use the same tree as the server and saved command lists. Each pane is a collapsible folder with terminal icons and branch lines. Show the count beside the pane number, for example **Pane 2 · 2 of 4**. The pane checkbox should distinguish all, some and no terminals selected. Collapsing a pane preserves its selection. Keep the recipient-specific selection buttons above the tree.
 - Align checkboxes and terminal names in two columns under each heading. Use compact rows, a checkmark and background highlight for selected rows, and an outline for keyboard focus. Keep full names accessible even in a narrow window.
-- Scroll only the list. Keep the send shortcut, delivery settings and password warning below the tree. Show **All at once** or **One at a time · 150 ms** only in **Recipients**. Remember the choice across restarts. Apply the delay only to complete commands.
+- Scroll only the list. Below the tree, show two button groups. Choose **Enter** or **Ctrl+Enter** (**⌘Enter** on Mac) and **All at once** or **One at a time · 150 ms**. Remember the delivery order across restarts. Apply the delay only to complete commands. Explain that commands go to all selected recipients.
 
 **Verification.** In a four-pane window, open four terminals with long names in pane 3. Leave text in the draft, clear the recipient selection and select all of pane 3 from its handle. Narrow the window and check that **4 terminals** and the entire button group remain visible. Swap panes 2 and 3, then close pane 1. The numbers on the handles and in the picker should match. The same four sessions should remain checked and the draft should stay in the input field. Separately, change recipients from the tab menu while direct input is paused and check that it stays paused.
 

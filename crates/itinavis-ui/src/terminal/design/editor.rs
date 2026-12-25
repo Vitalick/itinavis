@@ -882,7 +882,7 @@ impl Render for Editor {
             .display
             .view(
                 sample_screen,
-                true,
+                crate::terminal::frame::CursorState::Active,
                 &palette,
                 Some(sample_selection()),
                 &app,
