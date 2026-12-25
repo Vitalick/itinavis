@@ -1221,10 +1221,13 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
                     let text = text.bounds();
                     assert!(
                         text.size.width > px(0.)
-                            && text.left() >= icon.right()
-                            && text.right() <= bounds.right(),
+                            && text.left() >= bounds.left()
+                            && text.right() <= icon.left(),
                         "{width} {name} {text:?} {bounds:?}"
                     );
+                    if let Some(badge) = &badge {
+                        assert!(badge.bounds().right() <= text.left(), "{width} {name}");
+                    }
                     assert!(text.size.height < bounds.size.height);
                 }
                 if let Some(badge) = badge {

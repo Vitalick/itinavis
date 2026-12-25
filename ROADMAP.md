@@ -114,7 +114,7 @@ Use the same icon for each action on the bottom toolbar, between panes and in th
 
 - [ ] Windows - in 0.5.2, check F2–F8 in English and Russian at different window widths and display scales. Check tooltips for enabled and disabled actions.
 - [ ] Linux - in 0.5.2, check all three F2–F8 button layouts while shrinking and widening the window, including tooltips for disabled actions.
-- [x] macOS - 0.5.2, at widths from 336 to 1400 px in both languages the entire row switched between full captions with shortcuts, icons with shortcuts and icons alone. Checked tooltips, reordered buttons and a command without a shortcut.
+- [x] macOS - 0.5.2, the entire row switched layouts together from 336 to 1400 px in both languages, with icons to the right of names in wide windows. Checked tooltips, reordering and a command without a shortcut.
 
 ### Five main menus
 

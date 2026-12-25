@@ -614,14 +614,6 @@ impl Workspace {
                         )
                     },
                 )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("footer-icon-{id}")))
-                        .test_support()
-                        .flex_shrink_0()
-                        .size_4()
-                        .child(gpui_kit::component::Icon::new(toolbar_icon(item)).size_4()),
-                )
                 .when(size.footer == FooterContent::Full, |b| {
                     b.child(
                         div()
@@ -636,7 +628,15 @@ impl Workspace {
                     .when_some(direction.filter(|_| !disabled), |b, arrow| {
                         b.child(div().text_sm().flex_shrink_0().child(arrow))
                     })
-                });
+                })
+                .child(
+                    div()
+                        .id(SharedString::from(format!("footer-icon-{id}")))
+                        .test_support()
+                        .flex_shrink_0()
+                        .size_4()
+                        .child(gpui_kit::component::Icon::new(toolbar_icon(item)).size_4()),
+                );
         } else {
             button = match item {
                 _ if bar == Bar::Side => button.icon(toolbar_icon(item)),
