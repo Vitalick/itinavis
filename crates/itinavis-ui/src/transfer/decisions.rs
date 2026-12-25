@@ -84,6 +84,7 @@ impl Render for Prompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let q = &self.question;
         let reason = match q.issue {
+            Issue::SameItem => "transfer.conflict.same_item",
             Issue::File => "transfer.conflict.file_conflict",
             Issue::Folder => "transfer.conflict.folder_conflict",
             Issue::DifferentKinds => "transfer.conflict.different",
@@ -101,7 +102,7 @@ impl Render for Prompt {
             .gap_3()
             .text_sm()
             .child(div().font_weight(FontWeight::SEMIBOLD).child(label(reason)))
-            .child(self.route.clone())
+            .when(q.issue != Issue::SameItem, |d| d.child(self.route.clone()))
             .when(!q.detail.is_empty(), |d| {
                 d.child(div().text_color(cx.theme().danger).child(q.detail.clone()))
             })
@@ -115,9 +116,10 @@ impl Render for Prompt {
                     .text_color(cx.theme().muted_foreground)
                     .child(version(&q.item)),
             )
-            .when_some(q.target.as_ref(), |d, path| {
-                d.child(format!("{} · {}", label("transfer.to"), path.display()))
-            })
+            .when_some(
+                q.target.as_ref().filter(|_| q.issue != Issue::SameItem),
+                |d, path| d.child(format!("{} · {}", label("transfer.to"), path.display())),
+            )
             .when_some(q.existing.as_ref(), |d, item| {
                 d.child(
                     div()

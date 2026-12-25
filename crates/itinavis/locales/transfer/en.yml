@@ -40,6 +40,7 @@ transfer:
     collision: "When names match"
     decide: "Resolve"
     different: "A file and a folder or link have the same name."
+    same_item: "This is the original item. Keep both, enter a new name or choose another folder."
     file_conflict: "A file already exists at the destination."
     folder_conflict: "A folder already exists. Merging will handle file conflicts separately."
     keep_source: "Leave both copies"

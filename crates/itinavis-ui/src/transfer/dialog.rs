@@ -166,12 +166,18 @@ impl Form {
                 cx.notify();
                 return false;
             };
+            let duplicate = action == TaskAction::Copy
+                && self.source.source.local_staging()
+                && folder.source.local_staging()
+                && same_folder(&self.source, &folder);
             if self.source.same_storage(&folder)
                 && self.items.iter().any(|e| {
                     let physical = self.source.source.storage_path(&e.path);
-                    (self.items.len() == 1 && physical == folder.source.storage_path(&target))
-                        || (self.items.len() > 1
-                            && self.source.storage_path() == folder.storage_path())
+                    (!duplicate
+                        && ((self.items.len() == 1
+                            && physical == folder.source.storage_path(&target))
+                            || (self.items.len() > 1
+                                && self.source.storage_path() == folder.storage_path())))
                         || (e.kind == itinavis_files::Kind::Folder
                             && folder.storage_path().starts_with(&physical))
                 })
@@ -731,7 +737,13 @@ impl Workspace {
             );
             return;
         }
-        let preferred = targets.first().map(|target| target.tab);
+        let preferred = targets.first().map(|target| target.tab).or_else(|| {
+            if action == TaskAction::Copy {
+                self.duplicate_target(cx)
+            } else {
+                None
+            }
+        });
         self.transfer_entries_to(
             action,
             source,

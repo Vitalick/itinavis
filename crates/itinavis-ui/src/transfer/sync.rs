@@ -105,6 +105,7 @@ impl Workspace {
             state: Status::Queued(Work::Sync(plan)),
             started: None,
             last_question: None,
+            prompt_conflicts: false,
         });
         self.transfers.reveal(id);
         self.schedule_transfers(win, cx);

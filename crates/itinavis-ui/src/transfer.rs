@@ -77,6 +77,7 @@ struct Operation {
     endpoints: Vec<Weak<dyn FileSource>>,
     started: Option<Instant>,
     last_question: Option<u64>,
+    prompt_conflicts: bool,
 }
 enum Status {
     Queued(Work),
@@ -430,6 +431,7 @@ impl Transfers {
             endpoints: vec![Arc::downgrade(source)],
             started: Some(Instant::now()),
             last_question: None,
+            prompt_conflicts: false,
         });
         id
     }
@@ -585,6 +587,7 @@ impl Workspace {
             source: self.describe(source, cx),
             action,
             progress,
+            prompt_conflicts: matches!(&work, Work::Files(f) if f.action == TaskAction::Copy && !f.queued),
             state: Status::Queued(work),
             endpoints,
             started: None,
@@ -704,13 +707,29 @@ impl Workspace {
                                     return None;
                                 }
                                 job.last_question = Some(question.id);
-                                Some(job.id)
+                                use itinavis_files::transfer::Issue;
+                                let conflict = matches!(
+                                    question.issue,
+                                    Issue::SameItem
+                                        | Issue::File
+                                        | Issue::Folder
+                                        | Issue::DifferentKinds
+                                );
+                                Some((job.id, job.prompt_conflicts && conflict))
                             });
-                            if let Some(id) = pending {
+                            if let Some((id, prompt)) = pending {
                                 if !w.transfers.exit.stopping() {
                                     w.transfers.attention.request(win);
                                 }
-                                w.transfers.reveal(id);
+                                if prompt
+                                    && !w.transfers.exit.stopping()
+                                    && win.is_window_active()
+                                    && !win.has_active_dialog(cx)
+                                {
+                                    w.resolve(id, win, cx);
+                                } else {
+                                    w.transfers.reveal(id);
+                                }
                                 w.schedule_transfers(win, cx);
                             }
                             cx.notify();
@@ -1203,6 +1222,7 @@ mod tests {
                 endpoints: Vec::new(),
                 started: None,
                 last_question: None,
+                prompt_conflicts: false,
                 state: Status::Queued(Work::Files(Transfer {
                     manifest: manifest.clone(),
                     target: Some(folder.clone()),

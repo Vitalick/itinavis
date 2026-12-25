@@ -67,6 +67,27 @@ fn accepts_selection(source: &FilePane, target: &Location) -> bool {
 
 impl Workspace {
     pub(super) fn transfer_targets(&self, cx: &App) -> Vec<Target> {
+        self.matching_targets(cx, accepts_selection)
+    }
+
+    // Prefer a different destination. When a split shows the same local folder
+    // twice, Copy can still create numbered siblings. Move must never do this.
+    pub(crate) fn duplicate_target(&self, cx: &App) -> Option<TabId> {
+        self.matching_targets(cx, |source, target| {
+            !source.branch_view()
+                && source.folder().source.local_staging()
+                && target.source.local_staging()
+                && same_folder(source.folder(), target)
+        })
+        .first()
+        .map(|t| t.tab)
+    }
+
+    fn matching_targets(
+        &self,
+        cx: &App,
+        accepts: impl Fn(&FilePane, &Location) -> bool,
+    ) -> Vec<Target> {
         if self.solo || self.expanded || !self.files.contains_key(&self.active) {
             return vec![];
         }
@@ -115,7 +136,7 @@ impl Workspace {
                     return None;
                 }
                 let (tab, pane) = visible(id)?;
-                (pane.writable() && accepts_selection(source, pane.folder())).then_some(Target {
+                (pane.writable() && accepts(source, pane.folder())).then_some(Target {
                     tab,
                     x: x - x0,
                     y: y - y0,

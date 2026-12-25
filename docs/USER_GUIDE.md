@@ -508,10 +508,11 @@ On macOS, Finder may need permission to receive commands from Itinavis. On Linux
 
 ### Copy between panes
 
-1. Open different writable folders in two file panes. You can also use file panes below SSH terminals in separate columns.
-2. Select a file or mark several items in the source pane and press **F5**. Itinavis checks every column and skips terminals, read-only destinations and folders that would copy an item onto itself.
+1. Open two file panes. Open the destination folder in the other pane or show the same local folder in both panes to create a copy next to the original.
+2. Select a file or mark several items in the source pane. Click **Copy** at the bottom of the window or press **F5**. Itinavis checks every column, including file panes below SSH terminals. A different writable folder takes priority.
 3. If several folders qualify, highlight the destination with the arrow keys and press **Enter**.
-4. Check the destination path and press **Enter** to copy or **Esc** to cancel. Check that the copied files appear in the chosen pane and the originals remain in the source.
+4. Check the destination. For a single item you can edit **Copy name** now. Press **Enter** to copy or **Esc** to cancel.
+5. When names match and **Ask each time** is selected, choose **Keep both** to create `report (2).txt` alongside `report.txt`, type a different name and click **Use this name**, or choose **Skip**. **Replace file** is available for two distinct files. Check the name and contents of the copy in the destination folder.
 
 ### Copy local files through the clipboard
 

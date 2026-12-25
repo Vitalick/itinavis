@@ -6,6 +6,7 @@ use std::{
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Issue {
+    SameItem,
     File,
     Folder,
     DifferentKinds,
@@ -53,7 +54,7 @@ impl Question {
             Decision::Newer => self.can_compare(),
             Decision::KeepBoth => matches!(
                 self.issue,
-                Issue::File | Issue::Folder | Issue::DifferentKinds
+                Issue::SameItem | Issue::File | Issue::Folder | Issue::DifferentKinds
             ),
             Decision::Rename(_) | Decision::Redirect(_) => {
                 self.target.is_some() && !matches!(self.issue, Issue::RemoveAfterCopy(_))

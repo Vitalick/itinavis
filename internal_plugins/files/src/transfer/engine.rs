@@ -675,6 +675,37 @@ impl Worker<'_> {
     ) -> io::Result<Step> {
         let generation = self.progress.ready_generation()?;
         self.check_source(item)?;
+        // An identical local target can only become a new copy. Resolve the
+        // name first, then run all normal destination checks on the new path.
+        if self.action == Action::Copy
+            && self.manifest.source.source.local_staging()
+            && dest.source.local_staging()
+            && item.path == *path
+            && self.options.collision != Collision::Fail
+        {
+            let choice = match self.options.collision {
+                Collision::Skip => Decision::Skip,
+                Collision::KeepBoth => Decision::KeepBoth,
+                _ => self.decide(
+                    Question {
+                        id: 0,
+                        issue: Issue::SameItem,
+                        item: item.clone(),
+                        target: Some(path.clone()),
+                        existing: None,
+                        local_target: true,
+                        detail: String::new(),
+                    },
+                    changed,
+                )?,
+            };
+            *path = match choice {
+                Decision::Skip => return Ok(Step::Skip),
+                Decision::KeepBoth => spare_name(dest, path, item.kind, self.progress)?,
+                other => redirected(path, other, false)?,
+            };
+            return Ok(Step::Retry);
+        }
         self.validate_destination(item, dest, path)?;
         let mut existing = dest.source.transfer_info(path)?;
         if self.approved.is_some() && existing.is_none() {

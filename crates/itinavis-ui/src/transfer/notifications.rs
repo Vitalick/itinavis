@@ -548,6 +548,7 @@ async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered
             TaskAction::Copy,
         );
         transfer.options.collision = Collision::Ask;
+        transfer.queued = true;
         cx.update_window(window, |_, win, cx| {
             w.update(cx, |w, cx| {
                 w.settings.serial = true;
@@ -753,6 +754,8 @@ async fn f5_focuses_copy_and_one_enter_waits_for_scan_but_never_overwrites(
             temp.path().join("sample.txt")
         );
     });
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
     cx.simulate_window_resize(
         window,
         gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)),
@@ -827,7 +830,14 @@ async fn f5_focuses_copy_and_one_enter_waits_for_scan_but_never_overwrites(
         w.transfers.jobs.len() == 2 && w.transfers.jobs[1].progress.waiting()
     });
     assert_eq!(fs::read(&file).unwrap(), b"old");
-    cx.update(|cx| w.read(cx).transfers.jobs[1].progress.cancel());
+    wait_for(cx, &w, |w| w.transfers.jobs[1].last_question.is_some());
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("transfer.conflict.replace").visible());
+        assert!(win.find("transfer.conflict.both").visible());
+        win.click("transfer.queue.cancel_job", cx);
+    })
+    .unwrap();
     finish(cx, &w);
     assert_eq!(fs::read(&file).unwrap(), b"old");
 }

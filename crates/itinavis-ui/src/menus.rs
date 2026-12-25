@@ -499,7 +499,12 @@ impl Workspace {
             Copy | Move | CopyTo | MoveTo | Delete if !p.has_selection() || !p.ready() => {
                 Some("menu.requires.selection")
             }
-            Copy | Move if self.destination(cx).is_none() => Some("menu.requires.destination"),
+            Copy | Move
+                if self.destination(cx).is_none()
+                    && (cmd == Move || self.duplicate_target(cx).is_none()) =>
+            {
+                Some("menu.requires.destination")
+            }
             Create if !p.can_create() => Some("menu.requires.dir"),
             Mark | Measure if p.current().is_none() || !p.ready() => {
                 Some("menu.requires.selection")
