@@ -45,7 +45,11 @@ async fn plugin_sidebar_restart(cx: &mut TestAppContext) {
             crate::bind_keys(cx);
             cx.set_reduce_motion(true);
             gpui_kit::open_window(Default::default(), cx, move |win, cx| {
-                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+                cx.new(|cx| {
+                    let mut w = Workspace::open_workspace(folder, true, win, cx);
+                    w.add_sidebar_fixture(cx);
+                    w
+                })
             })
         })
         .await
@@ -110,13 +114,7 @@ async fn plugin_sidebar_restart(cx: &mut TestAppContext) {
             });
             itinavis_plugins::save_disabled(&Default::default()).unwrap();
         } else {
-            assert_eq!(
-                itinavis_plugins::registry()
-                    .sidebar_sections()
-                    .filter(|(p, _)| *p == Plugin::Import)
-                    .count(),
-                1
-            );
+            act(cx, &|win, _| assert_eq!(win.find_all(BUTTON).len(), 1));
             click(cx, BUTTON);
             act(cx, &|win, cx| win.press("left", cx));
             act(cx, &|win, cx| {

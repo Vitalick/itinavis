@@ -292,7 +292,11 @@ fn workspace_snapshots(sample: Sample) {
             };
             let w = cx.new(|cx| Workspace::open_workspace(initial,true,win,cx));
             w.update(cx, |w, cx| {
-                if matches!(sample, Sample::Delete(_) | Sample::Search(_) | Sample::Sidebar(_)) {return;}
+                if matches!(sample, Sample::Sidebar(_)) {
+                    w.add_sidebar_fixture(cx);
+                    return;
+                }
+                if matches!(sample, Sample::Delete(_) | Sample::Search(_)) {return;}
                 if matches!(sample, Sample::Recipients(_)) {
                     recipients::populate(w, win, cx);
                     return;

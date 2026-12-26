@@ -122,16 +122,16 @@
 
 В `register!` перед `requires` добавьте `sidebar: include_bytes!("sidebar.json"),`. Пересоберите нативный модуль и перезапустите Itinavis. Кнопки разделов появятся после встроенных кнопок. Приложение управляет фокусом, навигацией, закреплением и видимостью. Запрос ABI v1 для разделов не зависит от `metadata`. Существующие модули могут обойтись без него.
 
-В примере используется регистрация `menu: [Import, ImportXml, Undo]` из плагина импорта.
+В этом примере плагин добавляет раздел **Задания**. Его обработчик `handler` должен поддерживать действие `refresh`.
 
 ```json
 [
   {
-    "id": "sources",
-    "title": { "en": "Import", "ru": "Импорт" },
-    "icon": "import",
+    "id": "jobs",
+    "title": { "en": "Jobs", "ru": "Задания" },
+    "icon": "list",
     "items": [
-      { "id": "servers", "title": { "en": "Servers from XML…", "ru": "Серверы из XML…" }, "menu": "ImportXml" }
+      { "id": "refresh", "title": { "en": "Refresh", "ru": "Обновить" }, "action": "refresh" }
     ]
   }
 ]

@@ -543,14 +543,12 @@ Window size, position, display and maximized or full-screen state are remembered
 
 ### Pin a plugin section
 
-This example uses **Settings import** from the full package. In **Settings > Plugins**, enable **Load at startup** for this plugin and restart Itinavis if needed.
+You need a plugin that adds a sidebar section. In **Settings > Plugins**, enable **Load at startup** for that plugin and restart Itinavis.
 
 1. In **Settings > Toolbars**, enable **Show sidebar** and click **OK**.
-2. Open **Server list** and click **Pin the server list**. Open **Import** below **Saved commands** and click **Pin section**.
-3. Use **↑** and **↓** to select a row. **←** and **→** collapse and expand **Import from file**. Select **Settings…** and press **Enter** to see the import options. Close settings without choosing a file.
-4. Click **Hide section** in **Import**. The server list stays open. Click **Import** again and check that its pin is still active.
-
-![Server list and the import plugin tree pinned together](images/plugin-sidebar-en.png)
+2. Open **Server list** and click **Pin the server list**.
+3. Click the plugin’s button below **Saved commands**, then click **Pin section**. Use **↑** and **↓** to select a row, **←** and **→** to collapse and expand groups, and **Enter** to run a command.
+4. Click **Hide section**. The server list stays open. Click the plugin’s button again and check that the section is still pinned.
 
 [↑ Tasks](#tasks)
 

@@ -122,16 +122,16 @@ Declare each directly used provider in `requires` or `optional` in the consumer'
 
 In `register!`, put `sidebar: include_bytes!("sidebar.json"),` immediately before `requires`. Rebuild the module and restart Itinavis. Each section appears after the built-in buttons. The application handles focus, navigation, pinning and visibility. This optional ABI v1 query is independent of `metadata`. Existing modules can omit it.
 
-The following example uses the import plugin's `menu: [Import, ImportXml, Undo]` registration.
+In this example, a plugin adds a **Jobs** section. Its `handler` must support the `refresh` action.
 
 ```json
 [
   {
-    "id": "sources",
-    "title": { "en": "Import", "ru": "Импорт" },
-    "icon": "import",
+    "id": "jobs",
+    "title": { "en": "Jobs", "ru": "Задания" },
+    "icon": "list",
     "items": [
-      { "id": "servers", "title": { "en": "Servers from XML…", "ru": "Серверы из XML…" }, "menu": "ImportXml" }
+      { "id": "refresh", "title": { "en": "Refresh", "ru": "Обновить" }, "action": "refresh" }
     ]
   }
 ]

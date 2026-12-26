@@ -129,6 +129,12 @@ fn installed_modules_route_commands_and_handle_partial_installations() {
     assert!(partial.handles(Plugin::S3, sdk::SCHEME, "s3"));
     assert!(partial.handles(Plugin::Import, sdk::MENU, "Import"));
     assert!(partial.handles(Plugin::Import, sdk::MENU, "ImportXml"));
+    assert!(partial.handles(Plugin::Import, sdk::MENU, "Undo"));
+    assert!(
+        !partial
+            .sidebar_sections()
+            .any(|(id, _)| id == Plugin::Import)
+    );
 }
 
 #[test]

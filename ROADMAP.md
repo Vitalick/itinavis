@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **IN PROGRESS** · [0.6.2](#062---text-appearance) |
+| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **CHECKING** · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.1 - Search and navigation
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Keyboard search, replacement and navigation
 
@@ -42,7 +42,7 @@ For local items with trash support, leave **Delete permanently** unchecked on `D
 
 ### A shared search bar for the terminal and text editor
 
-**IN PROGRESS**
+**CHECKING**
 
 Open a compact bar above the active tab’s content so users can refine a query while reading the results.
 
@@ -82,16 +82,18 @@ The editor currently separates plain text search from regular expressions. **Rep
 
 ### Register sidebar sections through the plugin SDK
 
-**IN PROGRESS**
+**DONE**
 
 The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
 
 - Let a native plugin register a button and its panel alongside the two built-in lists. The plugin supplies a stable ID, localized title, icon, list or tree and actions for its items. The app renders the section and handles keyboard navigation, pinning and visibility.
 - Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
+- Keep **Import** in the server list and **Import settings** in the application menus. The bundled import plugin adds no sidebar button.
 
 **Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
 
-- [x] Windows - 0.6.1. Across three launches with one profile, the server list stayed pinned. The import section disappeared when disabled and returned with one button when enabled.
+- [x] Windows - 0.6.1. Across three launches with one profile, the server list stayed pinned. The sample section disappeared when disabled and returned with one button when enabled.
+- [x] macOS 26.3.1 (arm64) - 0.6.1. With the bundled plugins, only the two built-in lists appeared. **Server list > Import** offered XML and **Itinavis > Import settings** opened the import options. The restart test passed with a test-only section.
 
 ## 0.6.2 - Text appearance
 

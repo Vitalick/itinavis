@@ -25,18 +25,22 @@ impl PluginSection {
     pub(crate) fn registered(cx: &App) -> Vec<Self> {
         itinavis_plugins::registry()
             .sidebar_sections()
-            .map(|(owner, section)| Self {
-                owner,
-                section,
-                key: format!("{}:{}", owner.id(), section.id),
-                visible: false,
-                pinned: false,
-                focus: cx.focus_handle().tab_stop(true),
-                scroll: ScrollHandle::new(),
-                collapsed: BTreeSet::new(),
-                cursor: 0,
-            })
+            .map(|(owner, section)| Self::new(owner, section, cx))
             .collect()
+    }
+
+    fn new(owner: Plugin, section: &'static SidebarSection, cx: &App) -> Self {
+        Self {
+            owner,
+            section,
+            key: format!("{}:{}", owner.id(), section.id),
+            visible: false,
+            pinned: false,
+            focus: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+            collapsed: BTreeSet::new(),
+            cursor: 0,
+        }
     }
 
     fn id(&self, part: &str) -> SharedString {
@@ -76,6 +80,25 @@ impl PluginSection {
 }
 
 impl Workspace {
+    // Exercise real menu commands without shipping a sample section in the import plugin.
+    #[cfg(test)]
+    pub(crate) fn add_sidebar_fixture(&mut self, cx: &App) {
+        use std::sync::LazyLock;
+        static SECTIONS: LazyLock<Vec<SidebarSection>> = LazyLock::new(|| {
+            serde_json::from_slice(include_bytes!(
+                "../../../../itinavis-plugins/tests/fixtures/sidebar.json"
+            ))
+            .unwrap()
+        });
+        if itinavis_plugins::enabled(Plugin::Import) {
+            self.plugin_sections.extend(
+                SECTIONS
+                    .iter()
+                    .map(|s| PluginSection::new(Plugin::Import, s, cx)),
+            );
+        }
+    }
+
     pub(crate) fn pinned_plugin_sections(&self) -> BTreeMap<String, bool> {
         self.plugin_sections
             .iter()

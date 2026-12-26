@@ -91,7 +91,6 @@ $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
     'docs\images\saved-commands-en.png', 'docs\images\saved-commands-ru.png',
     'docs\images\server-menu-en.png', 'docs\images\server-menu-ru.png',
     'docs\images\sidebar-selection-en.png', 'docs\images\sidebar-selection-ru.png',
-    'docs\images\plugin-sidebar-en.png', 'docs\images\plugin-sidebar-ru.png',
     'docs\images\search-editor-en.png', 'docs\images\search-editor-ru.png',
     'docs\images\search-terminal-en.png', 'docs\images\search-terminal-ru.png',
     'docs\images\tab-drag-en.png', 'docs\images\tab-drag-ru.png',

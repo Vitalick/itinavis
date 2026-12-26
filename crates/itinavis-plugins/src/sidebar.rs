@@ -121,10 +121,9 @@ mod tests {
 
     #[test]
     fn sidebar_accepts_localized_trees_and_native_lists() {
-        let sections = read(
-            include_bytes!("../../../plugins/import-plugin/sidebar.json"),
-            |name| matches!(name, "Import" | "ImportXml" | "Undo"),
-        )
+        let sections = read(include_bytes!("../tests/fixtures/sidebar.json"), |name| {
+            matches!(name, "Import" | "ImportXml" | "Undo")
+        })
         .unwrap();
         assert_eq!(sections[0].title("ru-RU"), "Импорт");
         assert_eq!(
