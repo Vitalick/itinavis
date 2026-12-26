@@ -15,7 +15,7 @@ struct PaneContents {
 }
 
 impl Workspace {
-    fn movable_pane(&mut self, group: PaneId, cx: &mut Context<Self>) -> bool {
+    pub(super) fn movable_pane(&mut self, group: PaneId, cx: &mut Context<Self>) -> bool {
         let Some(pane) = self.groups.get(&group) else {
             return false;
         };

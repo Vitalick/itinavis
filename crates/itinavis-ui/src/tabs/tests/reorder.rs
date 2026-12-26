@@ -179,10 +179,15 @@ async fn dragging_a_pane_shows_its_number_and_a_tab_keeps_its_face(cx: &mut Test
     strip.begin(cx, grip);
     strip.drag(cx, target);
     strip.frame(cx, 0, |win, cx| {
+        assert_eq!(
+            cx.active_drag_cursor_style(),
+            Some(gpui_kit::CursorStyle::ClosedHand)
+        );
         let title = format!("{} 1", itinavis::label("command.dispatch.pane"));
         assert_eq!(win.find("pane-drag-preview").label(), Some(title.as_str()));
         assert!(win.try_find(("floating-tab", 0usize)).is_none());
         win.press("escape", cx);
+        assert!(cx.active_drag_cursor_style().is_none());
     });
     strip.release(cx, target);
     strip.begin(cx, tab.center());

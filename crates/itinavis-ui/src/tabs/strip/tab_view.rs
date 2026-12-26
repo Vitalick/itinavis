@@ -4,7 +4,7 @@ use super::*;
 pub(super) struct TabView {
     pub width: Pixels,
     pub slot_width: Option<Pixels>,
-    pub compact: bool,
+    pub available_width: Pixels,
     pub dx: Pixels,
     pub preview: bool,
     pub vacated: bool,
@@ -135,18 +135,36 @@ impl Workspace {
         view.truncate().child(name).into_any_element()
     }
 
+    // Account for the actual semibold label, two padding insets and one flex gap.
+    fn privilege_width(&self, id: TabId, win: &Window, cx: &App) -> Pixels {
+        let Some(marker) = self.files[&id].privilege_marker(cx) else {
+            return px(0.);
+        };
+        let mut run = win.text_style().to_run(marker.len());
+        run.font.weight = FontWeight::SEMIBOLD;
+        win.text_system()
+            .shape_line(marker.into(), win.rem_size() * 0.625, &[run], None)
+            .width
+            .ceil()
+            + win.rem_size() * 0.75
+    }
+
     pub(super) fn full_tab_width(&self, id: TabId, win: &Window, cx: &App) -> Pixels {
         let rem = win.rem_size();
         let slot = &self.files[&id];
         let tag = slot
             .tab_badge(cx)
             .map_or(px(0.), |b| text_width(win, b.tag, rem * 0.625) + rem);
-        let extra = if slot.privilege_marker(cx).is_some() || slot.connection_number > 1 {
+        let extra = if slot.connection_number > 1 {
             rem
         } else {
             px(0.)
         };
-        text_width(win, &self.display_name(id, cx), rem * 0.75) + tag + rem * 4.75 + extra
+        text_width(win, &self.display_name(id, cx), rem * 0.75)
+            + tag
+            + rem * 4.75
+            + extra
+            + self.privilege_width(id, win, cx)
     }
 
     pub(super) fn active_tab_indicator(&self, cx: &App) -> Div {
@@ -174,7 +192,7 @@ impl Workspace {
         let TabView {
             width,
             slot_width,
-            compact,
+            available_width,
             preview,
             vacated,
             marked,
@@ -183,7 +201,8 @@ impl Workspace {
             dx,
             lift,
         } = view;
-        let margin = rems(0.5 - lift * 0.25);
+        let margin = rems(0.375 - lift * 0.25);
+        let compact = available_width < win.rem_size() * 10. + self.privilege_width(id, win, cx);
         // The hover outline gives way to the active tab's focus stripe.
         let outline = (lift / lift::HOVER_LIFT).min((1. - lift) / (1. - lift::HOVER_LIFT));
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
@@ -253,7 +272,7 @@ impl Workspace {
             })
             .relative()
             .left(dx)
-            .h(rems(2. + lift * 0.25))
+            .h(rems(1.625 + lift * 0.25))
             .gap_1()
             .px(if compact { rems(0.25) } else { rems(0.625) })
             .cursor_pointer()
@@ -436,7 +455,7 @@ impl Workspace {
                         .unwrap_or_else(|| {
                             Bounds::new(
                                 win.mouse_position() - offset,
-                                size(width, win.rem_size() * 2.25),
+                                size(width, win.rem_size() * 1.875),
                             )
                         });
                     let press = w

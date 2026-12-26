@@ -64,7 +64,27 @@ fn native_window(win: &Window) -> Option<HWND> {
     }
 }
 
+mod grip;
+
 impl WindowMotion for Desktop {
+    fn pane_handle(handle: gpui_kit::Stateful<Div>) -> gpui_kit::Stateful<Div> {
+        handle
+            .on_hover(|over, _, cx| {
+                if !cx.has_active_drag() {
+                    grip::show(over.then_some(false));
+                }
+            })
+            .on_mouse_move(|_, _, cx| {
+                if !cx.has_active_drag() {
+                    grip::show(Some(false));
+                }
+            })
+    }
+
+    fn pane_drag_cursor(dragging: bool) {
+        grip::show(dragging.then_some(true));
+    }
+
     fn for_drag(win: &Window) -> Self {
         Self {
             source: native_window(win).unwrap_or_default(),

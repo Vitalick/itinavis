@@ -5,6 +5,9 @@ use crate::tabs::windows::{Landing, Release, Target};
 
 impl DockDrag {
     fn finish(cx: &mut App) {
+        if matches!(cx.global::<Self>().source, Drag::Group(_)) {
+            motion::pane_drag_cursor(false);
+        }
         // GPUI may hold onto the rendered badge until the next frame, which
         // won't arrive if this window just sent its final tab elsewhere.
         if let Some(badge) = cx.global::<Self>().badge.upgrade() {
@@ -56,6 +59,9 @@ impl DockDrag {
             return;
         };
         let pane = matches!(drag.source, Drag::Group(_));
+        if pane {
+            motion::pane_drag_cursor(true);
+        }
         let single = matches!(drag.source, Drag::Tab(_)) && drag.moving.len() == 1;
         let local = drag.origin == win.window_handle();
         let drop = if local {
@@ -138,7 +144,7 @@ impl Workspace {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_window_drag))
     }
 
-    fn transfer_drag(
+    pub(in crate::tabs) fn transfer_drag(
         &mut self,
         source: Drag,
         target: &Target,
@@ -181,15 +187,14 @@ impl Workspace {
         } else {
             Release::Here
         };
-        let preview =
-            if here && matches!(source, Drag::Tab(_)) && matches!(drop, Release::Outside(_)) {
-                cx.global::<DockDrag>()
-                    .badge
-                    .upgrade()
-                    .and_then(|badge| badge.update(cx, |b, _| b.detach.take()?.handle()))
-            } else {
-                None
-            };
+        let preview = if here && matches!(drop, Release::Outside(_)) {
+            cx.global::<DockDrag>()
+                .badge
+                .upgrade()
+                .and_then(|badge| badge.update(cx, |b, _| b.detach.take()?.handle()))
+        } else {
+            None
+        };
         DockDrag::finish(cx);
         cx.stop_active_drag(win);
         cx.stop_propagation();
@@ -197,14 +202,13 @@ impl Workspace {
             match drop {
                 Release::Outside(_) if whole => {}
                 Release::Outside(pos) => {
-                    let Drag::Tab(tab) = source else { return };
                     if let Some(handle) = preview {
-                        self.drop_into_preview(tab, handle, win, cx);
+                        self.drop_into_preview(source, handle, win, cx);
                     } else {
                         let position = pos.map(|pos| {
                             pos.at(pos.initial_grab(win.rem_size(), self.settings.tab_bar.bottom))
                         });
-                        self.new_window_at(Some(tab), position, win, cx);
+                        self.new_window_at(Some(source), position, win, cx);
                     }
                 }
                 Release::Window(target, to, ..) => self.transfer_drag(source, &target, to, win, cx),

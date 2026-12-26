@@ -3,6 +3,8 @@ use super::*;
 
 pub(super) enum DragPreview {
     Pane {
+        owner: WeakEntity<Workspace>,
+        group: PaneId,
         title: String,
         icons: Vec<assets::IconName>,
     },
@@ -66,7 +68,8 @@ pub(super) fn pane_miniature(
 }
 
 impl DragPreview {
-    pub(super) fn pane(w: &Workspace, group: PaneId, number: usize, cx: &App) -> Self {
+    pub(super) fn pane(owner: &Entity<Workspace>, group: PaneId, number: usize, cx: &App) -> Self {
+        let w = owner.read(cx);
         let icons = w.groups[&group]
             .tabs
             .iter()
@@ -83,6 +86,8 @@ impl DragPreview {
             })
             .collect();
         Self::Pane {
+            owner: owner.downgrade(),
+            group,
             title: format!("{} {number}", label("command.dispatch.pane")),
             icons,
         }
@@ -97,7 +102,7 @@ impl DragPreview {
     ) -> Option<AnyElement> {
         let drag = cx.global::<DockDrag>();
         let (position, preview) = match self {
-            Self::Pane { title, icons } => {
+            Self::Pane { title, icons, .. } => {
                 let miniature = pane_miniature(title, icons, cx);
                 (
                     pointer + point(px(7.), px(7.)),
@@ -146,7 +151,7 @@ impl DragPreview {
                 }
                 let width = width.min(room.max(px(1.)));
                 let x = width * (offset.x / bounds.size.width.max(px(1.))).clamp(0., 1.);
-                let y = offset.y.clamp(px(0.), win.rem_size() * 2.25);
+                let y = offset.y.clamp(px(0.), win.rem_size() * 1.875);
                 let mut position = pointer - point(x + (width + TAB_GAP) * index as f32, y);
                 let strip = match foreign {
                     Some(t) => (t.area.size.width == windows::INSERTION_WIDTH).then_some(t.area),
@@ -160,7 +165,7 @@ impl DragPreview {
                         position.y = if w.settings.tab_bar.bottom {
                             strip.top()
                         } else {
-                            strip.bottom() - win.rem_size() * 2.25
+                            strip.bottom() - win.rem_size() * 1.875
                         };
                         TabLayout::Floating
                     } else {
@@ -174,7 +179,7 @@ impl DragPreview {
                             let view = TabView {
                                 width,
                                 slot_width: Some(width),
-                                compact: false,
+                                available_width: width,
                                 dx: px(0.),
                                 preview: true,
                                 vacated: false,

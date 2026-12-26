@@ -64,6 +64,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
         source: Arc::new(LocalFiles),
         path: dir.path().to_owned(),
     };
+    itinavis_config::set_workspace(dir.path().join("settings")).unwrap();
     let (send, receive) = mpsc::channel();
     application()
         .with_assets(crate::icons::Icons)
@@ -313,6 +314,16 @@ async fn return_last_tab(
 #[test]
 #[ignore = "Run on Windows or X11, optionally inside Test-OpenSSH.ps1"]
 fn drag_pane_between_desktop_windows() {
+    drag_pane(false);
+}
+
+#[test]
+#[ignore = "Run alone on a Windows desktop or X11 with Xvfb"]
+fn detach_pane_after_crossing_another_window() {
+    drag_pane(true);
+}
+
+fn drag_pane(detach: bool) {
     use crate::terminal::Shell;
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {
@@ -325,6 +336,9 @@ fn drag_pane_between_desktop_windows() {
         itinavis_config::set_workspace(root).unwrap();
         Shell::test_ssh_connection()
     });
+    if ssh.is_none() {
+        itinavis_config::set_workspace(dir.path().join("settings")).unwrap();
+    }
     let (send, receive) = mpsc::channel();
     application()
         .with_assets(crate::icons::Icons)
@@ -375,6 +389,11 @@ fn drag_pane_between_desktop_windows() {
                                 slot.shell = Some(shell.clone());
                                 shell
                             });
+                            if detach {
+                                w.create_tab(second, None, win, cx);
+                                w.create_tab(second, None, win, cx);
+                                w.move_tab(w.active, 0, None, super::Placement::Below, win, cx);
+                            }
                             w.groups.get_mut(&0).unwrap().set_marks(&[0], 0);
                             w.select_tab(second, win, cx);
                             (
@@ -410,12 +429,14 @@ fn drag_pane_between_desktop_windows() {
                         cx.windows()
                             .into_iter()
                             .find(|h| *h != source && *h != target)
-                            .expect("pane miniature over the desktop")
+                            .expect("full pane window over the desktop")
                     });
                     let start = cx
                         .update_window(preview, |_, win, cx| {
                             win.render_frame(cx);
-                            assert!(win.find("pane-drag-preview").visible());
+                            assert!(win.find("detached-content").visible());
+                            assert!(win.find(("floating-tab", 0usize)).visible());
+                            assert!(win.find(("floating-tab", 1usize)).visible());
                             win.bounds().origin
                         })
                         .unwrap();
@@ -439,6 +460,56 @@ fn drag_pane_between_desktop_windows() {
                         assert_eq!(b.read(cx).files.len(), 1);
                     })
                     .unwrap();
+                    if detach {
+                        cx.update_window(source, |_, win, cx| drag(win, gap, cx))
+                            .unwrap();
+                        settle(cx).await;
+                        let other = cx.update(|cx| {
+                            assert_eq!(cx.windows().len(), 3);
+                            cx.windows()
+                                .into_iter()
+                                .find(|h| *h != source && *h != target)
+                                .unwrap()
+                        });
+                        cx.update_window(other, |_, win, cx| {
+                            win.render_frame(cx);
+                            assert!(win.find("detached-content").visible());
+                            assert!(win.find(("floating-tab", 2usize)).visible());
+                        })
+                        .unwrap();
+                        if !cancel {
+                            cx.update_window(source, |_, win, cx| release(win, gap, cx))
+                                .unwrap();
+                            drop(capture);
+                            settle(cx).await;
+                            cx.update(|cx| {
+                                assert_eq!(cx.windows().len(), 3);
+                                assert_eq!(a.read(cx).files.len(), 1);
+                                let dest = Target::for_handle(other, cx)
+                                    .unwrap()
+                                    .owner
+                                    .upgrade()
+                                    .unwrap();
+                                let w = dest.read(cx);
+                                assert_eq!(w.groups.len(), 1);
+                                let pane = &w.groups[&w.group(w.active)];
+                                assert_eq!(pane.tabs.len(), 3);
+                                assert_eq!(w.files[&pane.tabs[0]].pane.entity_id(), first);
+                                assert_eq!(pane.active, pane.tabs[1]);
+                                assert_eq!(w.files[&pane.active].pane.entity_id(), second);
+                                assert_eq!(w.files[&pane.active].shell, shell);
+                                assert!(pane.marked.contains(&pane.tabs[0]));
+                            });
+                            for handle in [other, target, source] {
+                                cx.update_window(handle, |_, win, _| win.remove_window())
+                                    .unwrap();
+                            }
+                            settle(cx).await;
+                            send.send(()).unwrap();
+                            cx.update(|cx| cx.quit());
+                            return;
+                        }
+                    }
                     cx.update_window(source, |_, win, cx| {
                         if cancel {
                             win.press("escape", cx);
@@ -453,7 +524,10 @@ fn drag_pane_between_desktop_windows() {
                     if cancel {
                         cx.update(|cx| {
                             assert_eq!(cx.windows().len(), 2);
-                            assert_eq!(a.read(cx).groups[&0].tabs, [0, 1]);
+                            assert_eq!(
+                                a.read(cx).groups[&0].tabs.len(),
+                                if detach { 3 } else { 2 }
+                            );
                             assert_eq!(b.read(cx).groups[&0].tabs, [0]);
                         });
                     }

@@ -149,7 +149,7 @@ impl IncomingTab {
         &self,
         width: Pixels,
         slot_width: Option<Pixels>,
-        compact: bool,
+        available_width: Pixels,
         frame: Option<&Frame>,
         win: &mut Window,
         cx: &mut App,
@@ -158,7 +158,7 @@ impl IncomingTab {
             let view = TabView {
                 width,
                 slot_width,
-                compact,
+                available_width,
                 dx: px(0.),
                 preview: true,
                 vacated: false,

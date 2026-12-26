@@ -8,7 +8,7 @@ use std::{
 };
 
 #[derive(Clone, Copy)]
-enum Drag {
+pub(super) enum Drag {
     Group(PaneId),
     Tab(TabId),
 }
@@ -283,6 +283,19 @@ impl Render for Badge {
     }
 }
 
+fn pane_grip(number: usize, cx: &App) -> [AnyElement; 2] {
+    [
+        div()
+            .line_height(rems(1.))
+            .child(number.to_string())
+            .into_any_element(),
+        Icon::new(assets::IconName::GripHorizontal)
+            .xsmall()
+            .text_color(cx.theme().muted_foreground.opacity(0.75))
+            .into_any_element(),
+    ]
+}
+
 fn text_width(win: &Window, text: &str, size: Pixels) -> Pixels {
     let text: SharedString = text.replace(['\n', '\r'], " ").into();
     let run = win.text_style().to_run(text.len());
@@ -401,8 +414,10 @@ impl Workspace {
             win.refresh();
             let preview = pane_owner
                 .upgrade()
-                .map(|w| DragPreview::pane(w.read(cx), group, number, cx))
+                .map(|w| DragPreview::pane(&w, group, number, cx))
                 .unwrap_or_else(|| DragPreview::Pane {
+                    owner: pane_owner.clone(),
+                    group,
                     title: format!("{} {number}", label("command.dispatch.pane")),
                     icons: Vec::new(),
                 });
@@ -613,10 +628,10 @@ impl Workspace {
         if show {
             // Partially scrolled tabs do not change the density of the whole strip.
             let slot_width = (room + TAB_GAP) / shown_tabs.len().max(1) as f32 - TAB_GAP;
-            let compact = if self.settings.tab_bar.width == TabWidth::Fixed {
-                scroll.stride - TAB_GAP < rem * 10.
+            let available_width = if self.settings.tab_bar.width == TabWidth::Fixed {
+                scroll.stride - TAB_GAP
             } else {
-                slot_width < rem * 10.
+                slot_width
             };
             let width = match self.settings.tab_bar.width {
                 TabWidth::Fixed => rem * FIXED_WIDTH,
@@ -638,7 +653,7 @@ impl Workspace {
                 let view = TabView {
                     width,
                     slot_width,
-                    compact,
+                    available_width,
                     dx: shifts.get(index).copied().unwrap_or_default()
                         - if gap.is_some() { px(0.) } else { leading },
                     preview,
@@ -665,7 +680,14 @@ impl Workspace {
                 surfaces.insert(tab.index, Some(1.));
                 tabs.insert(
                     tab.index,
-                    tab.render(width, slot_width, compact, receiver.as_ref(), win, cx),
+                    tab.render(
+                        width,
+                        slot_width,
+                        available_width,
+                        receiver.as_ref(),
+                        win,
+                        cx,
+                    ),
                 );
             }
         }
@@ -757,7 +779,7 @@ impl Workspace {
             .id(("strip", group))
             .test_support()
             .relative()
-            .h_10()
+            .h_8()
             .w_full()
             .flex_shrink_0()
             .flex()
@@ -775,7 +797,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .id(("grip", group))
+                    .id(("grip", group)).map(motion::pane_handle)
                     .test_support()
                     .h_full()
                     .w_5()
@@ -784,7 +806,7 @@ impl Workspace {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .cursor_move()
+                    .cursor_grabbing().hover(|s| s.cursor_grab())
                     .tab_stop(true)
                     .focus_visible(|d| d.rounded_sm().bg(cx.theme().accent))
                     .aria_label(grip_label.clone())
@@ -795,12 +817,7 @@ impl Workspace {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().foreground)
-                    .child(number.to_string())
-                    .child(
-                        Icon::new(assets::IconName::GripHorizontal)
-                            .xsmall()
-                            .text_color(cx.theme().muted_foreground),
-                    )
+                    .children(pane_grip(number, cx))
                     .on_drag(Drag::Group(group), drag_group.clone())
                     .context_menu({
                         let owner = owner.clone();
@@ -879,7 +896,7 @@ impl Workspace {
                         |d| d.flex_grow(1.),
                     )
                     .w_2()
-                    .cursor_move()
+                    .cursor_grabbing().hover(|s| s.cursor_grab()).map(motion::pane_handle)
                     .on_drag(Drag::Group(group), drag_group),
             )
             .child(
@@ -1185,7 +1202,7 @@ impl Workspace {
                             w.render_tab_strip(group, number, size.width, aura.as_ref(), win, cx)
                         })
                     })
-                    .h_10()
+                    .h_8()
                     .flex_none()
                 };
                 div()

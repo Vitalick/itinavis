@@ -120,6 +120,75 @@ async fn setup(
 }
 
 #[gpui_kit::test]
+async fn privilege_badges_collapse_only_their_own_protocol(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    for root in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mock = Mock {
+            calls: Arc::default(),
+            prompt: false,
+        };
+        let (window, workspace, base) = setup(dir.path(), mock, root, cx).await;
+        let (_tx, output) = async_channel::bounded(1);
+        let (other, rem) = cx
+            .update_window(window, |_, win, cx| {
+                workspace.update(cx, |w, cx| {
+                    w.settings.tab_bar.width = crate::settings::TabWidth::Equal;
+                    let location = Location {
+                        source: Arc::new(Remote(!root)),
+                        path: "/srv/data".into(),
+                    };
+                    w.create_tab(base, Some(location.clone()), win, cx);
+                    let other = w.active;
+                    w.files.get_mut(&other).unwrap().session =
+                        Some(Live::for_test("Example", location));
+                    for id in [base, other] {
+                        let slot = w.files.get_mut(&id).unwrap();
+                        slot.title = Some("Example".into());
+                        slot.terminal_tab = root;
+                        if root {
+                            let owner = cx.weak_entity();
+                            slot.shell = Some(cx.new(|cx| {
+                                crate::terminal::Shell::new(
+                                    IdleTerminal(output.clone()),
+                                    "Example".into(),
+                                    owner,
+                                    cx,
+                                )
+                            }));
+                        }
+                    }
+                    (other, win.rem_size())
+                })
+            })
+            .unwrap();
+        let (marked, plain, marker) = if root {
+            (base, other, "root-badge")
+        } else {
+            (other, base, "sudo-badge")
+        };
+        let mut states = Vec::new();
+        for width in [44., 33., 29., 25., 44.] {
+            cx.simulate_window_resize(window, size(rem * width, px(570.)));
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let badge = win.find((marker, marked)).bounds();
+                let status = |id| win.find(("tab-status", id)).bounds().size.width > rem;
+                assert_eq!(badge.size.height, rem);
+                states.push((status(marked), status(plain)));
+            })
+            .unwrap();
+        }
+        assert_eq!(states[0], (true, true));
+        assert!(states.contains(&(false, true)), "{marker}: {states:?}");
+        assert_eq!(states.last(), Some(&(true, true)));
+        cx.update_window(window, |_, win, _| win.remove_window())
+            .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn sudo_requires_confirmation_and_stays_with_its_source(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let attempts = Arc::new(AtomicUsize::new(0));
@@ -261,30 +330,30 @@ async fn sudo_password_is_single_use_and_cancellation_keeps_the_ordinary_tab(
     }
 }
 
+struct IdleTerminal(async_channel::Receiver<Vec<u8>>);
+impl itinavis_terminal::Session for IdleTerminal {
+    fn output(&self) -> async_channel::Receiver<Vec<u8>> {
+        self.0.clone()
+    }
+    fn send(&self, _: Vec<u8>) -> io::Result<()> {
+        Ok(())
+    }
+    fn resize(&self, _: u16, _: u16) -> io::Result<()> {
+        Ok(())
+    }
+    fn can_send(&self) -> bool {
+        true
+    }
+    fn emulation(&self) -> itinavis_terminal::Emulation {
+        Default::default()
+    }
+    fn exit_code(&self) -> Option<u32> {
+        None
+    }
+}
+
 #[gpui_kit::test]
 async fn root_login_is_badged_without_changing_the_sftp_source(cx: &mut TestAppContext) {
-    struct IdleTerminal(async_channel::Receiver<Vec<u8>>);
-    impl itinavis_terminal::Session for IdleTerminal {
-        fn output(&self) -> async_channel::Receiver<Vec<u8>> {
-            self.0.clone()
-        }
-        fn send(&self, _: Vec<u8>) -> io::Result<()> {
-            Ok(())
-        }
-        fn resize(&self, _: u16, _: u16) -> io::Result<()> {
-            Ok(())
-        }
-        fn can_send(&self) -> bool {
-            true
-        }
-        fn emulation(&self) -> itinavis_terminal::Emulation {
-            Default::default()
-        }
-        fn exit_code(&self) -> Option<u32> {
-            None
-        }
-    }
-
     let dir = tempfile::tempdir().unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let mock = Mock {

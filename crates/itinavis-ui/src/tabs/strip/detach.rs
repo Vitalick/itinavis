@@ -41,15 +41,34 @@ impl Badge {
             preview.follow(cx);
             return;
         }
-        let grab = match &self.preview {
-            DragPreview::Tabs { owner, .. } => {
+        let (owner, group, active, tabs, pane) = match &self.preview {
+            DragPreview::Tabs {
+                owner,
+                group,
+                grabbed,
+                ..
+            } => (
+                owner,
+                *group,
+                *grabbed,
+                cx.global::<DockDrag>().moving.clone(),
+                false,
+            ),
+            DragPreview::Pane { owner, group, .. } => {
                 let Some(workspace) = owner.upgrade() else {
                     return;
                 };
-                position.initial_grab(win.rem_size(), workspace.read(cx).settings.tab_bar.bottom)
+                let Some(data) = workspace.read(cx).groups.get(group) else {
+                    return;
+                };
+                (owner, *group, data.active, data.tabs.clone(), true)
             }
-            DragPreview::Pane { .. } => point(px(-7.), px(-7.)),
         };
+        let Some(workspace) = owner.upgrade() else {
+            return;
+        };
+        let grab =
+            position.initial_grab(win.rem_size(), workspace.read(cx).settings.tab_bar.bottom);
         let (bounds, display) = position.at(grab);
         let state = Rc::new(Detach {
             handle: Cell::new(None),
@@ -59,59 +78,17 @@ impl Badge {
         });
         let pending = Rc::downgrade(&state);
         self.detach = Some(state);
-        match &self.preview {
-            DragPreview::Tabs {
-                owner,
-                grabbed,
-                group,
-                ..
-            } => {
-                let view = DetachedTabs {
-                    owner: owner.clone(),
-                    active: *grabbed,
-                    group: *group,
-                    tabs: cx.global::<DockDrag>().moving.clone(),
-                    preview: pending.clone(),
-                };
-                let mut options = crate::workspace_options(bounds, Some(display));
-                options.focus = false;
-                open_preview(options, view, pending, cx);
-            }
-            DragPreview::Pane { title, icons } => {
-                let rem = win.rem_size();
-                let bounds = Bounds::new(position.pointer - grab, size(rem * 6.5, rem * 3.));
-                let options = gpui_kit::WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    display_id: Some(display),
-                    titlebar: None,
-                    focus: false,
-                    kind: gpui_kit::WindowKind::PopUp,
-                    is_resizable: false,
-                    is_minimizable: false,
-                    ..Default::default()
-                };
-                let view = DetachedPane {
-                    title: title.clone(),
-                    icons: icons.clone(),
-                };
-                open_preview(options, view, pending, cx);
-            }
-        }
-    }
-}
-
-struct DetachedPane {
-    title: String,
-    icons: Vec<assets::IconName>,
-}
-
-impl Render for DetachedPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .child(drag_preview::pane_miniature(&self.title, &self.icons, cx))
+        let view = DetachedTabs {
+            owner: owner.clone(),
+            active,
+            group,
+            tabs,
+            pane,
+            preview: pending.clone(),
+        };
+        let mut options = crate::workspace_options(bounds, Some(display));
+        options.focus = false;
+        open_preview(options, view, pending, cx);
     }
 }
 
@@ -142,6 +119,7 @@ struct DetachedTabs {
     group: PaneId,
     active: TabId,
     tabs: Vec<TabId>,
+    pane: bool,
     preview: std::rc::Weak<Detach>,
 }
 
@@ -155,6 +133,7 @@ impl Render for DetachedTabs {
             .text_color(cx.theme().foreground)
             .overflow_hidden();
         let state = self.preview.clone();
+        let pane = self.pane;
 
         let content = self.owner.update(cx, |w, cx| {
             let slot = w.files.get(&self.active)?;
@@ -173,7 +152,7 @@ impl Render for DetachedTabs {
                 .on_children_prepainted(move |children, win, cx| {
                     // The numbered grip comes first. Measure the actual tab,
                     // including any sidebar, toolbar and bottom strip offsets.
-                    if let Some(tab) = children.get(1 + index - start)
+                    if let Some(tab) = children.get(if pane { 0 } else { 1 + index - start })
                         && let Some(state) = state.upgrade()
                     {
                         let mut grab = tab.center();
@@ -190,7 +169,7 @@ impl Render for DetachedTabs {
                 })
                 .id("detached-strip")
                 .test_support()
-                .h_10()
+                .h_8()
                 .px_1()
                 .flex_none()
                 .flex()
@@ -206,23 +185,22 @@ impl Render for DetachedTabs {
                         .items_center()
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("1")
-                        .child(
-                            Icon::new(assets::IconName::GripHorizontal)
-                                .xsmall()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                        .children(pane_grip(1, cx)),
                 )
                 .children(self.tabs.iter().skip(start).take(count).map(|&id| {
                     let active = id == self.active;
                     let view = TabView {
                         width,
                         slot_width: Some(width),
-                        compact: false,
+                        available_width: width,
                         dx: px(0.),
                         preview: true,
                         vacated: false,
-                        marked: self.tabs.len() > 1,
+                        marked: if pane {
+                            w.groups[&self.group].marked.contains(&id)
+                        } else {
+                            self.tabs.len() > 1
+                        },
                         selected: active,
                         focused: active,
                         lift: if active { 1. } else { 0. },

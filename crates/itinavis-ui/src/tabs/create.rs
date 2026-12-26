@@ -39,7 +39,15 @@ impl Workspace {
             .ghost()
             .open(showing)
             .aria_expanded(showing)
-            .icon(assets::IconName::Plus)
+            .icon(
+                gpui_kit::component::Icon::new(assets::IconName::Plus)
+                    .relative()
+                    .top(if self.settings.tab_bar.bottom {
+                        rems(-0.125)
+                    } else {
+                        rems(0.125)
+                    }),
+            )
             .accessibility_label(label("tabs.new"))
             .tooltip(format!(
                 "{}  {}",

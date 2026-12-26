@@ -22,7 +22,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### Reduce the height of the tab strip
 
-**IN PROGRESS**
+**DONE**
 
 Give each pane more room for content by reducing the vertical padding above and below the tab labels. Keep titles, status indicators and recipient underlines legible.
 
@@ -31,7 +31,7 @@ Give each pane more room for content by reducing the vertical padding above and 
 
 ### Account for privilege badges when collapsing status labels to dots
 
-**IN PROGRESS**
+**DONE**
 
 The strip currently uses one width threshold for all tabs. An extra `ROOT` or `SUDO` badge leaves less room for the title, so the status badge collapses too late.
 
@@ -41,13 +41,15 @@ Decide when to replace `SSH`, `LOCAL` or another status label with a colored dot
 
 ### Compact pane handle and drag cursor
 
-**IN PROGRESS**
+**DONE**
 
 Fit the pane number and grip into the shorter strip. Keep the number readable and let users drag the pane by either part of the handle. One option is to make the grip dots translucent and overlap them slightly with the number.
 
 Show an open hand (`grab`) when hovering over the number or grip. Switch to a closed hand (`grabbing`) only while dragging the pane. On release or cancellation with **Esc**, restore the cursor for whatever is under the pointer.
 
 ### Drag a whole pane into a new window
+
+**CHECKING**
 
 Dragging a pane by its numbered handle currently shows the same miniature even outside the window. Use the same behavior as when dragging a tab out of a window.
 
@@ -58,7 +60,13 @@ Dragging a pane by its numbered handle currently shows the same miniature even o
 
 **Verification.** Open two windows. In the first, set up two panes, open three tabs in one pane and activate the middle tab. Drag that pane outside, over the second window and back out. The full window should give way to the miniature and then reappear. Release outside. Only one new window should remain, with all three tabs in one pane and the middle tab active.
 
+- [x] Windows - 0.6.3, `detach_pane_after_crossing_another_window` preserved all three tabs, the middle active tab and the selection after returning over a second window. Escape and edge docking passed.
+- [ ] Linux - run `detach_pane_after_crossing_another_window` on X11 in Docker to verify pointer capture and placement of the floating window across both crossings.
+- [ ] macOS - in 0.6.3, check that AppKit keeps mouse capture during the two-window drag above. Cancel with **Esc**, repeat and release outside. Check the middle tab, selection and live terminal.
+
 ### Place the file preview across the entire opposite side
+
+**IN PROGRESS**
 
 With one tall pane on the left and two stacked panes on the right, opening a preview from the upper-right pane currently splits that pane again. Use the full left side for the preview and keep both right panes at their original size.
 

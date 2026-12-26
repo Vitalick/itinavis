@@ -23,6 +23,11 @@ pub(in crate::tabs) use windows::PointerGrab;
 trait WindowMotion: Default {
     fn place(&self, win: &Window, origin: Point<Pixels>);
 
+    fn pane_handle(handle: gpui_kit::Stateful<Div>) -> gpui_kit::Stateful<Div> {
+        handle
+    }
+    fn pane_drag_cursor(_dragging: bool) {}
+
     fn capture_window_keys(root: Div) -> Div {
         root
     }
@@ -42,6 +47,14 @@ trait WindowMotion: Default {
     }
 
     fn set_over_target(&mut self, _over: bool) {}
+}
+
+pub(super) fn pane_handle(handle: gpui_kit::Stateful<Div>) -> gpui_kit::Stateful<Div> {
+    Desktop::pane_handle(handle)
+}
+
+pub(super) fn pane_drag_cursor(dragging: bool) {
+    Desktop::pane_drag_cursor(dragging)
 }
 
 pub(super) fn capture_window_keys(root: Div) -> Div {

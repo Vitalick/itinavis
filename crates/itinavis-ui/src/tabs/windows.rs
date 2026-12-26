@@ -1,3 +1,4 @@
+use super::strip::Drag;
 use super::*;
 
 mod empty;
@@ -113,12 +114,12 @@ impl Workspace {
     // owned neither a registered workspace nor any terminal connection.
     pub(super) fn drop_into_preview(
         &mut self,
-        tab: TabId,
+        source: Drag,
         handle: AnyWindowHandle,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.detach_selection(tab, cx).is_none() {
+        if self.detach_drag(source, cx).is_none() {
             let _ = handle.update(cx, |_, other, _| other.remove_window());
             return;
         }
@@ -136,7 +137,7 @@ impl Workspace {
             handle,
             owner: destination.downgrade(),
         };
-        self.transfer_to_window(tab, &target, None, win, cx);
+        self.transfer_drag(source, &target, None, win, cx);
         if destination.read(cx).files.is_empty() {
             let _ = handle.update(cx, |_, other, _| other.remove_window());
         }
@@ -148,18 +149,18 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.new_window_at(move_id, None, win, cx)
+        self.new_window_at(move_id.map(Drag::Tab), None, win, cx)
     }
 
     pub(super) fn new_window_at(
         &mut self,
-        move_id: Option<TabId>,
+        move_id: Option<Drag>,
         position: Option<(WindowBounds, DisplayId)>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let anchor = if let Some(id) = move_id {
-            let Some(moving) = self.detach_selection(id, cx) else {
+            let Some(moving) = self.detach_drag(id, cx) else {
                 return;
             };
             let panes = moving
@@ -223,13 +224,13 @@ impl Workspace {
                         w.files
                             .get(t)
                             .is_some_and(|slot| slot.pane.entity_id() == pane)
-                    }) && w.groups[&w.group(id)].moving(id) == moving
+                    }) && w.detach_drag(id, cx).as_ref() == Some(&moving)
                     {
                         let target = Target {
                             handle,
                             owner: destination.downgrade(),
                         };
-                        w.transfer_to_window(id, &target, None, win, cx);
+                        w.transfer_drag(id, &target, None, win, cx);
                     }
                 });
             });
@@ -240,6 +241,15 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    fn detach_drag(&mut self, source: Drag, cx: &mut Context<Self>) -> Option<Vec<TabId>> {
+        match source {
+            Drag::Tab(id) => self.detach_selection(id, cx),
+            Drag::Group(group) => self
+                .movable_pane(group, cx)
+                .then(|| self.groups[&group].tabs.clone()),
+        }
     }
 
     fn detach_selection(&mut self, id: TabId, cx: &mut Context<Self>) -> Option<Vec<TabId>> {
