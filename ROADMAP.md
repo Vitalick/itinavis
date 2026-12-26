@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Text search and appearance | [0.6.2](#062---text-search-and-appearance) |
+| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -16,7 +16,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 [Possible issues](#possible-issues)
 
-## 0.6.2 - Text search and appearance
+## 0.6.2 - Working with text and panes
 
 ### Keep terminal output steady during search
 
@@ -62,6 +62,21 @@ The terminal lets users preview fonts and colors together. The text editor lacks
 Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature.
 
 **Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
+
+### Show the insertion point when returning a window’s only tab
+
+When dragging the only tab of one window back to another window’s tab strip, the existing tabs stay still. Make them move aside as the pointer moves along the strip, just as they do when reordering tabs within one window. Drop the tab into the indicated gap. If the pointer leaves the strip or the user cancels, close the gap and restore the original order.
+
+**Verification.** Start with tabs `A`, `B` and `C`. Detach `B` into its own window, then drag it back. Move the pointer from the end of the strip to the space between `A` and `C`. The gap should follow the pointer before release. On release, the order should be `A`, `B`, `C` and the empty window should close.
+
+### Drag a whole pane between windows
+
+Dragging a pane by its numbered handle currently works within one window. Let users drag the entire pane into another open Itinavis window, including an empty one. Keep the tabs in order, retain the active tab and keep terminal sessions connected.
+
+- Highlight the drop area in the destination window. As within one window, drop at an edge to dock the pane on that side or in the center to swap the two panes. Pressing `Esc` should leave both layouts unchanged.
+- Where the platform permits, keep the preview with the pane number and miniature tabs under the pointer outside the source window, including in the gap between windows.
+
+**Verification.** Place two windows side by side with a gap between them. Drag a pane containing a folder and a connected SSH terminal across the gap. Cancel once, then repeat and drop at the edge of a pane in the other window. Check that the preview follows the pointer where supported and that the same SSH session still accepts input after the move.
 
 ## 0.7.0 - Docker in the file manager
 
