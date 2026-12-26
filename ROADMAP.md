@@ -22,8 +22,16 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 Give each pane more room for content by reducing the vertical padding above and below the tab labels. Keep titles, status indicators and recipient underlines legible.
 
-- Match the height and font weight of the `ROOT` badge to `LOCAL` while keeping the privilege warning prominent. If needed, use slightly smaller labels.
+- Give both privilege badges, `ROOT` and `SUDO`, the same height and font weight as `LOCAL`. Keep the privilege warning prominent. If needed, use slightly smaller labels.
 - Keep the **+** button immediately to the right of the last tab. Lower it slightly so the plus sign lines up vertically with the labels on both active and inactive tabs.
+
+### Account for privilege badges when collapsing status labels to dots
+
+The strip currently uses one width threshold for all tabs. An extra `ROOT` or `SUDO` badge leaves less room for the title, so the status badge collapses too late.
+
+Decide when to replace `SSH`, `LOCAL` or another status label with a colored dot separately for each tab. Account for the actual width of the privilege badge and its spacing. Keep `ROOT` or `SUDO` readable and restore the full status label when there is room again. Preserve the current threshold on tabs without a privilege badge.
+
+**Verification.** Open two equally wide SSH tabs with the same title, one with `ROOT` and one without. Narrow the pane gradually. The `SSH` label should turn into a dot on the `ROOT` tab first. Widen the pane and check that both labels return. Repeat with two SFTP tabs, one with `SUDO` and one without.
 
 ### Compact pane handle and drag cursor
 
