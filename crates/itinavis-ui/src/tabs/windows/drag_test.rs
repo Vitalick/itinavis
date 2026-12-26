@@ -295,7 +295,7 @@ async fn return_last_tab(
             })
             .unwrap();
         } else {
-            // The source still owns capture  when releasing over the receiver.
+            // The source still owns capture when releasing over the receiver.
             cx.update_window(other, |_, win, cx| {
                 release(win, target - win.bounds().origin, cx);
             })
@@ -308,6 +308,204 @@ async fn return_last_tab(
             });
         }
     }
+}
+
+#[test]
+#[ignore = "Run on Windows or X11, optionally inside Test-OpenSSH.ps1"]
+fn drag_pane_between_desktop_windows() {
+    use crate::terminal::Shell;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let ssh = std::env::var_os("ITINAVIS_TEST_SSH_HOST").map(|_| {
+        let root = std::path::PathBuf::from(std::env::var_os("ITINAVIS_WORKSPACE").unwrap());
+        assert!(root.join("known_hosts").is_file());
+        itinavis_config::set_workspace(root).unwrap();
+        Shell::test_ssh_connection()
+    });
+    let (send, receive) = mpsc::channel();
+    application()
+        .with_assets(crate::icons::Icons)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            crate::icons::init(cx);
+            crate::bind_keys(cx);
+            cx.set_reduce_motion(true);
+            cx.set_quit_mode(QuitMode::Explicit);
+            let mut settings = Settings::read();
+            settings.configured = true;
+            settings.restore_layout = false;
+            settings.tab_bar.hide_single = false;
+            settings.show_tabs = true;
+            settings.save().unwrap();
+            let screen = cx.primary_display().unwrap().visible_bounds();
+            let width = ((screen.size.width - px(180.)) * 0.5).min(px(790.));
+            let [left, right] = [px(20.), width + px(155.)].map(|x| {
+                let bounds = Bounds::new(screen.origin + point(x, px(60.)), size(width, px(540.)));
+                let mut options = gpui_kit::component::TitleBar::window_options();
+                options.window_bounds = Some(WindowBounds::Windowed(bounds));
+                let folder = folder.clone();
+                gpui_kit::open_window(options, cx, move |win, cx| {
+                    cx.new(|cx| Workspace::init_workspace(folder, true, false, win, cx))
+                })
+            });
+            cx.spawn(async move |cx| {
+                let (source, a) = left.await.unwrap();
+                let (target, b) = right.await.unwrap();
+                let (first, second, shell) = cx
+                    .update_window(source, |_, win, cx| {
+                        win.activate_window();
+                        a.update(cx, |w, cx| {
+                            w.create_tab(0, None, win, cx);
+                            let second = w.active;
+                            let session = ssh.as_ref().map(|connection| {
+                                let remote = connection
+                                    .terminal_with_size(Default::default(), 80, 24)
+                                    .unwrap();
+                                remote
+                                    .send(b"export PANE_TEST=preserved\r".to_vec())
+                                    .unwrap();
+                                let owner = cx.weak_entity();
+                                let shell =
+                                    cx.new(|cx| Shell::new(remote, "SSH".into(), owner, cx));
+                                let slot = w.files.get_mut(&second).unwrap();
+                                slot.terminal_tab = true;
+                                slot.shell = Some(shell.clone());
+                                shell
+                            });
+                            w.groups.get_mut(&0).unwrap().set_marks(&[0], 0);
+                            w.select_tab(second, win, cx);
+                            (
+                                w.files[&0].pane.entity_id(),
+                                w.files[&second].pane.entity_id(),
+                                session,
+                            )
+                        })
+                    })
+                    .unwrap();
+                settle(cx).await;
+                let edge = cx
+                    .update_window(target, |_, win, cx| {
+                        win.render_frame(cx);
+                        let pane = b.read(cx).window_areas.bounds(0).unwrap();
+                        win.bounds().origin + point(pane.left() + px(40.), pane.center().y)
+                    })
+                    .unwrap();
+                for cancel in [true, false] {
+                    let (capture, gap) = cx
+                        .update_window(source, |_, win, cx| {
+                            win.render_frame(cx);
+                            let grip = win.find(("grip", 0usize)).bounds().center();
+                            let capture = PointerGrab::start(win);
+                            press(win, grip, cx);
+                            let gap = point(win.bounds().size.width + px(26.), px(200.));
+                            drag(win, gap, cx);
+                            (capture, gap)
+                        })
+                        .unwrap();
+                    settle(cx).await;
+                    let preview = cx.update(|cx| {
+                        cx.windows()
+                            .into_iter()
+                            .find(|h| *h != source && *h != target)
+                            .expect("pane miniature over the desktop")
+                    });
+                    let start = cx
+                        .update_window(preview, |_, win, cx| {
+                            win.render_frame(cx);
+                            assert!(win.find("pane-drag-preview").visible());
+                            win.bounds().origin
+                        })
+                        .unwrap();
+                    cx.update_window(source, |_, win, cx| {
+                        drag(win, gap + point(px(34.), px(0.)), cx)
+                    })
+                    .unwrap();
+                    settle(cx).await;
+                    cx.update_window(preview, |_, win, _| {
+                        assert!(win.bounds().origin.x > start.x)
+                    })
+                    .unwrap();
+                    cx.update_window(source, |_, win, cx| {
+                        drag(win, edge - win.bounds().origin, cx)
+                    })
+                    .unwrap();
+                    settle(cx).await;
+                    cx.update_window(target, |_, win, cx| {
+                        win.render_frame(cx);
+                        assert!(win.find("pane-drag-preview").visible());
+                        assert_eq!(b.read(cx).files.len(), 1);
+                    })
+                    .unwrap();
+                    cx.update_window(source, |_, win, cx| {
+                        if cancel {
+                            win.press("escape", cx);
+                            assert!(!cx.has_active_drag());
+                        } else {
+                            release(win, edge - win.bounds().origin, cx);
+                        }
+                    })
+                    .unwrap();
+                    drop(capture);
+                    settle(cx).await;
+                    if cancel {
+                        cx.update(|cx| {
+                            assert_eq!(cx.windows().len(), 2);
+                            assert_eq!(a.read(cx).groups[&0].tabs, [0, 1]);
+                            assert_eq!(b.read(cx).groups[&0].tabs, [0]);
+                        });
+                    }
+                }
+                cx.update_window(target, |_, win, cx| {
+                    win.render_frame(cx);
+                    assert_eq!(cx.windows().len(), 1);
+                    let w = b.read(cx);
+                    assert_eq!(w.groups.len(), 2);
+                    let group = w.group(w.active);
+                    assert!(
+                        w.window_areas.bounds(group).unwrap().left()
+                            < w.window_areas.bounds(0).unwrap().left()
+                    );
+                    let pane = &w.groups[&group];
+                    assert_eq!(pane.tabs.len(), 2);
+                    assert_eq!(w.files[&pane.tabs[0]].pane.entity_id(), first);
+                    assert!(pane.marked.contains(&pane.tabs[0]));
+                    assert_eq!(w.files[&w.active].pane.entity_id(), second);
+                    assert_eq!(w.files[&w.active].shell, shell);
+                    if let Some(shell) = &shell {
+                        win.focus(&shell.read(cx).focus.clone(), cx);
+                        win.render_frame(cx);
+                        win.input("echo moved-$PANE_TEST", cx);
+                        win.press("enter", cx);
+                    }
+                })
+                .unwrap();
+                if let Some(shell) = shell {
+                    for _ in 0..15 {
+                        settle(cx).await;
+                        if cx.update(|cx| shell.read(cx).guide_output().contains("moved-preserved"))
+                        {
+                            break;
+                        }
+                    }
+                    cx.update(|cx| {
+                        assert!(shell.read(cx).guide_output().contains("moved-preserved"))
+                    });
+                    eprintln!(
+                        "SSH accepted input after the pane moved and retained the shell variable"
+                    );
+                }
+                cx.update_window(target, |_, win, _| win.remove_window())
+                    .unwrap();
+                settle(cx).await;
+                send.send(()).unwrap();
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    receive.try_recv().expect("native pane drag did not finish");
 }
 
 fn check_preview(win: &Window, bottom: bool, pointer: Point<Pixels>) {

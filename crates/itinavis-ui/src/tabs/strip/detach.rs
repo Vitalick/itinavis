@@ -36,26 +36,20 @@ impl Badge {
         win: &Window,
         cx: &mut App,
     ) {
-        let DragPreview::Tabs {
-            owner,
-            grabbed,
-            group,
-            ..
-        } = &self.preview
-        else {
-            return;
-        };
         if let Some(preview) = &self.detach {
             preview.pointer.set(position.pointer);
             preview.follow(cx);
             return;
         }
-        let tabs = cx.global::<DockDrag>().moving.clone();
-        let Some(workspace) = owner.upgrade() else {
-            return;
+        let grab = match &self.preview {
+            DragPreview::Tabs { owner, .. } => {
+                let Some(workspace) = owner.upgrade() else {
+                    return;
+                };
+                position.initial_grab(win.rem_size(), workspace.read(cx).settings.tab_bar.bottom)
+            }
+            DragPreview::Pane { .. } => point(px(-7.), px(-7.)),
         };
-        let grab =
-            position.initial_grab(win.rem_size(), workspace.read(cx).settings.tab_bar.bottom);
         let (bounds, display) = position.at(grab);
         let state = Rc::new(Detach {
             handle: Cell::new(None),
@@ -64,31 +58,83 @@ impl Badge {
             motion: motion::Motion::default(),
         });
         let pending = Rc::downgrade(&state);
-        let view = DetachedTabs {
-            owner: owner.clone(),
-            active: *grabbed,
-            group: *group,
-            tabs,
-            preview: pending.clone(),
-        };
         self.detach = Some(state);
-        let mut options = crate::workspace_options(bounds, Some(display));
-        options.focus = false;
-        let open = gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| view));
-        cx.spawn(async move |cx| {
-            if let Ok((window, _)) = open.await {
-                cx.update(|cx| {
-                    if let Some(preview) = pending.upgrade() {
-                        preview.handle.set(Some(window));
-                        preview.follow(cx);
-                    } else {
-                        let _ = window.update(cx, |_, win, _| win.remove_window());
-                    }
-                });
+        match &self.preview {
+            DragPreview::Tabs {
+                owner,
+                grabbed,
+                group,
+                ..
+            } => {
+                let view = DetachedTabs {
+                    owner: owner.clone(),
+                    active: *grabbed,
+                    group: *group,
+                    tabs: cx.global::<DockDrag>().moving.clone(),
+                    preview: pending.clone(),
+                };
+                let mut options = crate::workspace_options(bounds, Some(display));
+                options.focus = false;
+                open_preview(options, view, pending, cx);
             }
-        })
-        .detach();
+            DragPreview::Pane { title, icons } => {
+                let rem = win.rem_size();
+                let bounds = Bounds::new(position.pointer - grab, size(rem * 6.5, rem * 3.));
+                let options = gpui_kit::WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    display_id: Some(display),
+                    titlebar: None,
+                    focus: false,
+                    kind: gpui_kit::WindowKind::PopUp,
+                    is_resizable: false,
+                    is_minimizable: false,
+                    ..Default::default()
+                };
+                let view = DetachedPane {
+                    title: title.clone(),
+                    icons: icons.clone(),
+                };
+                open_preview(options, view, pending, cx);
+            }
+        }
     }
+}
+
+struct DetachedPane {
+    title: String,
+    icons: Vec<assets::IconName>,
+}
+
+impl Render for DetachedPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(drag_preview::pane_miniature(&self.title, &self.icons, cx))
+    }
+}
+
+fn open_preview<V: Render>(
+    options: gpui_kit::WindowOptions,
+    view: V,
+    pending: std::rc::Weak<Detach>,
+    cx: &mut App,
+) {
+    let open = gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| view));
+    cx.spawn(async move |cx| {
+        if let Ok((window, _)) = open.await {
+            cx.update(|cx| {
+                if let Some(preview) = pending.upgrade() {
+                    preview.handle.set(Some(window));
+                    preview.follow(cx);
+                } else {
+                    let _ = window.update(cx, |_, win, _| win.remove_window());
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 struct DetachedTabs {

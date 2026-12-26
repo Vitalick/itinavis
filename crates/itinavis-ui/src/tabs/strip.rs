@@ -215,11 +215,8 @@ impl Badge {
             receivers: RefCell::default(),
             foreign_receivers: RefCell::default(),
         });
-        if matches!(source, Drag::Tab(_)) {
-            // The threshold-crossing event can already be outside the window.
-            // No second mouse move is required to begin the preview.
-            DockDrag::follow(win, win.mouse_position(), cx);
-        }
+        // The threshold-crossing event can already be outside the window.
+        DockDrag::follow(win, win.mouse_position(), cx);
         badge
     }
 

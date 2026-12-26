@@ -1,7 +1,7 @@
 //! GPUI's drag is application-wide, but tab and group ids are local to a
 //! workspace. Resolve the drop once, before GPUI clears the drag on mouse-up.
 use super::*;
-use crate::tabs::windows::{Release, Target};
+use crate::tabs::windows::{Landing, Release, Target};
 
 impl DockDrag {
     fn finish(cx: &mut App) {
@@ -55,6 +55,7 @@ impl DockDrag {
         let Some(badge) = drag.badge.upgrade() else {
             return;
         };
+        let pane = matches!(drag.source, Drag::Group(_));
         let single = matches!(drag.source, Drag::Tab(_)) && drag.moving.len() == 1;
         let local = drag.origin == win.window_handle();
         let drop = if local {
@@ -84,7 +85,19 @@ impl DockDrag {
                         .filter(|_| single && area.size.width == windows::INSERTION_WIDTH)
                         .map(|to| (to.group, to.before)),
                     handle: target.handle,
-                    area,
+                    area: if pane && area.size.width == windows::INSERTION_WIDTH {
+                        to.and_then(|to| {
+                            target
+                                .owner
+                                .upgrade()?
+                                .read(cx)
+                                .window_areas
+                                .bounds(to.group)
+                        })
+                        .unwrap_or(area)
+                    } else {
+                        area
+                    },
                     pointer,
                 }),
                 _ => None,
@@ -119,12 +132,24 @@ impl Workspace {
                     Self::cancel_tab_capture(win, cx);
                     return;
                 }
-                if let Drag::Tab(_) = event.drag(cx) {
-                    DockDrag::follow(win, event.event.position, cx);
-                }
+                DockDrag::follow(win, event.event.position, cx);
             })
             .capture_any_mouse_up(cx.listener(Self::finish_window_drag))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_window_drag))
+    }
+
+    fn transfer_drag(
+        &mut self,
+        source: Drag,
+        target: &Target,
+        to: Option<Landing>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match source {
+            Drag::Tab(tab) => self.transfer_to_window(tab, target, to, win, cx),
+            Drag::Group(group) => self.transfer_pane_to_window(group, target, to, win, cx),
+        }
     }
 
     fn finish_window_drag(&mut self, e: &MouseUpEvent, win: &mut Window, cx: &mut Context<Self>) {
@@ -156,22 +181,23 @@ impl Workspace {
         } else {
             Release::Here
         };
-        let preview = if here && matches!(drop, Release::Outside(_)) {
-            cx.global::<DockDrag>()
-                .badge
-                .upgrade()
-                .and_then(|badge| badge.update(cx, |b, _| b.detach.take()?.handle()))
-        } else {
-            None
-        };
+        let preview =
+            if here && matches!(source, Drag::Tab(_)) && matches!(drop, Release::Outside(_)) {
+                cx.global::<DockDrag>()
+                    .badge
+                    .upgrade()
+                    .and_then(|badge| badge.update(cx, |b, _| b.detach.take()?.handle()))
+            } else {
+                None
+            };
         DockDrag::finish(cx);
         cx.stop_active_drag(win);
         cx.stop_propagation();
-        let Drag::Tab(tab) = source else { return };
         if here {
             match drop {
                 Release::Outside(_) if whole => {}
                 Release::Outside(pos) => {
+                    let Drag::Tab(tab) = source else { return };
                     if let Some(handle) = preview {
                         self.drop_into_preview(tab, handle, win, cx);
                     } else {
@@ -181,20 +207,18 @@ impl Workspace {
                         self.new_window_at(Some(tab), position, win, cx);
                     }
                 }
-                Release::Window(target, to, ..) => {
-                    self.transfer_to_window(tab, &target, to, win, cx)
-                }
+                Release::Window(target, to, ..) => self.transfer_drag(source, &target, to, win, cx),
                 Release::Here => {}
             }
         } else if let Release::Window(target, to, ..) = drop
-            && let Some(source) = Target::for_handle(origin, cx)
+            && let Some(sender) = Target::for_handle(origin, cx)
         {
             // On platforms forwarding the release to the destination, wait
             // until it is no longer borrowed before opening it for transfer.
             cx.defer(move |cx| {
                 let _ = origin.update(cx, |_, win, cx| {
-                    let _ = source.owner.update(cx, |w, cx| {
-                        w.transfer_to_window(tab, &target, to, win, cx);
+                    let _ = sender.owner.update(cx, |w, cx| {
+                        w.transfer_drag(source, &target, to, win, cx);
                     });
                     win.refresh();
                 });

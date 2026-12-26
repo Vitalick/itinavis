@@ -687,7 +687,7 @@ impl Shell {
         }
     }
 
-    #[cfg(all(test, windows))]
+    #[cfg(all(test, any(windows, target_os = "linux")))]
     pub(crate) fn guide_output(&self) -> String {
         self.parser.screen().contents()
     }

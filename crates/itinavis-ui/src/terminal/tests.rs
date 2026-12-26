@@ -28,6 +28,25 @@ const MAC: gpui_kit::PlatformInfo = gpui_kit::PlatformInfo {
     target: gpui_kit::PlatformTarget::Native,
 };
 
+#[cfg(any(windows, target_os = "linux"))]
+impl Shell {
+    pub(crate) fn test_ssh_connection() -> itinavis_ssh::Connection {
+        use std::env;
+        assert_eq!(env::var("ITINAVIS_TEST_SSH_HOST").unwrap(), "127.0.0.1");
+        itinavis_ssh::Connection::open(itinavis_ssh::Options {
+            host: "127.0.0.1".into(),
+            port: env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap(),
+            user: env::var("ITINAVIS_TEST_SSH_USER").unwrap(),
+            password: env::var("ITINAVIS_TEST_SSH_PASSWORD").unwrap(),
+            agent: None,
+            private_key: None,
+            trusted_fingerprint: None,
+            challenges: None,
+        })
+        .unwrap()
+    }
+}
+
 struct Loopback {
     input: Sender<Vec<u8>>,
     output: Receiver<Vec<u8>>,

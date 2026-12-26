@@ -2,6 +2,7 @@ use super::*;
 
 mod empty;
 mod hit;
+mod pane;
 pub(crate) use hit::WindowAreas;
 pub(super) use hit::{DesktopDrop, INSERTION_WIDTH, Landing, Release};
 
@@ -246,11 +247,11 @@ impl Workspace {
         let moving = self.groups[&self.group(id)].moving(id);
         moving
             .iter()
-            .all(|&t| self.can_detach(t, cx))
+            .all(|&t| self.can_detach(t, &[t], cx))
             .then_some(moving)
     }
 
-    fn can_detach(&mut self, id: TabId, cx: &mut Context<Self>) -> bool {
+    fn can_detach(&mut self, id: TabId, moving: &[TabId], cx: &mut Context<Self>) -> bool {
         let Some(slot) = self.files.get(&id) else {
             return false;
         };
@@ -265,10 +266,8 @@ impl Workspace {
         if let Some(shell) = &slot.shell
             && self
                 .files
-                .values()
-                .filter(|s| s.shell.as_ref() == Some(shell))
-                .count()
-                > 1
+                .iter()
+                .any(|(tab, s)| !moving.contains(tab) && s.shell.as_ref() == Some(shell))
         {
             self.notice = Some(label("tabs.shared_shell"));
             cx.notify();
@@ -329,10 +328,22 @@ impl Workspace {
         if !moved.unwrap_or(false) {
             return;
         }
+        self.finish_tab_transfer(group, &moving, target, &destination, win, cx);
+    }
+
+    fn finish_tab_transfer(
+        &mut self,
+        group: PaneId,
+        moving: &[TabId],
+        target: &Target,
+        destination: &Entity<Self>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.dismiss_preview();
         self.expanded = false;
         let original = self.groups.get_mut(&group).unwrap();
-        for &tab in &moving {
+        for &tab in moving {
             original.remove(tab);
         }
         let next = if original.tabs.is_empty() {

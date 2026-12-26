@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) **IN PROGRESS** |
+| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) **CHECKING** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.2 - Working with text and panes
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Keep terminal output steady during search
 
@@ -97,7 +97,7 @@ When dragging the only tab of one window back to another window’s tab strip, t
 
 ### Drag a whole pane between windows
 
-**IN PROGRESS**
+**CHECKING**
 
 Dragging a pane by its numbered handle currently works within one window. Let users drag the entire pane into another open Itinavis window, including an empty one. Keep the tabs in order, retain the active tab and keep terminal sessions connected.
 
@@ -105,6 +105,10 @@ Dragging a pane by its numbered handle currently works within one window. Let us
 - Where the platform permits, keep the preview with the pane number and miniature tabs under the pointer outside the source window, including in the gap between windows.
 
 **Verification.** Place two windows side by side with a gap between them. Drag a pane containing a folder and a connected SSH terminal across the gap. Cancel once, then repeat and drop at the edge of a pane in the other window. Check that the preview follows the pointer where supported and that the same SSH session still accepts input after the move.
+
+- [x] Windows - 0.6.2, dragged a folder and an SSH tab across a desktop gap. The miniature followed the pointer. Esc kept both windows intact. After docking at the left edge, the active terminal accepted input and returned a variable set before the move.
+- [x] Linux - 0.6.2 under X11 in Docker, the desktop miniature followed the pointer and cancellation and edge docking passed with two folder tabs.
+- [ ] macOS - check AppKit mouse capture and the floating window between two windows. Drag a folder and SSH pane through the gap, cancel, then dock at an edge and continue typing in the same shell.
 
 ## 0.7.0 - Docker in the file manager
 

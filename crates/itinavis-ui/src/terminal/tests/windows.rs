@@ -2,7 +2,6 @@
 use super::*;
 use crate::terminal::ScrollSpeed;
 use gpui_kit::{PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, WeakEntity, point};
-use itinavis_ssh::{Connection, Options};
 use std::{
     env,
     path::PathBuf,
@@ -202,18 +201,7 @@ async fn live_windows_scrollback(cx: &mut TestAppContext) {
     let local = itinavis_local::Terminal::open(&command, &root, Emulation::default()).unwrap();
     check_scrollback(cx, local, "PowerShell").await;
 
-    assert_eq!(env::var("ITINAVIS_TEST_SSH_HOST").unwrap(), "127.0.0.1");
-    let ssh = Connection::open(Options {
-        host: "127.0.0.1".into(),
-        port: env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap(),
-        user: env::var("ITINAVIS_TEST_SSH_USER").unwrap(),
-        password: env::var("ITINAVIS_TEST_SSH_PASSWORD").unwrap(),
-        agent: None,
-        private_key: None,
-        trusted_fingerprint: None,
-        challenges: None,
-    })
-    .unwrap();
+    let ssh = Shell::test_ssh_connection();
     let remote = ssh.terminal_with_size(Default::default(), 80, 24).unwrap();
     remote.send(b"PS1='ready> '; seq 1 200\r".to_vec()).unwrap();
     check_scrollback(cx, remote, "SSH").await;

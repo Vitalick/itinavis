@@ -48,8 +48,12 @@ impl WindowAreas {
             .find_map(|&(id, bounds)| (id == tab).then_some(bounds))
     }
 
+    pub(in crate::tabs) fn bounds(&self, group: PaneId) -> Option<Bounds<Pixels>> {
+        Some(self.0.borrow().get(&group)?.bounds)
+    }
+
     pub(crate) fn center(&self, group: PaneId) -> Option<(f32, f32)> {
-        let bounds = self.0.borrow().get(&group)?.bounds;
+        let bounds = self.bounds(group)?;
         if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
             return None;
         }

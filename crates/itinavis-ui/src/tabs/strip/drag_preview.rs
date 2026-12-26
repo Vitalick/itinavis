@@ -15,6 +15,56 @@ pub(super) enum DragPreview {
     },
 }
 
+pub(super) fn pane_miniature(
+    title: &str,
+    icons: &[assets::IconName],
+    cx: &App,
+) -> impl IntoElement + use<> {
+    div()
+        .id("pane-drag-preview")
+        .test_support()
+        .aria_label(title.to_owned())
+        .flex()
+        .flex_col()
+        .rounded_md()
+        .shadow_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().tab_bar)
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .gap_1()
+                .px_1()
+                .pt_1()
+                .children(icons.iter().enumerate().map(|(i, icon)| {
+                    div()
+                        .w_7()
+                        .h_4()
+                        .flex()
+                        .justify_center()
+                        .items_center()
+                        .rounded_t_sm()
+                        .bg(if i == 0 {
+                            cx.theme().background
+                        } else {
+                            cx.theme().tab
+                        })
+                        .child(Icon::new(*icon).xsmall())
+                })),
+        )
+        .child(
+            div()
+                .px_2()
+                .py_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .bg(cx.theme().background)
+                .child(title.to_owned()),
+        )
+}
+
 impl DragPreview {
     pub(super) fn pane(w: &Workspace, group: PaneId, number: usize, cx: &App) -> Self {
         let icons = w.groups[&group]
@@ -48,44 +98,7 @@ impl DragPreview {
         let drag = cx.global::<DockDrag>();
         let (position, preview) = match self {
             Self::Pane { title, icons } => {
-                let miniature = div()
-                    .id("pane-drag-preview")
-                    .test_support()
-                    .aria_label(title.clone())
-                    .flex()
-                    .flex_col()
-                    .rounded_md()
-                    .shadow_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().tab_bar)
-                    .overflow_hidden()
-                    .child(div().flex().gap_1().px_1().pt_1().children(
-                        icons.iter().enumerate().map(|(i, icon)| {
-                            div()
-                                .w_7()
-                                .h_4()
-                                .flex()
-                                .justify_center()
-                                .items_center()
-                                .rounded_t_sm()
-                                .bg(if i == 0 {
-                                    cx.theme().background
-                                } else {
-                                    cx.theme().tab
-                                })
-                                .child(Icon::new(*icon).xsmall())
-                        }),
-                    ))
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .bg(cx.theme().background)
-                            .child(title.clone()),
-                    );
+                let miniature = pane_miniature(title, icons, cx);
                 (
                     pointer + point(px(7.), px(7.)),
                     miniature.into_any_element(),
