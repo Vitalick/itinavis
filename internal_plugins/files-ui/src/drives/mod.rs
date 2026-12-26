@@ -366,7 +366,7 @@ impl FilePane {
         let Some((catalog, _)) = &self.drives.monitor else {
             return;
         };
-        let Some(show) = shell_menu::prepare_drive(target, win, cx.theme().is_dark()) else {
+        let Some(show) = context::windows::prepare_drive(target, win, cx.theme().is_dark()) else {
             let title = match target {
                 DriveTarget::Volume(root) => root.display().to_string(),
                 DriveTarget::Computer => label("drives.all"),

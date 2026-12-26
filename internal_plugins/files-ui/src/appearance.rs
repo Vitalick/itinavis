@@ -91,7 +91,7 @@ impl Default for PaneOptions {
             drive_labels: DriveLabels::default(),
             folder_space: FolderSpace::default(),
             right_button_marks: false,
-            system_context_menu: cfg!(windows),
+            system_context_menu: FilePane::DEFAULT_SYSTEM_MENU,
             auto_measure_remote: false,
             drive_selector: true,
             always_root: false,

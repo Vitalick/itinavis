@@ -1,6 +1,7 @@
 //! Explorer's context menu for real local shell items and folder backgrounds.
 //! Each COM object stays in the apartment that created it.
-use super::drives::DriveTarget;
+use super::{FileContextMenu, FilePane};
+use crate::drives::DriveTarget;
 use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::Path;
@@ -20,10 +21,51 @@ mod theme;
 #[cfg(test)]
 mod theme_test;
 
+impl FileContextMenu for FilePane {
+    const DEFAULT_SYSTEM_MENU: bool = true;
+    const COPY_LOCAL_FILES: bool = true;
+
+    #[cfg(not(any(test, feature = "test-support")))]
+    fn preload_menu() {
+        preload();
+    }
+
+    fn show_system_menu(
+        &self,
+        path: Option<&Path>,
+        win: &mut Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> bool {
+        use gpui_kit::component::ActiveTheme;
+        let paths = self.menu_paths(path);
+        let folder = self.folder.path.clone();
+        let Some(show) = prepare(&folder, &paths, win, cx.theme().is_dark()) else {
+            return false;
+        };
+        // TrackPopupMenu spins a native message loop. Release all GPUI window
+        // and entity borrows before entering it.
+        cx.spawn(async move |owner, cx| {
+            if show.await {
+                let _ = owner.update(cx, |p, cx| {
+                    if p.folder.path == folder
+                        && p.ready()
+                        && p.folder.source.local_staging()
+                        && !p.folder.source.is_remote()
+                    {
+                        p.reload(cx);
+                    }
+                });
+            }
+        })
+        .detach();
+        true
+    }
+}
+
 // Warm shared shell extensions once, without touching the user's selection or
 // passing any COM objects or window handles between threads.
 #[cfg(not(any(test, feature = "test-support")))]
-pub(super) fn preload() {
+fn preload() {
     static START: std::sync::Once = std::sync::Once::new();
     START.call_once(|| {
         let _ = std::thread::Builder::new()
@@ -83,7 +125,7 @@ fn owner_at_cursor(win: &Window) -> Option<(HWND, POINT)> {
     Some((HWND(handle.hwnd.get() as _), at))
 }
 
-pub(super) fn prepare(
+fn prepare(
     dir: &Path,
     paths: &[&Path],
     win: &Window,
@@ -115,7 +157,7 @@ fn child(folder: &IShellFolder, dir: &Path, path: &Path, hwnd: HWND) -> Option<C
     (!id.0.is_null()).then_some(id)
 }
 
-pub(super) fn prepare_drive(
+pub(crate) fn prepare_drive(
     target: &DriveTarget,
     win: &Window,
     dark: bool,

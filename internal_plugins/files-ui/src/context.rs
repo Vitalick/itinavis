@@ -6,6 +6,51 @@ pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 
+#[cfg(windows)]
+pub(crate) mod windows;
+
+pub(super) trait FileContextMenu: Sized + 'static {
+    const DEFAULT_SYSTEM_MENU: bool = false;
+    const COPY_LOCAL_FILES: bool = false;
+    const KEYBOARD_SYSTEM_MENU: bool = false;
+
+    fn preload_menu() {}
+    fn app_bundle(&self, _entry: &Entry) -> bool {
+        false
+    }
+
+    fn show_system_menu(
+        &self,
+        _path: Option<&Path>,
+        _win: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        false
+    }
+
+    fn desktop_actions(
+        &self,
+        menu: PopupMenu,
+        _path: Option<&Path>,
+        _cx: &Context<Self>,
+    ) -> PopupMenu {
+        menu
+    }
+
+    fn extra_file_actions(
+        &self,
+        menu: PopupMenu,
+        _path: &Arc<Path>,
+        _marks: &Arc<HashSet<PathBuf>>,
+        _cx: &Context<Self>,
+    ) -> PopupMenu {
+        menu
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+impl FileContextMenu for FilePane {}
+
 impl FilePane {
     pub(super) fn focus_context(&mut self, i: usize, cx: &mut Context<Self>) {
         self.gestures = Default::default();
@@ -39,8 +84,7 @@ impl FilePane {
         }
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
-    pub(super) fn copy_menu_files(&self, path: &Path, cx: &mut Context<Self>) {
+    fn copy_menu_files(&self, path: &Path, cx: &mut Context<Self>) {
         if !self.ready()
             || !self.folder.source.local_staging()
             || self.folder.source.is_remote()
@@ -64,42 +108,174 @@ impl FilePane {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        #[cfg(not(any(windows, target_os = "macos")))]
-        {
-            let _ = (path, win, cx);
-            false
+        self.use_system_menu() && self.show_system_menu(path, win, cx)
+    }
+
+    pub(super) fn render_file_menu(
+        &mut self,
+        mut menu: PopupMenu,
+        i: usize,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> PopupMenu {
+        if self.entries.get(i).is_none_or(|e| e.path != path) {
+            return menu;
         }
-        #[cfg(target_os = "macos")]
-        {
-            self.use_system_menu() && self.macos_file_menu(path, win, cx)
-        }
-        #[cfg(windows)]
-        {
-            if !self.use_system_menu() {
-                return false;
-            }
-            let paths = self.menu_paths(path);
-            let folder = self.folder.path.clone();
-            let Some(show) = shell_menu::prepare(&folder, &paths, win, cx.theme().is_dark()) else {
-                return false;
-            };
-            // TrackPopupMenu spins a native message loop. Release all GPUI window
-            // and entity borrows before entering it.
-            cx.spawn(async move |owner, cx| {
-                if show.await {
+        cx.emit(PaneEvent::Activate);
+        self.select(i, cx);
+        let path = Arc::<Path>::from(path);
+        let marks = Arc::new(self.marked.clone());
+        menu = self.desktop_actions(menu, Some(&path), cx);
+        // The context menu requests the system association even for archives.
+        if self.entries[i].kind == Kind::File || self.app_bundle(&self.entries[i]) {
+            let target = path.clone();
+            let owner = cx.weak_entity();
+            menu = menu.item(
+                menu_item(label("common.open"), "Ctrl+Enter", None).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |p, cx| {
-                        if p.folder.path == folder
-                            && p.ready()
-                            && p.folder.source.local_staging()
-                            && !p.folder.source.is_remote()
-                        {
-                            p.reload(cx);
+                        if p.current().is_some_and(|e| e.path == *target) {
+                            p.open_external(cx);
                         }
                     });
-                }
-            })
-            .detach();
-            true
+                }),
+            );
+        }
+        for (key, shortcut, action) in [
+            ("files.rename", "F2", None),
+            ("common.preview", "F3", Some(PaneCommand::View)),
+            ("common.edit", "F4", Some(PaneCommand::Edit)),
+            ("transfer.actions.copy_to", "", Some(PaneCommand::Copy)),
+            ("transfer.actions.move_to", "", Some(PaneCommand::Move)),
+            ("files.mkdir", "F7", Some(PaneCommand::Create)),
+            ("common.delete", "F8", Some(PaneCommand::Delete)),
+        ] {
+            if action.is_some_and(|command| !command.available()) {
+                continue;
+            }
+            let path = path.clone();
+            let marks = marks.clone();
+            let owner = cx.weak_entity();
+            menu = menu.item(
+                menu_item(label(key), shortcut, None)
+                    .disabled(!self.command_enabled(action, &path))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.current().is_some_and(|e| e.path == *path)
+                                && p.marked == *marks
+                                && p.command_enabled(action, &path)
+                            {
+                                cx.emit(action.map_or(PaneEvent::Rename, PaneEvent::Command));
+                            }
+                        });
+                    }),
+            );
+        }
+        if Self::COPY_LOCAL_FILES
+            && self.folder.source.local_staging()
+            && !self.folder.source.is_remote()
+        {
+            let owner = cx.weak_entity();
+            let target = path.clone();
+            let selection = marks.clone();
+            if PaneCommand::Copy.available() {
+                menu = menu.item(menu_item(label("common.copy"), "Ctrl+C", None).on_click(
+                    move |_, _, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.marked == *selection {
+                                p.copy_menu_files(&target, cx);
+                            }
+                        });
+                    },
+                ));
+            }
+            let target = path.clone();
+            menu = menu.item(PopupMenuItem::new(label("properties.copy_path")).on_click(
+                move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        target.to_string_lossy().into_owned(),
+                    ))
+                },
+            ));
+        }
+        menu = self.extra_file_actions(menu, &path, &marks, cx);
+        if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
+            let owner = cx.weak_entity();
+            let target = path.clone();
+            menu = menu.item(
+                menu_item(label("batch.title"), "Ctrl+M", None)
+                    .disabled(!self.can_batch_rename())
+                    .on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.current().is_some_and(|e| e.path == *target) && p.marked == *marks
+                            {
+                                p.batch_rename(win, cx);
+                            }
+                        });
+                    }),
+            );
+        }
+        if self.entries[i].kind == Kind::Folder && ActivityKind::Space.enabled() {
+            let owner = cx.weak_entity();
+            let target = path.clone();
+            let caption = if self.activities.in_tabs() {
+                "usage.analysis.open_tab"
+            } else {
+                "usage.map.title"
+            };
+            menu = menu.item(
+                PopupMenuItem::new(label(caption)).on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |p, cx| {
+                        if p.current().is_some_and(|e| e.path == *target) {
+                            p.open_analysis(true, win, cx);
+                        }
+                    });
+                }),
+            );
+        }
+        if !self.folder.source.is_remote()
+            && self.entries[i].kind == Kind::Folder
+            && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal)
+        {
+            let owner = cx.weak_entity();
+            menu = menu.item(
+                PopupMenuItem::new(label("terminal.directory.here")).on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, |p, cx| {
+                        if !p.folder.source.is_remote()
+                            && p.current()
+                                .is_some_and(|e| e.path == *path && e.kind == Kind::Folder)
+                        {
+                            cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
+                        }
+                    });
+                }),
+            );
+        }
+        let owner = cx.weak_entity();
+        menu.separator()
+            .item(
+                menu_item(label("common.refresh"), "Ctrl+R", None).on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, FilePane::reload);
+                }),
+            )
+    }
+
+    pub(super) fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
+        if action.is_some_and(|command| !command.available()) {
+            return false;
+        }
+        match action {
+            None => {
+                self.writable()
+                    && self.has_single_selection()
+                    && (self.marked.is_empty() || self.marked.contains(path))
+            }
+            Some(PaneCommand::View | PaneCommand::Quick) => {
+                self.selected_file_path().is_some() || self.on_folder()
+            }
+            Some(PaneCommand::Edit) => self.selected_file_path().is_some(),
+            Some(PaneCommand::Create) => self.can_create(),
+            Some(PaneCommand::Copy) => self.has_selection(),
+            Some(PaneCommand::Move | PaneCommand::Delete) => self.can_move(),
         }
     }
 
@@ -130,7 +306,6 @@ impl FilePane {
                     if p.system_menu(None, win, cx) {
                         return menu;
                     }
-                    #[cfg(target_os = "linux")]
                     let menu = p.desktop_actions(menu, None, cx);
                     p.folder_context_items(menu, cx)
                 })

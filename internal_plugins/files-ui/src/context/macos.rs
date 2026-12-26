@@ -234,8 +234,32 @@ impl FilePane {
             | Action::Duplicate => {}
         }
     }
+}
 
-    pub(crate) fn mac_file_actions(
+impl FileContextMenu for FilePane {
+    const COPY_LOCAL_FILES: bool = true;
+    const KEYBOARD_SYSTEM_MENU: bool = true;
+
+    fn show_system_menu(
+        &self,
+        path: Option<&Path>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.macos_file_menu(path, win, cx)
+    }
+
+    fn app_bundle(&self, entry: &Entry) -> bool {
+        entry.kind == Kind::Folder
+            && (self.folder.source.as_ref() as &dyn std::any::Any)
+                .is::<itinavis_files::LocalFiles>()
+            && entry
+                .path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("app"))
+    }
+
+    fn extra_file_actions(
         &self,
         mut menu: PopupMenu,
         path: &Arc<Path>,

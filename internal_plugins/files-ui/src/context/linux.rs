@@ -17,8 +17,8 @@ pub(crate) async fn request(method: &str, uris: &[String]) -> zbus::Result<zbus:
     .await
 }
 
-impl FilePane {
-    pub(crate) fn desktop_actions(
+impl FileContextMenu for FilePane {
+    fn desktop_actions(
         &self,
         mut menu: PopupMenu,
         path: Option<&Path>,

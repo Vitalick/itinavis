@@ -59,10 +59,9 @@ pub use filter::FilterMode;
 mod context;
 mod navigation;
 mod selection;
-pub use selection::CONTEXT_HOLD;
-#[cfg(windows)]
-mod shell_menu;
+use context::FileContextMenu;
 pub use navigation::Navigation;
+pub use selection::CONTEXT_HOLD;
 #[cfg(test)]
 mod tests;
 mod usage;
@@ -89,7 +88,6 @@ use std::{
 };
 
 pub enum PaneEvent {
-    #[cfg(windows)]
     AccessDenied(PathBuf),
     OpenActivity(Entity<FilePane>),
     Renamed(Location, Option<PathBuf>),
@@ -102,20 +100,14 @@ pub enum PaneEvent {
     Selection,
     OpenFile,
     OpenTrash,
-    #[cfg(target_os = "macos")]
     OpenLocalTab(PathBuf),
-    #[cfg(target_os = "macos")]
     Properties,
-    Launch {
-        file: Location,
-        external: bool,
-    },
+    Launch { file: Location, external: bool },
     OpenPath,
     OpenServer(String),
     LocalTerminal(PathBuf),
     Bookmarks,
     CopyToClipboard,
-    #[cfg(any(windows, target_os = "macos"))]
     CopyLocalFiles(ExternalPaths),
     DragLocalFiles(std::rc::Rc<DraggedFiles>),
     PasteFiles,
@@ -313,9 +305,8 @@ impl FilePane {
         cx: &mut Context<Self>,
     ) -> Self {
         let options = options.for_source(folder.host_entry().source.is_remote());
-        #[cfg(all(windows, not(any(test, feature = "test-support"))))]
         if options.system_context_menu {
-            shell_menu::preload();
+            Self::preload_menu();
         }
         let mut pane = Self {
             drives: drives::Drives::new(&folder.host_folder(), cx),
@@ -419,9 +410,8 @@ impl FilePane {
     pub fn set_options(&mut self, options: PaneOptions, cx: &mut Context<Self>) {
         self.gestures = Default::default();
         let options = options.for_source(self.folder.host_entry().source.is_remote());
-        #[cfg(all(windows, not(any(test, feature = "test-support"))))]
         if options.system_context_menu && !self.options.system_context_menu {
-            shell_menu::preload();
+            Self::preload_menu();
         }
         let refilter = self.options.show_hidden != options.show_hidden
             || self.options.show_dots != options.show_dots
@@ -1140,17 +1130,6 @@ impl FilePane {
         self.open_entry(true, cx);
     }
 
-    fn app_bundle(&self, entry: &Entry) -> bool {
-        cfg!(target_os = "macos")
-            && entry.kind == Kind::Folder
-            && (self.folder.source.as_ref() as &dyn std::any::Any)
-                .is::<itinavis_files::LocalFiles>()
-            && entry
-                .path
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("app"))
-    }
-
     fn open_entry(&mut self, external: bool, cx: &mut Context<Self>) {
         if self.can_interrupt_navigation() {
             self.interrupt_navigation(cx);
@@ -1418,181 +1397,11 @@ impl FilePane {
                 let Some(owner) = owner.upgrade() else {
                     return menu;
                 };
-                owner.update(cx, |pane, cx| pane.file_menu(menu, i, &context_path, cx))
+                owner.update(cx, |pane, cx| {
+                    pane.render_file_menu(menu, i, &context_path, cx)
+                })
             })
             .into_any_element()
-    }
-
-    fn file_menu(
-        &mut self,
-        mut menu: gpui_kit::component::menu::PopupMenu,
-        i: usize,
-        path: &Path,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::component::menu::PopupMenu {
-        if self.entries.get(i).is_none_or(|e| e.path != path) {
-            return menu;
-        }
-        cx.emit(PaneEvent::Activate);
-        self.select(i, cx);
-        let path = Arc::<Path>::from(path);
-        let marks = Arc::new(self.marked.clone());
-        #[cfg(target_os = "linux")]
-        {
-            menu = self.desktop_actions(menu, Some(&path), cx);
-        }
-        // The context menu requests the system association even for archives.
-        if self.entries[i].kind == Kind::File || self.app_bundle(&self.entries[i]) {
-            let target = path.clone();
-            let owner = cx.weak_entity();
-            menu = menu.item(
-                menu_item(label("common.open"), "Ctrl+Enter", None).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |p, cx| {
-                        if p.current().is_some_and(|e| e.path == *target) {
-                            p.open_external(cx);
-                        }
-                    });
-                }),
-            );
-        }
-        for (key, shortcut, action) in [
-            ("files.rename", "F2", None),
-            ("common.preview", "F3", Some(PaneCommand::View)),
-            ("common.edit", "F4", Some(PaneCommand::Edit)),
-            ("transfer.actions.copy_to", "", Some(PaneCommand::Copy)),
-            ("transfer.actions.move_to", "", Some(PaneCommand::Move)),
-            ("files.mkdir", "F7", Some(PaneCommand::Create)),
-            ("common.delete", "F8", Some(PaneCommand::Delete)),
-        ] {
-            if action.is_some_and(|command| !command.available()) {
-                continue;
-            }
-            let path = path.clone();
-            let marks = marks.clone();
-            let owner = cx.weak_entity();
-            menu = menu.item(
-                menu_item(label(key), shortcut, None)
-                    .disabled(!self.command_enabled(action, &path))
-                    .on_click(move |_, _, cx| {
-                        let _ = owner.update(cx, |p, cx| {
-                            if p.current().is_some_and(|e| e.path == *path)
-                                && p.marked == *marks
-                                && p.command_enabled(action, &path)
-                            {
-                                cx.emit(action.map_or(PaneEvent::Rename, PaneEvent::Command));
-                            }
-                        });
-                    }),
-            );
-        }
-        #[cfg(any(windows, target_os = "macos"))]
-        if self.folder.source.local_staging() && !self.folder.source.is_remote() {
-            let owner = cx.weak_entity();
-            let target = path.clone();
-            let selection = marks.clone();
-            if PaneCommand::Copy.available() {
-                menu = menu.item(menu_item(label("common.copy"), "Ctrl+C", None).on_click(
-                    move |_, _, cx| {
-                        let _ = owner.update(cx, |p, cx| {
-                            if p.marked == *selection {
-                                p.copy_menu_files(&target, cx);
-                            }
-                        });
-                    },
-                ));
-            }
-            let target = path.clone();
-            menu = menu.item(PopupMenuItem::new(label("properties.copy_path")).on_click(
-                move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        target.to_string_lossy().into_owned(),
-                    ))
-                },
-            ));
-        }
-        #[cfg(target_os = "macos")]
-        {
-            menu = self.mac_file_actions(menu, &path, &marks, cx);
-        }
-        if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
-            let owner = cx.weak_entity();
-            let target = path.clone();
-            menu = menu.item(
-                menu_item(label("batch.title"), "Ctrl+M", None)
-                    .disabled(!self.can_batch_rename())
-                    .on_click(move |_, win, cx| {
-                        let _ = owner.update(cx, |p, cx| {
-                            if p.current().is_some_and(|e| e.path == *target) && p.marked == *marks
-                            {
-                                p.batch_rename(win, cx);
-                            }
-                        });
-                    }),
-            );
-        }
-        if self.entries[i].kind == Kind::Folder && ActivityKind::Space.enabled() {
-            let owner = cx.weak_entity();
-            let target = path.clone();
-            let caption = if self.activities.in_tabs() {
-                "usage.analysis.open_tab"
-            } else {
-                "usage.map.title"
-            };
-            menu = menu.item(
-                PopupMenuItem::new(label(caption)).on_click(move |_, win, cx| {
-                    let _ = owner.update(cx, |p, cx| {
-                        if p.current().is_some_and(|e| e.path == *target) {
-                            p.open_analysis(true, win, cx);
-                        }
-                    });
-                }),
-            );
-        }
-        if !self.folder.source.is_remote()
-            && self.entries[i].kind == Kind::Folder
-            && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal)
-        {
-            let owner = cx.weak_entity();
-            menu = menu.item(
-                PopupMenuItem::new(label("terminal.directory.here")).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |p, cx| {
-                        if !p.folder.source.is_remote()
-                            && p.current()
-                                .is_some_and(|e| e.path == *path && e.kind == Kind::Folder)
-                        {
-                            cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
-                        }
-                    });
-                }),
-            );
-        }
-        let owner = cx.weak_entity();
-        menu.separator()
-            .item(
-                menu_item(label("common.refresh"), "Ctrl+R", None).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, FilePane::reload);
-                }),
-            )
-    }
-
-    fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
-        if action.is_some_and(|command| !command.available()) {
-            return false;
-        }
-        match action {
-            None => {
-                self.writable()
-                    && self.has_single_selection()
-                    && (self.marked.is_empty() || self.marked.contains(path))
-            }
-            Some(PaneCommand::View | PaneCommand::Quick) => {
-                self.selected_file_path().is_some() || self.on_folder()
-            }
-            Some(PaneCommand::Edit) => self.selected_file_path().is_some(),
-            Some(PaneCommand::Create) => self.can_create(),
-            Some(PaneCommand::Copy) => self.has_selection(),
-            Some(PaneCommand::Move | PaneCommand::Delete) => self.can_move(),
-        }
     }
 
     fn listing(&self, cx: &Context<Self>) -> Div {
