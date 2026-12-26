@@ -482,6 +482,10 @@ impl Render for SearchBar {
             .when_some(self.error, |d, key| {
                 d.child(
                     div()
+                        .id("search-error")
+                        .test_support()
+                        .role(Role::Alert)
+                        .aria_label(label(key))
                         .text_xs()
                         .text_color(cx.theme().danger)
                         .child(label(key)),

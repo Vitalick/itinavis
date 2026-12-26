@@ -492,8 +492,14 @@ impl Workspace {
         }
         if cmd == FindText {
             if let Some(view) = &self.preview {
-                return (!(view.editing || view.pane.read(cx).can_find_text()))
-                    .then_some("menu.requires.text");
+                let available = if view.editing {
+                    self.editor
+                        .as_ref()
+                        .is_some_and(|ed| ed.read(cx).can_find(cx))
+                } else {
+                    view.pane.read(cx).can_find_text()
+                };
+                return (!available).then_some("menu.requires.text");
             }
             if slot.terminal_tab {
                 return self
@@ -1168,6 +1174,8 @@ impl Workspace {
                 && !self.files[&self.active].terminal_tab;
             let title = label(if files {
                 Item::Search.label()
+            } else if item == Item::FindText && self.preview.is_none() {
+                "terminal.history.find"
             } else {
                 item.label()
             });

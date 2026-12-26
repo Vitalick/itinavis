@@ -54,6 +54,29 @@ async fn read_only_text_accepts_menu_and_platform_find(cx: &mut gpui_kit::TestAp
                 "{shortcut} did not open search on {os:?}"
             );
             assert!(win.find("search-query").visible());
+            win.click("search-regex", cx);
+            win.click("search-query", cx);
+            win.input("[", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("search-error").visible());
+            win.press("backspace", cx);
+            win.input("o.e", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find("search-count").label(), Some("1/2"));
+            win.press("shift-f3", cx);
+            win.render_frame(cx);
+            assert_eq!(win.find("search-count").label(), Some("2/2"));
+            win.press("f3", cx);
+            win.render_frame(cx);
+            assert_eq!(win.find("search-count").label(), Some("1/2"));
         })
         .unwrap();
         cx.run_until_parked();

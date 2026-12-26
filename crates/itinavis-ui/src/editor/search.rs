@@ -124,6 +124,14 @@ impl Documents {
             && self.tabs.get(self.active).is_some_and(EditorTab::writable)
     }
 
+    pub(crate) fn can_find(&self, cx: &App) -> bool {
+        !self.busy
+            && self
+                .preview
+                .as_ref()
+                .is_none_or(|p| p.read(cx).can_find_text())
+    }
+
     pub(crate) fn find_open(&self, cx: &App) -> bool {
         if let Some(preview) = &self.preview {
             return preview.read(cx).find_open();
