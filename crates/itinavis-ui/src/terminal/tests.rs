@@ -13,6 +13,8 @@ mod paste;
 mod recipients;
 #[path = "tests/reconnect.rs"]
 mod reconnect;
+#[path = "tests/search.rs"]
+mod search;
 #[path = "tests/throughput.rs"]
 mod throughput;
 #[cfg(windows)]
@@ -1093,13 +1095,13 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("history-query", cx);
+        win.click("search-query", cx);
         win.input("example", cx);
         win.render_frame(cx);
-        assert_eq!(win.find("history-query").value(), Some("example"));
-        win.within("history-query").click("clean", cx);
+        assert!(win.find("search-clear").visible());
+        win.click("search-clear", cx);
         win.render_frame(cx);
-        assert_eq!(win.find("history-query").value(), Some(""));
+        assert!(win.try_find("search-clear").is_none());
         assert!(received.is_empty());
     })
     .unwrap();

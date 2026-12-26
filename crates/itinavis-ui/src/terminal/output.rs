@@ -90,6 +90,9 @@ impl Shell {
         cx.notify();
         // A bell alone is neither unread text nor a reason to leave scrollback.
         let has_output = bytes > bell_bytes;
+        if has_output {
+            self.refresh_search(false, cx);
+        }
         self.alerts.new_output |= has_output && self.parser.screen().scrollback() > 0;
         let newly_unread = has_output
             && !self.unread

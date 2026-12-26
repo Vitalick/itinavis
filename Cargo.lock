@@ -5182,7 +5182,6 @@ name = "itinavis-terminal"
 version = "0.6.1"
 dependencies = [
  "async-channel",
- "regex",
  "serde",
  "vt100",
 ]
@@ -5320,6 +5319,8 @@ dependencies = [
  "itinavis-files",
  "itinavis-ui-components",
  "itinavis-viewer",
+ "syntect",
+ "two-face",
 ]
 
 [[package]]

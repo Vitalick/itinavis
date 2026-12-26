@@ -15,17 +15,28 @@ use std::{collections::BTreeSet, path::Path};
 
 mod grid;
 mod syntax;
+pub use syntax::search::{SearchRegion, search_regions};
 mod table;
 #[cfg(test)]
 mod tests;
 mod web;
 
+fn editor_format(path: &Path) -> Format {
+    ViewerPlugin::syntax_for_file(path).map_or(Format::Text, |token| {
+        Format::Syntax(Syntax::Language(token.to_owned()))
+    })
+}
+
+pub fn search_language(path: &Path, text: &str) -> Option<&'static str> {
+    syntax::Language::for_format(&editor_format(path))
+        .or_else(|| syntax::detect(path, text))
+        .map(|language| language.token)
+}
+
 /// Reuse the preview grammar registry for a complete editable source or diff.
 pub fn highlight_editor(path: &Path, editor: &mut EditorState, cx: &mut Context<EditorState>) {
     let text = editor.value();
-    let format = ViewerPlugin::syntax_for_file(path).map_or(Format::Text, |token| {
-        Format::Syntax(Syntax::Language(token.to_owned()))
-    });
+    let format = editor_format(path);
     if let Some(language) =
         syntax::Language::for_format(&format).or_else(|| syntax::detect(path, &text))
     {

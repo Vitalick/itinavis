@@ -5,6 +5,7 @@ use itinavis::label;
 use itinavis_viewer::{Format, Syntax, language};
 use std::path::Path;
 
+pub(super) mod search;
 mod semantic;
 mod ssh;
 #[cfg(test)]

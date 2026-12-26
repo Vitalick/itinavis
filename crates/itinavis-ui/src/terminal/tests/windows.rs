@@ -10,6 +10,23 @@ use std::{
 };
 
 impl Shell {
+    pub(crate) fn for_search_snapshot(
+        owner: WeakEntity<Workspace>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> Self {
+        let mut shell = Self::for_visual_check(owner, cx);
+        shell.parser.process(
+            b"\x1b[32mdev@build\x1b[0m:\x1b[36m~/src\x1b[0m$ cat build.log\r\n\
+            09:14:08  compiling app\r\n\
+            09:14:12  \x1b[33mwarning\x1b[0m: unused import in src/main.rs\r\n\
+            09:14:15  compiling tests\r\n\
+            09:14:17  \x1b[33mwarning\x1b[0m: unused variable in tests/menu.rs\r\n\
+            09:14:20  \x1b[32mfinished\x1b[0m\r\n\
+            \x1b[32mdev@build\x1b[0m:\x1b[36m~/src\x1b[0m$ ",
+        );
+        shell
+    }
+
     pub(crate) fn for_recipient_snapshot(
         owner: WeakEntity<Workspace>,
         cx: &mut gpui_kit::Context<Self>,
@@ -359,8 +376,40 @@ async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title:
             screen.size().0 - 1,
             "{title}"
         );
-        view.terminal.send(b"exit\r".to_vec()).unwrap();
     });
+    cx.update_window(window, |_, win, cx| {
+        win.press("ctrl-shift-h", cx);
+        win.render_frame(cx);
+        win.input("123", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let view = shell.read(cx);
+        assert_eq!(
+            view.search.bar.as_ref().unwrap().read(cx).hits().len(),
+            1,
+            "{title}"
+        );
+        assert!(view.parser.screen().scrollback() > 0, "{title}");
+        assert!(
+            view.parser
+                .screen()
+                .contents()
+                .lines()
+                .any(|line| line == "123"),
+            "{title}"
+        );
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        assert!(shell.read(cx).focus.is_focused(win));
+        shell.read(cx).terminal.send(b"exit\r".to_vec()).unwrap();
+    })
+    .unwrap();
 }
 
 fn first_line(view: &Shell) -> usize {

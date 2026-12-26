@@ -858,6 +858,26 @@ impl Workspace {
                             .child(self.display_name(id, cx))
                             .tooltip(Self::tab_hint(id, cx)),
                     )
+                    .child(
+                        Button::new(("term-search", id))
+                            .small()
+                            .ghost()
+                            .disabled(shell.read(cx).locked())
+                            .icon(assets::IconName::Search)
+                            .accessibility_label(label("terminal.history.find"))
+                            .tooltip(format!(
+                                "{} · {}",
+                                label("terminal.history.find"),
+                                itinavis::shortcut("Ctrl+Shift+H")
+                            ))
+                            .on_click(cx.listener(move |w, _, win, cx| {
+                                if let Some(shell) =
+                                    w.files.get(&id).and_then(|slot| slot.shell.clone())
+                                {
+                                    shell.update(cx, |s, cx| s.open_search(win, cx));
+                                }
+                            })),
+                    )
                     .when(show_files, |bar| {
                         bar.child(
                             Button::new(("term-files", id))

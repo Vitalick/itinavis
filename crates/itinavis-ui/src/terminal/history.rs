@@ -1,133 +1,200 @@
 use super::*;
-use crate::controls::Checkbox;
-use itinavis_terminal::history::{History, Hit, Query};
+use crate::search_bar::{SearchBar, SearchEvent, Source};
+use itinavis_terminal::history::History;
 
 #[derive(Default)]
 pub(super) struct Search {
-    query: Query,
-    hit: Option<Hit>,
-    task: Option<Task<()>>,
-}
-
-struct HistorySearchForm {
-    input: Entity<InputState>,
-    pattern: bool,
-    case_sensitive: bool,
-}
-
-impl Render for HistorySearchForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .text_sm()
-            .child(
-                Input::new(&self.input)
-                    .id("history-query")
-                    .cleanable(true)
-                    .aria_label(label("terminal.history.find")),
-            )
-            .child(
-                Checkbox::new("term-regex")
-                    .label(label("terminal.history.pattern"))
-                    .checked(self.pattern)
-                    .on_change(cx.listener(|f, on, _, cx| {
-                        f.pattern = *on;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Checkbox::new("term-case")
-                    .label(label("terminal.history.case"))
-                    .checked(self.case_sensitive)
-                    .on_change(cx.listener(|f, on, _, cx| {
-                        f.case_sensitive = *on;
-                        cx.notify();
-                    })),
-            )
-            .child(label("terminal.history.find_hint"))
-    }
+    pub(super) bar: Option<Entity<SearchBar>>,
+    pub(super) visible: bool,
+    snapshot: History,
+    refresh: Option<Task<()>>,
 }
 
 impl Shell {
-    pub(super) fn find_dialog(&self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if self.locked() {
             return;
         }
-        let query = &self.search.query;
-        let input = cx.new(|cx| InputState::new(win, cx).default_value(query.text.clone()));
-        let form = cx.new(|_| HistorySearchForm {
-            input: input.clone(),
-            pattern: query.pattern,
-            case_sensitive: query.case_sensitive,
-        });
-        let owner = cx.weak_entity();
-        let epoch = self.epoch;
-        win.open_alert_dialog(cx, move |d, _, _| {
-            let form = form.clone();
-            let owner = owner.clone();
-            d.confirm()
-                .title(label("terminal.history.find"))
-                .footer(commands::buttons("common.find"))
-                .child(form.clone())
-                .on_ok(move |_, _, cx| {
-                    let f = form.read(cx);
-                    let text = f.input.read(cx).value().to_string();
-                    if text.is_empty() {
-                        return false;
+        if !self.search.visible {
+            self.search.visible = true;
+            let source = self.history_source(true, cx);
+            if let Some(bar) = &self.search.bar {
+                bar.update(cx, |bar, cx| bar.update_source(source, true, cx));
+            } else {
+                let bar = cx.new(|cx| SearchBar::new(source, true, false, win, cx));
+                cx.subscribe_in(&bar, win, |shell, bar, event: &SearchEvent, win, cx| {
+                    if shell.search.bar.as_ref() != Some(bar)
+                        || !shell.search.visible
+                        || shell.locked()
+                    {
+                        return;
                     }
-                    let query = Query {
-                        text,
-                        pattern: f.pattern,
-                        case_sensitive: f.case_sensitive,
-                    };
-                    let _ = owner.update(cx, |s, cx| {
-                        if s.locked() || s.epoch != epoch {
-                            return;
+                    match event {
+                        SearchEvent::Close => {
+                            shell.search.visible = false;
+                            shell.search.refresh = None;
+                            shell.search.snapshot = History::default();
+                            bar.update(cx, |bar, _| bar.suspend());
+                            win.focus(&shell.focus, cx);
                         }
-                        s.search = Search {
-                            query,
-                            ..Default::default()
-                        };
-                        s.find_again(true, cx);
-                    });
-                    true
+                        SearchEvent::Results { reveal: true } => {
+                            if let Some(hit) = bar.read(cx).current() {
+                                shell.pointer.selected = None;
+                                shell
+                                    .search
+                                    .snapshot
+                                    .reveal(shell.parser.screen_mut(), hit.start);
+                            }
+                        }
+                        _ => {}
+                    }
+                    cx.notify();
                 })
-        });
-        win.on_next_frame(move |win, cx| input.update(cx, |f, cx| f.focus(win, cx)));
+                .detach();
+                self.search.bar = Some(bar);
+            }
+        }
+        let bar = self.search.bar.as_ref().unwrap();
+        bar.update(cx, |bar, cx| bar.open(None, false, win, cx));
+        cx.notify();
     }
 
-    pub(super) fn find_again(&mut self, backward: bool, cx: &mut Context<Self>) {
-        if self.locked() || self.search.query.text.is_empty() {
+    fn history_source(&mut self, opening: bool, cx: &App) -> Source {
+        let snapshot = History::capture(self.parser.screen_mut());
+        let selection = if opening {
+            self.pointer
+                .selected
+                .map(|s| snapshot.selection(self.parser.screen(), s))
+                .unwrap_or_default()
+        } else {
+            // Search navigation can scroll the original selection out of view.
+            // Retain its offsets only while the selected bytes still exist.
+            self.search
+                .bar
+                .as_ref()
+                .map(|bar| {
+                    let source = bar.read(cx).source();
+                    source
+                        .selection
+                        .iter()
+                        .filter(|r| {
+                            source.text.get((*r).clone())
+                                == snapshot.searchable_text().get((*r).clone())
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let text = snapshot.searchable_text().to_owned().into();
+        self.search.snapshot = snapshot;
+        Source {
+            text,
+            selection,
+            language: None,
+        }
+    }
+
+    pub(super) fn refresh_search(&mut self, resized: bool, cx: &mut Context<Self>) {
+        if !self.search.visible {
             return;
         }
-        let history = History::capture(self.parser.screen_mut());
-        let query = self.search.query.clone();
-        let previous = self.search.hit.clone();
-        let job =
-            cx.background_spawn(async move { history.find(&query, previous.as_ref(), backward) });
-        self.search.task = Some(cx.spawn(async move |owner, cx| {
-            let result = job.await;
-            let _ = owner.update(cx, |s, cx| {
-                if s.locked() {
-                    return;
-                }
-                s.error = match result {
-                    Ok(Some(hit)) => {
-                        s.pointer.selected = hit.select(s.parser.screen_mut());
-                        s.search.hit = Some(hit);
-                        s.pointer
-                            .selected
-                            .is_none()
-                            .then(|| label("terminal.history.stale"))
+        if resized {
+            self.search.refresh = None;
+            self.refresh_snapshot(true, cx);
+        } else if self.search.refresh.is_none() {
+            // Coalesce PTY bursts instead of copying the scrollback for every packet.
+            self.search.refresh = Some(cx.spawn(async move |owner, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(120))
+                    .await;
+                let _ = owner.update(cx, |shell, cx| {
+                    shell.search.refresh = None;
+                    shell.refresh_snapshot(false, cx);
+                });
+            }));
+        }
+    }
+
+    fn refresh_snapshot(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        let source = self.history_source(false, cx);
+        if let Some(bar) = &self.search.bar {
+            if bar.read(cx).source().text != source.text {
+                bar.update(cx, |bar, cx| bar.update_source(source, reveal, cx));
+            } else if reveal && let Some(hit) = bar.read(cx).current() {
+                self.search
+                    .snapshot
+                    .reveal(self.parser.screen_mut(), hit.start);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn find_again(&mut self, backward: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() || self.search.bar.is_none() {
+            return;
+        }
+        if !self.search.visible {
+            self.open_search(win, cx);
+        }
+        if let Some(bar) = &self.search.bar {
+            bar.update(cx, |bar, cx| bar.navigate(backward, cx));
+        }
+    }
+
+    pub(super) fn search_marks(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        if !self.search.visible {
+            return None;
+        }
+        let bar = self.search.bar.as_ref()?.read(cx);
+        let marks = self
+            .search
+            .snapshot
+            .highlights(self.parser.screen(), bar.hits());
+        let current = bar.current().and_then(|hit| {
+            bar.hits()
+                .binary_search_by_key(&hit.start, |r| r.start)
+                .ok()
+        });
+        let grid = self.pointer.grid.clone();
+        let other = cx.theme().warning;
+        let active = cx.theme().primary;
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, win, _| {
+                    let grid = grid.get();
+                    let cell = px(grid.width);
+                    let line = px(grid.height);
+                    for mark in marks {
+                        let origin = bounds.origin
+                            + point(
+                                cell * f32::from(mark.columns.start),
+                                line * f32::from(mark.row),
+                            );
+                        let width = cell * mark.columns.len() as f32;
+                        let current = Some(mark.index) == current;
+                        let color = if current {
+                            active.opacity(0.48)
+                        } else {
+                            other.opacity(0.32)
+                        };
+                        win.paint_quad(fill(Bounds::new(origin, size(width, line)), color));
+                        if current {
+                            win.paint_quad(fill(
+                                Bounds::new(
+                                    origin + point(px(0.), line - px(2.)),
+                                    size(width, px(2.)),
+                                ),
+                                active,
+                            ));
+                        }
                     }
-                    Ok(None) => Some(label("terminal.history.no_match")),
-                    Err(error) => Some(error.to_string()),
-                };
-                cx.notify();
-            });
-        }));
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
     }
 
     fn copy_history(&mut self, cx: &mut Context<Self>) {
@@ -167,7 +234,7 @@ impl Shell {
             .item(
                 shortcut_item("terminal.history.find", "Ctrl+Shift+H").on_click(
                     move |_, win, cx| {
-                        let _ = find.update(cx, |s, cx| s.find_dialog(win, cx));
+                        let _ = find.update(cx, |s, cx| s.open_search(win, cx));
                     },
                 ),
             )

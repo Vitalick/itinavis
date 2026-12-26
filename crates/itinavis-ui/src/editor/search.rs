@@ -1,178 +1,216 @@
 use super::*;
-use regex::RegexBuilder;
-use std::{
-    ops::Range,
-    time::{Duration, Instant},
-};
+use crate::search_bar::{SearchBar, SearchEvent, Source};
+use gpui_kit::base::input::{RangeDecoration, RangeDecorationCollection, RangeDecorationStyle};
 
-#[derive(Debug, PartialEq)]
-enum Outcome {
-    Match(Range<usize>),
-    Changed(String, usize),
+pub(super) struct EditorSearch {
+    pub(super) bar: Entity<SearchBar>,
+    input: Entity<EditorState>,
+    marks: RangeDecorationCollection,
 }
 
-fn search(
-    text: &str,
-    pattern: &str,
-    start: usize,
-    replacement: Option<&str>,
-) -> Result<Outcome, &'static str> {
-    if pattern.is_empty() || pattern.len() > 4096 {
-        return Err("editor.search.invalid_pattern");
-    }
-    let re = RegexBuilder::new(pattern)
-        .size_limit(1024 * 1024)
-        .build()
-        .map_err(|_| "editor.search.invalid_pattern")?;
-    let Some(value) = replacement else {
-        return re
-            .find_at(text, start.min(text.len()))
-            .or_else(|| re.find(text))
-            .map(|hit| Outcome::Match(hit.range()))
-            .ok_or("editor.search.no_matches");
-    };
-    let mut result = String::new();
-    let mut previous = 0;
-    let mut n = 0;
-    let clock = Instant::now();
-    for hit in re.find_iter(text) {
-        let prefix = &text[previous..hit.start()];
-        if n >= 100_000
-            || result.len() + prefix.len() + value.len() > 4 * 1024 * 1024
-            || clock.elapsed() > Duration::from_secs(3)
-        {
-            return Err("editor.search.replace_limit");
+impl EditorTab {
+    pub(super) fn dismiss_comparison_search(&mut self) {
+        if self.search.as_ref().is_some_and(|s| s.input != self.input) {
+            self.search = None;
         }
-        result.push_str(prefix);
-        result.push_str(value);
-        n += 1;
-        previous = hit.end();
     }
-    if n == 0 {
-        return Err("editor.search.no_matches");
+    fn source(&self, input: &Entity<EditorState>, cx: &App) -> Source {
+        let state = input.read(cx);
+        let text = state.value();
+        let language = self
+            .doc
+            .file()
+            .and_then(|file| itinavis_viewer_ui::search_language(&file.path, &text));
+        Source {
+            text,
+            language,
+            selection: state
+                .selections()
+                .into_iter()
+                .map(|(r, _)| r)
+                .filter(|r| !r.is_empty())
+                .collect(),
+        }
     }
-    result.push_str(&text[previous..]);
-    if result.len() > 4 * 1024 * 1024 || result.lines().count() > 50_000 {
-        return Err("editor.search.replace_limit");
-    }
-    Ok(Outcome::Changed(result, n))
 }
 
 impl Documents {
-    pub(super) fn regex(&mut self, replace: bool, win: &mut Window, cx: &mut Context<Self>) {
-        let tab = &self.tabs[self.active];
-        if self.busy || replace && !tab.writable() {
+    pub(super) fn document_changed(&mut self, input: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter().find(|t| t.input == *input) else {
+            return;
+        };
+        if let Some(search) = tab.search.as_ref().filter(|s| s.input == *input) {
+            let mut source = tab.source(input, cx);
+            let previous = search.bar.read(cx).source();
+            if previous.text == source.text {
+                return;
+            }
+            // Never silently broaden a selection-only search after an external edit.
+            source.selection = previous.selection.clone();
+            search
+                .bar
+                .update(cx, |bar, cx| bar.update_source(source, false, cx));
+        }
+        self.notice.clear();
+    }
+
+    pub(super) fn search_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if win.has_active_dialog(cx) || self.preview.is_some() {
+            return false;
+        }
+        let key = &ev.keystroke;
+        let mods = key.modifiers;
+        if !mods.alt && mods.secondary(cx) {
+            match key.key.as_str() {
+                "f" => {
+                    self.open_search(false, mods.shift, win, cx);
+                    return true;
+                }
+                "h" if !cx.platform_info().is_mac() => {
+                    self.open_search(false, true, win, cx);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        let Some(search) = &self.tabs[self.active].search else {
+            return false;
+        };
+        if key.key == "f3" {
+            search
+                .bar
+                .update(cx, |bar, cx| bar.navigate(mods.shift, cx));
+            return true;
+        }
+        if key.key == "escape" && search.input.focus_handle(cx).is_focused(win) {
+            self.close_search(win, cx);
+            return true;
+        }
+        false
+    }
+
+    fn close_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(search) = self.tabs[self.active].search.take() {
+            search.marks.dispose(cx);
+            win.focus(&search.input.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn open_search(
+        &mut self,
+        regex: bool,
+        replace: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.preview.is_some() || win.has_active_dialog(cx) {
             return;
         }
-        let field = cx.new(|cx| {
-            InputState::new(win, cx)
-                .default_value(tab.pattern.clone())
-                .placeholder(label("editor.search.pattern"))
-        });
-        let other =
-            cx.new(|cx| InputState::new(win, cx).placeholder(label("editor.search.literal")));
-        let weak = cx.weak_entity();
-        let id = tab.input.entity_id();
-        let focus = field.clone();
-        let key = if replace {
-            "editor.search.regex_replace"
-        } else {
-            "editor.search.regex"
-        };
-        win.open_alert_dialog(cx, move |dlg, _, _| {
-            let weak = weak.clone();
-            let query = field.clone();
-            let value = other.clone();
-            dlg.confirm()
-                .title(label(key))
-                .footer(commands::buttons(key))
-                .child(
-                    Input::new(&field)
-                        .cleanable(true)
-                        .aria_label(label("editor.search.pattern")),
-                )
-                .when(replace, |d| {
-                    d.child(Input::new(&other).aria_label(label("editor.search.literal")))
-                        .child(label("editor.search.literal_hint"))
-                })
-                .on_ok(move |_, win, cx| {
-                    let pattern = query.read(cx).value().to_string();
-                    let replacement = replace.then(|| value.read(cx).value().to_string());
-                    let _ = weak.update(cx, |ed, cx| {
-                        let tab = &mut ed.tabs[ed.active];
-                        if ed.busy || tab.input.entity_id() != id || replace && !tab.writable() {
-                            return;
-                        }
-                        tab.pattern = pattern.clone();
-                        let ix = ed.active;
-                        let text = tab.input.read(cx).value();
-                        let start = tab.input.read(cx).selected_range().end;
-                        let job = cx.background_spawn(async move {
-                            search(&text, &pattern, start, replacement.as_deref())
-                        });
-                        ed.busy = true;
-                        cx.notify();
-                        cx.spawn_in(win, async move |owner, cx| {
-                            let result = job.await;
-                            let _ = owner.update_in(cx, |ed, win, cx| {
-                                ed.busy = false;
-                                if ed.tabs[ix].input.entity_id() != id {
-                                    cx.notify();
-                                    return;
-                                }
-                                let input = &ed.tabs[ix].input;
-                                ed.notice = match result {
-                                    Ok(Outcome::Match(hit)) => {
-                                        input.update(cx, |s, cx| s.set_selected_range(hit, cx));
-                                        String::new()
-                                    }
-                                    Ok(Outcome::Changed(text, n)) => {
-                                        input.update(cx, |s, cx| s.replace_all(text, win, cx));
-                                        format!("{} · {n}", label("editor.search.replacements"))
-                                    }
-                                    Err(message) => label(message),
-                                };
-                                if ix == ed.active {
-                                    win.focus(&input.focus_handle(cx), cx)
-                                }
-                                cx.notify();
-                            });
-                        })
-                        .detach();
-                    });
-                    true
-                })
-        });
-        win.on_next_frame(move |win, cx| focus.update(cx, |s, cx| s.focus(win, cx)));
+        let tab = &mut self.tabs[self.active];
+        let input = tab
+            .compare
+            .as_ref()
+            .filter(|(other, _)| other.focus_handle(cx).is_focused(win))
+            .map_or_else(|| tab.input.clone(), |(other, _)| other.clone());
+        let writable = tab.writable() && input == tab.input;
+        if let Some(search) = &tab.search
+            && search.input != input
+        {
+            search.marks.dispose(cx);
+            tab.search = None;
+        }
+        if tab.search.is_none() {
+            let source = tab.source(&input, cx);
+            let bar = cx.new(|cx| SearchBar::new(source, false, writable, win, cx));
+            cx.subscribe_in(&bar, win, Self::search_event).detach();
+            let marks = input.update(cx, |s, cx| {
+                s.create_range_decorations_collection(Vec::new(), cx)
+            });
+            tab.search = Some(EditorSearch { input, bar, marks });
+        }
+        let search = tab.search.as_ref().unwrap();
+        search
+            .bar
+            .update(cx, |bar, cx| bar.open(Some(regex), replace, win, cx));
+        cx.notify();
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::{Outcome, search};
-    #[test]
-    fn search_wraps_and_uses_utf8_offsets() {
-        let text = "аaбa";
-        assert_eq!(search(text, "a", 3, None), Ok(Outcome::Match(5..6)));
-        assert_eq!(search(text, "a", 6, None), Ok(Outcome::Match(2..3)));
-        assert_eq!(
-            search(text, "[", 0, None),
-            Err("editor.search.invalid_pattern")
-        );
-        assert_eq!(
-            search(text, "xyz", 0, None),
-            Err("editor.search.no_matches")
-        );
-    }
-    #[test]
-    fn replacement_is_literal_and_bounded() {
-        assert_eq!(
-            search("A12\nB3", r"\d+", 0, Some("$1")),
-            Ok(Outcome::Changed("A$1\nB$1".into(), 2))
-        );
-        assert_eq!(
-            search(&"x".repeat(5000), "x", 0, Some(&"y".repeat(1000))),
-            Err("editor.search.replace_limit")
-        );
+    fn search_event(
+        &mut self,
+        bar: &Entity<SearchBar>,
+        event: &SearchEvent,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((ix, tab)) = self
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(_, tab)| tab.search.as_ref().is_some_and(|s| &s.bar == bar))
+        else {
+            return;
+        };
+        let input = &tab.search.as_ref().unwrap().input;
+        let state = bar.read(cx);
+        match event {
+            SearchEvent::Close if self.active == ix => self.close_search(win, cx),
+            SearchEvent::Results { reveal } => {
+                let mut hits = Vec::new();
+                for hit in state.hits() {
+                    let current = state.current() == Some(hit);
+                    let excluded = state.excluded(hit);
+                    let mark = RangeDecoration::new(hit.clone());
+                    if !excluded {
+                        let fill = if current {
+                            cx.theme().primary.opacity(0.42)
+                        } else {
+                            cx.theme().warning.opacity(0.32)
+                        };
+                        hits.push(
+                            mark.clone()
+                                .with_color(fill)
+                                .with_style(RangeDecorationStyle::Fill),
+                        );
+                    }
+                    if current || excluded {
+                        hits.push(mark.with_color(if excluded {
+                            cx.theme().muted_foreground
+                        } else {
+                            cx.theme().primary
+                        }));
+                    }
+                }
+                let range = state.current().cloned();
+                tab.search.as_ref().unwrap().marks.set(hits, cx);
+                input.update(cx, |s, cx| {
+                    if *reveal && let Some(range) = range {
+                        s.set_selected_range(range, cx);
+                    }
+                });
+            }
+            SearchEvent::Replace(change)
+                if self.active == ix
+                    && !self.busy
+                    && tab.writable()
+                    && input == &tab.input
+                    && input.read(cx).value() == state.source().text =>
+            {
+                input.update(cx, |s, cx| s.replace_all(change.text.clone(), win, cx));
+                bar.update(cx, |bar, cx| bar.applied(change, cx));
+                self.notice = format!(
+                    "{} · {}",
+                    label("editor.search.replacements"),
+                    change.edits.len()
+                );
+                cx.notify();
+            }
+            _ => {}
+        }
     }
 }

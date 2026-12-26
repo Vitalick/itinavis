@@ -1,25 +1,21 @@
-//! Navigable snapshots of the bounded VT scrollback. Match on worker threads
-//! and verify the row still exists before highlighting the result.
+//! Snapshot of the live VT screen and retained scrollback. Soft wraps occupy
+//! multiple grid rows but do not insert a newline in searchable text.
 use crate::Selection;
-use regex::RegexBuilder;
+use std::ops::Range;
 use vt100::Screen;
 
-#[derive(Clone, Debug)]
-pub struct History(Vec<String>);
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Query {
-    pub text: String,
-    pub pattern: bool,
-    pub case_sensitive: bool,
+#[derive(Default)]
+pub struct History {
+    rows: Vec<Range<usize>>,
+    text: String,
+    max: usize,
 }
 
-#[derive(Clone, Debug)]
-pub struct Hit {
-    row: usize,
-    line: String,
-    start: usize,
-    end: usize,
+#[derive(Debug, PartialEq, Eq)]
+pub struct Highlight {
+    pub row: u16,
+    pub columns: Range<u16>,
+    pub index: usize,
 }
 
 impl History {
@@ -28,145 +24,146 @@ impl History {
         screen.set_scrollback(usize::MAX);
         let max = screen.scrollback();
         let (height, width) = screen.size();
-        let mut lines = Vec::with_capacity(max + usize::from(height));
+        let mut rows = Vec::with_capacity(max + usize::from(height));
+        let mut text = String::new();
         let mut offset = max;
-        while offset > 0 {
+        let mut wrapped = false;
+        loop {
             screen.set_scrollback(offset);
-            let take = offset.min(usize::from(height));
-            lines.extend(screen.rows(0, width).take(take));
+            let take = if offset == 0 {
+                usize::from(height)
+            } else {
+                offset.min(usize::from(height))
+            };
+            for (row, line) in screen.rows(0, width).take(take).enumerate() {
+                if !wrapped && !rows.is_empty() {
+                    text.push('\n');
+                }
+                let start = text.len();
+                text.push_str(&line);
+                rows.push(start..text.len());
+                wrapped = screen.row_wrapped(row as u16);
+            }
+            if offset == 0 {
+                break;
+            }
             offset -= take;
         }
-        screen.set_scrollback(0);
-        lines.extend(screen.rows(0, width));
         screen.set_scrollback(saved);
-        Self(lines)
+        Self { rows, text, max }
     }
 
+    /// Copy history retains the visual line breaks of the original command.
     pub fn text(&self) -> String {
-        self.0.join("\n")
+        self.rows
+            .iter()
+            .map(|r| &self.text[r.clone()])
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
-    pub fn find(
-        &self,
-        query: &Query,
-        previous: Option<&Hit>,
-        backward: bool,
-    ) -> Result<Option<Hit>, regex::Error> {
-        if query.text.is_empty() || self.0.is_empty() {
-            return Ok(None);
+    pub fn searchable_text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn reveal(&self, screen: &mut Screen, offset: usize) {
+        let row = self
+            .rows
+            .partition_point(|r| r.start <= offset)
+            .saturating_sub(1);
+        let height = usize::from(screen.size().0);
+        let top = self.max.saturating_sub(screen.scrollback());
+        if !(top..top + height).contains(&row) {
+            screen.set_scrollback(self.max.saturating_sub(row.saturating_sub(height / 2)));
         }
-        let pattern = if query.pattern {
-            query.text.clone()
-        } else {
-            regex::escape(&query.text)
-        };
-        let regex = RegexBuilder::new(&pattern)
-            .case_insensitive(!query.case_sensitive)
-            .size_limit(1024 * 1024)
-            .dfa_size_limit(1024 * 1024)
-            .build()?;
-        let n = self.0.len();
-        let previous = previous.filter(|p| self.0.get(p.row) == Some(&p.line));
-        let first = previous
-            .map(|p| p.row)
-            .unwrap_or(if backward { n - 1 } else { 0 });
-        for step in 0..n + usize::from(previous.is_some()) {
-            let row = if backward {
-                (first + n - step) % n
-            } else {
-                (first + step) % n
-            };
-            let line = &self.0[row];
-            let mut matches = regex.find_iter(line).filter(|m| {
-                if m.is_empty() {
-                    return false;
+    }
+
+    fn cells(&self, screen: &Screen, row: u16) -> impl Iterator<Item = (Range<usize>, Range<u16>)> {
+        let i = self.max.saturating_sub(screen.scrollback()) + usize::from(row);
+        let mut bytes = self.rows.get(i).cloned().unwrap_or_default();
+        (0..screen.size().1).filter_map(move |col| {
+            let cell = screen.cell(row, col)?;
+            if cell.is_wide_continuation() || bytes.is_empty() {
+                return None;
+            }
+            let start = bytes.start;
+            bytes.start += cell.contents().len().max(1);
+            Some((start..bytes.start, col..col + 1 + u16::from(cell.is_wide())))
+        })
+    }
+
+    /// Capture byte boundaries once, before navigation starts moving the viewport.
+    pub fn selection(&self, screen: &Screen, selected: Selection) -> Vec<Range<usize>> {
+        let mut spans: Vec<Range<usize>> = Vec::new();
+        for row in 0..screen.size().0 {
+            let mut cells = self
+                .cells(screen, row)
+                .filter(|(_, cols)| cols.clone().any(|c| selected.contains(row, c)));
+            if let Some((mut bytes, _)) = cells.next() {
+                if let Some((last, _)) = cells.last() {
+                    bytes.end = last.end;
                 }
-                if step != 0 {
-                    return true;
+                if !selected.is_block()
+                    && let Some(first) = spans.first_mut()
+                {
+                    first.end = bytes.end;
+                } else {
+                    spans.push(bytes);
                 }
-                previous.is_none_or(|p| {
-                    if backward {
-                        m.start() < p.start
-                    } else {
-                        m.start() > p.start
-                    }
-                })
-            });
-            if let Some(m) = if backward {
-                matches.last()
-            } else {
-                matches.next()
-            } {
-                return Ok(Some(Hit {
-                    row,
-                    line: line.clone(),
-                    start: m.start(),
-                    end: m.end(),
-                }));
             }
         }
-        Ok(None)
+        spans
     }
-}
 
-impl Hit {
-    /// Scroll the hit into view, preserving the old position if it went stale.
-    pub fn select(&self, screen: &mut Screen) -> Option<Selection> {
-        let old = screen.scrollback();
-        let (height, width) = screen.size();
-        screen.set_scrollback(usize::MAX);
-        let max = screen.scrollback();
-        let wanted = self.row.saturating_sub(usize::from(height) / 2).min(max);
-        screen.set_scrollback(max - wanted);
-        let row = (self.row - wanted) as u16;
-        if screen.rows(0, width).nth(usize::from(row)).as_ref() != Some(&self.line) {
-            screen.set_scrollback(old);
-            return None;
+    /// Only convert visible matches to grid columns. A UTF-8 scalar may be
+    /// part of a combining sequence or occupy two terminal cells.
+    pub fn highlights(&self, screen: &Screen, hits: &[Range<usize>]) -> Vec<Highlight> {
+        let mut spans: Vec<Highlight> = Vec::new();
+        if hits.is_empty() {
+            return spans;
         }
-        let mut offset = 0;
-        let mut first = None;
-        let mut last = 0;
-        for col in 0..width {
-            let cell = screen.cell(row, col)?;
-            if cell.is_wide_continuation() {
+        let top = self.max.saturating_sub(screen.scrollback());
+        for row in 0..screen.size().0 {
+            let Some(range) = self.rows.get(top + usize::from(row)) else {
+                break;
+            };
+            let mut ix = hits.partition_point(|r| r.end <= range.start);
+            if hits.get(ix).is_none_or(|hit| hit.start >= range.end) {
                 continue;
             }
-            let end = offset + cell.contents().len().max(1);
-            if offset < self.end && end > self.start {
-                first.get_or_insert(col);
-                last = col + u16::from(cell.is_wide());
+            for (bytes, cols) in self.cells(screen, row) {
+                while hits.get(ix).is_some_and(|hit| hit.end <= bytes.start) {
+                    ix += 1;
+                }
+                let Some(hit) = hits.get(ix) else {
+                    break;
+                };
+                if hit.start >= range.end {
+                    break;
+                }
+                if hit.start < bytes.end {
+                    if let Some(last) = spans.last_mut()
+                        && last.row == row
+                        && last.index == ix
+                    {
+                        last.columns.end = cols.end;
+                    } else {
+                        spans.push(Highlight {
+                            row,
+                            columns: cols,
+                            index: ix,
+                        });
+                    }
+                }
             }
-            offset = end;
         }
-        Some(Selection::new((row, first?), (row, last), false))
+        spans
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn case_sensitivity_and_regex_are_independent() {
-        let mut p = vt100::Parser::new(2, 32, 0);
-        p.process("Тест тест т.ст".as_bytes());
-        let history = History::capture(p.screen_mut());
-        for (pattern, case_sensitive, expected) in [
-            (false, true, "т.ст"),
-            (true, false, "Тест"),
-            (true, true, "тест"),
-        ] {
-            let query = Query {
-                text: "т.ст".into(),
-                pattern,
-                case_sensitive,
-            };
-            let hit = history.find(&query, None, false).unwrap().unwrap();
-            let selection = hit.select(p.screen_mut()).unwrap();
-            assert_eq!(selection.text(p.screen()), expected);
-        }
-    }
-
     #[test]
     fn search_whole_history_in_both_directions_and_wrap() {
         let mut p = vt100::Parser::new(2, 20, 20);
@@ -176,34 +173,32 @@ mod tests {
         let snapshot = History::capture(screen);
         assert_eq!(screen.scrollback(), 1);
         assert_eq!(snapshot.text(), "one\n猫 Тест тест\nthree\nfour\nlast");
-        let query = Query {
-            text: "т.ст".into(),
-            pattern: true,
-            case_sensitive: false,
-        };
-        let a = snapshot.find(&query, None, false).unwrap().unwrap();
-        assert_eq!(a.select(screen).unwrap().text(screen), "Тест");
-        let b = snapshot.find(&query, Some(&a), true).unwrap().unwrap();
-        assert_eq!(b.select(screen).unwrap().text(screen), "тест");
+        let text = snapshot.searchable_text();
+        let hits = [4..7, 8..16, 17..25, text.len() - 4..text.len()];
+        snapshot.reveal(screen, 4);
+        let spans = snapshot.highlights(screen, &hits);
+        assert_eq!(spans.len(), 3);
+        assert_eq!(spans[0].columns, 0..2);
+        assert_eq!(spans[1].columns, 3..7);
+        let selection = snapshot.selection(screen, Selection::new((1, 1), (1, 6), false));
+        assert_eq!(&text[selection[0].clone()], "猫 Тест");
+        snapshot.reveal(screen, hits[3].start);
+        assert_eq!(snapshot.highlights(screen, &hits)[0].index, 3);
+        snapshot.reveal(screen, 4);
+        assert_eq!(snapshot.highlights(screen, &hits), spans);
+    }
+    #[test]
+    fn soft_wraps_are_searchable_and_blocks_do_not_capture_neighbors() {
+        let mut p = vt100::Parser::new(3, 5, 20);
+        p.process(b"abcdefgh\r\nabc");
+        let snapshot = History::capture(p.screen_mut());
+        assert_eq!(snapshot.searchable_text(), "abcdefgh\nabc");
+        assert_eq!(snapshot.text(), "abcde\nfgh\nabc");
         assert_eq!(
-            snapshot
-                .find(&query, Some(&b), false)
-                .unwrap()
-                .unwrap()
-                .start,
-            a.start
+            snapshot.selection(p.screen(), Selection::new((0, 1), (2, 2), true)),
+            [1..3, 6..8, 10..12]
         );
-        assert!(
-            snapshot
-                .find(
-                    &Query {
-                        text: "[".into(),
-                        ..query
-                    },
-                    None,
-                    false
-                )
-                .is_err()
-        );
+        let hits = [3..7, 7..10];
+        assert_eq!(snapshot.highlights(p.screen(), &hits).len(), 4);
     }
 }

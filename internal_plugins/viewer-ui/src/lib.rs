@@ -5,7 +5,7 @@ mod text;
 use gpui_kit::prelude::FluentBuilder;
 use itinavis_ui_components::Button;
 use itinavis_viewer::document::{Document, Mode, Rules};
-pub use text::highlight_editor;
+pub use text::{SearchRegion, highlight_editor, search_language, search_regions};
 
 use gpui_kit::{
     component::{

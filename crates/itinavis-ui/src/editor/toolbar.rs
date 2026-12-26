@@ -137,13 +137,12 @@ impl Documents {
             }
             Open => self.pick(win, cx),
             Save | SaveAs => self.save(tool == SaveAs, win, cx),
-            Undo | Redo | Find => {
+            Undo | Redo => {
                 let focus = tab.input.focus_handle(cx);
                 win.focus(&focus, cx);
                 let action: Box<dyn Action> = match tool {
                     Undo => Box::new(input::Undo),
-                    Redo => Box::new(input::Redo),
-                    _ => Box::new(input::Search),
+                    _ => Box::new(input::Redo),
                 };
                 win.dispatch_action(action, cx);
             }
@@ -156,7 +155,7 @@ impl Documents {
                 }
                 cx.notify();
             }
-            Regex | Replace => self.regex(tool == Replace, win, cx),
+            Find | Regex | Replace => self.open_search(tool != Find, tool == Replace, win, cx),
             Original | Current => self.compare(tool == Current, win, cx),
             Close => {
                 if self.close(false, win, cx) {

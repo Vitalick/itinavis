@@ -12,7 +12,7 @@ struct EditorTab {
     input: Entity<EditorState>,
     compare: Option<(Entity<EditorState>, String)>,
     wrap: bool,
-    pattern: String,
+    search: Option<search::EditorSearch>,
     save_error: Option<String>,
 }
 
@@ -275,7 +275,7 @@ impl Documents {
         }
         let input = cx.new(|cx| {
             let mut editor = EditorState::new(win, cx)
-                .searchable(true)
+                .searchable(false)
                 .line_number(true)
                 .soft_wrap(true)
                 .default_value(doc.body().to_owned());
@@ -284,9 +284,9 @@ impl Documents {
             }
             editor
         });
-        cx.subscribe(&input, |s, _, ev: &InputEvent, cx| {
+        cx.subscribe(&input, |s, input, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
-                s.notice.clear();
+                s.document_changed(&input, cx);
                 cx.notify();
             }
         })
@@ -296,7 +296,7 @@ impl Documents {
             input,
             compare: None,
             wrap: true,
-            pattern: String::new(),
+            search: None,
             save_error: None,
         });
         self.select(self.tabs.len() - 1, win, cx);
@@ -492,6 +492,7 @@ impl Documents {
             "editor.versions.base"
         };
         if tab.compare.as_ref().is_some_and(|(_, k)| *k == key) {
+            tab.dismiss_comparison_search();
             tab.compare = None;
             cx.notify();
             return;
@@ -510,10 +511,11 @@ impl Documents {
                 ed.busy = false;
                 match result {
                     Ok(body) => {
+                        ed.tabs[ix].dismiss_comparison_search();
                         ed.tabs[ix].compare = Some((
                             cx.new(|cx| {
                                 let mut editor = EditorState::new(win, cx)
-                                    .searchable(true)
+                                    .searchable(false)
                                     .line_number(true)
                                     .soft_wrap(ed.tabs[ix].wrap)
                                     .default_value(body);
@@ -576,6 +578,8 @@ impl Render for Documents {
         let path = location.display_path();
         let writable = tab.writable();
         let surface = div()
+            .id("editor-surface")
+            .test_support()
             .size_full()
             .flex()
             .flex_col()
@@ -583,8 +587,25 @@ impl Render for Documents {
             .gap_2()
             .text_sm()
             .bg(cx.theme().background)
+            .capture_action(
+                cx.listener(|ed, _: &gpui_kit::component::input::Search, win, cx| {
+                    ed.open_search(false, false, win, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .capture_action(
+                cx.listener(|ed, _: &gpui_kit::component::input::Replace, win, cx| {
+                    ed.open_search(false, true, win, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .capture_key_down(cx.listener(|ed, ev: &KeyDownEvent, win, cx| {
                 let mods = ev.keystroke.modifiers;
+                if ed.search_key(ev, win, cx) {
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if (mods.control || mods.secondary(cx))
                     && !mods.alt
                     && ev.keystroke.key == "s"
@@ -657,6 +678,7 @@ impl Render for Documents {
                     })
                     .child(path),
             )
+            .when_some(tab.search.as_ref(), |d, search| d.child(search.bar.clone()))
             .child(
                 div()
                     .flex()

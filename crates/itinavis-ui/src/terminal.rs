@@ -833,9 +833,9 @@ impl Shell {
         } else if let Some(zoom) = Zoom::key(key, cx.platform_info().is_mac()) {
             self.zoom(zoom, cx);
         } else if shortcut && mods.shift && key.key == "h" {
-            self.find_dialog(win, cx);
+            self.open_search(win, cx);
         } else if shortcut && key.key == "f3" {
-            self.find_again(mods.shift, cx);
+            self.find_again(mods.shift, win, cx);
         } else if shortcut && mods.shift && key.key == "b" && self.pointer.selected.is_some() {
             self.copy(CopyMode::Block, cx);
         } else if (clipboard && key.key == "c") || (control && key.key == "insert") {
@@ -1139,6 +1139,7 @@ impl Render for Shell {
                                 s.pointer.selected,
                             );
                             s.display.invalidate();
+                            s.refresh_search(true, cx);
                             if let Err(e) = s.terminal.resize(columns, lines) {
                                 s.error = Some(e.to_string());
                             }
@@ -1163,15 +1164,17 @@ impl Render for Shell {
                 window,
             )
             .relative()
-            .child(measure);
+            .child(measure)
+            .children(self.search_marks(cx));
         self.display.animate(active, &self.appearance.options, cx);
-        div()
+        let screen = div()
             .id("terminal-screen")
             .relative()
             .test_support()
             .flex()
             .flex_col()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_hidden()
             .px_3()
             .py_1()
@@ -1353,7 +1356,13 @@ impl Render for Shell {
                 let menu = Self::font_size_menu(menu, &menu_owner, menu_size, mac);
                 let menu = Self::history_menu(menu, &menu_owner, alternate);
                 Self::log_menu(menu, &menu_owner, closed, recording, selected)
-            })
+            });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .children(self.search.bar.clone().filter(|_| self.search.visible))
+            .child(screen)
             .into_any_element()
     }
 }

@@ -2,6 +2,8 @@ use super::{Arc, Document, LocalFiles, Location, Workspace, bind_keys};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt};
 
+mod search;
+
 #[gpui_kit::test]
 async fn toolbar_keeps_modes_and_moves_commands_without_duplicating_them(cx: &mut TestAppContext) {
     use gpui_kit::{px, size};
@@ -88,7 +90,9 @@ async fn toolbar_keeps_modes_and_moves_commands_without_duplicating_them(cx: &mu
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(input.read(cx).search_activation_revision() > 0);
+        assert!(win.find("search-bar").visible());
+        assert!(win.find("search-query").visible());
+        assert_eq!(input.read(cx).search_activation_revision(), 0);
     })
     .unwrap();
 }

@@ -102,8 +102,8 @@ async fn enter_in_the_history_search_does_not_reconnect_a_closed_ssh_shell(
     cx.run_until_parked();
     cx.update_window(term.window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.has_active_dialog(cx));
-        win.click("history-query", cx);
+        assert!(!win.has_active_dialog(cx));
+        win.click("search-query", cx);
         assert!(!term.shell.read(cx).focus.is_focused(win));
         win.input("example", cx);
         win.press("enter", cx);

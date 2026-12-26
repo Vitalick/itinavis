@@ -8,6 +8,7 @@ mod grid;
 mod guide;
 mod input;
 mod recipients;
+mod search;
 mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};
 use gpui_kit::{
@@ -176,6 +177,7 @@ enum Sample {
     Workspace,
     Plugins,
     Editor(&'static str),
+    Search(&'static str),
     Fonts(&'static str),
     Recipients(&'static str),
     Servers(&'static str),
@@ -243,7 +245,7 @@ fn workspace_snapshots(sample: Sample) {
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
-            Sample::Editor(language) | Sample::Fonts(language) => language,
+            Sample::Editor(language) | Sample::Fonts(language) | Sample::Search(language) => language,
             Sample::Recipients(language) => {
                 settings.command = true;
                 language
@@ -281,6 +283,7 @@ fn workspace_snapshots(sample: Sample) {
             let root = if english {"/Projects/Editor"} else {"/Проекты/Редактор"};
             let w = cx.new(|cx| Workspace::open_workspace(folder(root),true,win,cx));
             w.update(cx, |w, cx| {
+                if matches!(sample, Sample::Search(_)) {return;}
                 if matches!(sample, Sample::Recipients(_)) {
                     recipients::populate(w, win, cx);
                     return;
@@ -364,6 +367,9 @@ fn workspace_snapshots(sample: Sample) {
                 }
                 if let Sample::Editor(language) = sample {
                     return editor::check(cx, window, &workspace, &output.join("debug"), language).await;
+                }
+                if let Sample::Search(language) = sample {
+                    return search::check(cx, window, &workspace, &output.join("debug"), language).await;
                 }
                 if let Sample::Recipients(language) = sample {
                     return recipients::check(cx, window, &output.join("debug"), language).await;

@@ -1,0 +1,407 @@
+use super::{matches::Scope, *};
+use gpui_kit::{
+    assets::IconName as Icon,
+    component::{
+        input::{Enter, Escape, Textarea},
+        menu::PopupMenuItem,
+    },
+};
+use itinavis_ui_components::{DropdownMenu, field_style};
+
+fn button(id: &'static str, key: &'static str, icon: Icon) -> Button {
+    Button::new(id)
+        .small()
+        .compact()
+        .ghost()
+        .flex_shrink_0()
+        .icon(icon)
+        .accessibility_label(label(key))
+        .tooltip(label(key))
+}
+
+fn toggle(id: &'static str, key: &'static str, icon: Icon, on: bool) -> Button {
+    button(id, key, icon)
+        .selected(on)
+        .toggled(on)
+        .child(div().w_2().when(on, |d| {
+            d.child(gpui_kit::component::Icon::new(Icon::Check).xsmall())
+        }))
+}
+
+fn field(
+    id: &'static str,
+    key: &'static str,
+    state: &Entity<TextareaState>,
+    suffix: Div,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    field_style(div().border_1(), cx)
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(rems(13.))
+        .child(
+            div().id(id).test_support().flex_1().min_w_0().child(
+                Textarea::new(state)
+                    .small()
+                    .appearance(false)
+                    .bordered(false)
+                    .aria_label(label(key)),
+            ),
+        )
+        .child(suffix.flex().items_center().flex_shrink_0())
+}
+
+fn newline(id: &'static str, field: &Entity<TextareaState>) -> Button {
+    let field = field.clone();
+    button(id, "editor.search.newline", Icon::CornerDownLeft).on_click(move |_, win, cx| {
+        field.update(cx, |s, cx| {
+            if !s.is_composing() {
+                s.replace("\n", win, cx);
+            }
+            s.focus(win, cx);
+        });
+    })
+}
+
+impl SearchBar {
+    fn filter(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let bar = cx.weak_entity();
+        let selection = self.query.selection_only;
+        let has_selection = self.source.selection.iter().any(|r| !r.is_empty());
+        let scope = self.query.scope;
+        let language = self.source.language.is_some();
+        let terminal = self.terminal;
+        toggle(
+            "search-filter",
+            "editor.search.filter",
+            Icon::ListFilter,
+            selection || scope != Scope::Anywhere,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+            if terminal {
+                let owner = bar.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label("editor.search.output"))
+                        .checked(!selection)
+                        .on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |bar, cx| {
+                                bar.query.selection_only = false;
+                                bar.refresh(cx);
+                            });
+                        }),
+                );
+            }
+            let owner = bar.clone();
+            menu = menu.item(
+                PopupMenuItem::new(label("editor.search.selection"))
+                    .checked(selection)
+                    .disabled(!has_selection && !selection)
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |bar, cx| {
+                            bar.query.selection_only = terminal || !selection;
+                            bar.refresh(cx);
+                        });
+                    }),
+            );
+            if language {
+                menu = menu.separator();
+                for choice in Scope::ALL {
+                    let owner = bar.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label(choice.key()))
+                            .checked(choice == scope)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |bar, cx| {
+                                    bar.query.scope = choice;
+                                    bar.refresh(cx);
+                                });
+                            }),
+                    );
+                }
+            }
+            menu.scrollable(true)
+        })
+    }
+
+    fn key(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let key = &e.keystroke;
+        let mods = key.modifiers;
+        let query = self.field.read(cx);
+        let replacement = self.replacement.as_ref().map(|r| r.read(cx));
+        let in_replacement = replacement.is_some_and(|s| s.focus_handle(cx).is_focused(win));
+        let in_query = query.focus_handle(cx).is_focused(win);
+        if query.is_composing() || replacement.is_some_and(|s| s.is_composing()) {
+            return;
+        }
+        match key.key.as_str() {
+            "escape" => cx.emit(SearchEvent::Close),
+            "f3" if !mods.alt => self.navigate(mods.shift, cx),
+            "enter" if in_replacement => self.replace(mods.control || mods.secondary(cx), cx),
+            "enter" if in_query => self.navigate(mods.shift, cx),
+            _ => return,
+        }
+        win.prevent_default();
+        cx.stop_propagation();
+    }
+
+    fn render_query(&self, cx: &Context<Self>) -> Div {
+        let options = div()
+            .when(!self.query.text.is_empty(), |d| {
+                d.child(
+                    button("search-clear", "common.clear_all", Icon::CircleX).on_click(
+                        cx.listener(|bar, _, win, cx| {
+                            bar.field.update(cx, |s, cx| {
+                                s.set_value("", win, cx);
+                                s.focus(win, cx);
+                            });
+                        }),
+                    ),
+                )
+            })
+            .child(newline("search-newline", &self.field))
+            .child(
+                toggle(
+                    "search-case",
+                    "editor.search.case",
+                    Icon::CaseSensitive,
+                    self.query.case_sensitive,
+                )
+                .on_click(cx.listener(|bar, _, _, cx| {
+                    bar.query.case_sensitive ^= true;
+                    bar.refresh(cx);
+                })),
+            )
+            .child(
+                toggle(
+                    "search-word",
+                    "editor.search.words",
+                    Icon::WholeWord,
+                    self.query.whole_words,
+                )
+                .on_click(cx.listener(|bar, _, _, cx| {
+                    bar.query.whole_words ^= true;
+                    bar.refresh(cx);
+                })),
+            )
+            .child(
+                toggle(
+                    "search-regex",
+                    "editor.search.pattern",
+                    Icon::Regex,
+                    self.query.regex,
+                )
+                .on_click(cx.listener(|bar, _, _, cx| {
+                    bar.query.regex ^= true;
+                    bar.refresh(cx);
+                })),
+            );
+        let count = if self.task.is_some() {
+            "…".into()
+        } else if self.hits.is_empty() {
+            "0".into()
+        } else {
+            format!("{}/{}", self.current + 1, self.hits.len())
+        };
+        let nav = |previous| {
+            let (id, name, icon, key) = if previous {
+                (
+                    "search-prev",
+                    "editor.search.previous",
+                    Icon::ArrowUp,
+                    "Shift+Enter",
+                )
+            } else {
+                (
+                    "search-next",
+                    "editor.search.next",
+                    Icon::ArrowDown,
+                    "Enter",
+                )
+            };
+            button(id, name, icon)
+                .disabled(self.hits.is_empty())
+                .tooltip(format!("{} · {}", label(name), itinavis::shortcut(key)))
+                .on_click(cx.listener(move |bar, _, _, cx| bar.navigate(previous, cx)))
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_1()
+                    .min_w(rems(15.))
+                    .when(self.replacement.is_some(), |d| {
+                        d.child(
+                            button(
+                                "search-expand",
+                                "editor.search.show_replace",
+                                if self.expanded {
+                                    Icon::ChevronDown
+                                } else {
+                                    Icon::ChevronRight
+                                },
+                            )
+                            .aria_expanded(self.expanded)
+                            .on_click(cx.listener(|bar, _, _, cx| {
+                                bar.expanded ^= true;
+                                cx.notify();
+                            })),
+                        )
+                    })
+                    .child(field(
+                        "search-query",
+                        "common.find",
+                        &self.field,
+                        options,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .id("search-count")
+                            .test_support()
+                            .text_xs()
+                            .px_1()
+                            .child(count),
+                    )
+                    .child(nav(true))
+                    .child(nav(false))
+                    .child(self.filter(cx))
+                    .child(
+                        button("search-close", "editor.search.close", Icon::X)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close))),
+                    ),
+            )
+    }
+
+    fn render_replacement(&self, input: &Entity<TextareaState>, cx: &Context<Self>) -> Div {
+        let excluded = self.current().is_some_and(|hit| self.excluded(hit));
+        let options = div().child(newline("replace-newline", input)).child(
+            toggle(
+                "replace-case",
+                "editor.search.preserve",
+                Icon::CaseUpper,
+                self.preserve_case,
+            )
+            .on_click(cx.listener(|bar, _, _, cx| {
+                bar.preserve_case ^= true;
+                cx.notify();
+            })),
+        );
+        let busy = self.task.is_some();
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .pl_6()
+            .child(field(
+                "search-replacement",
+                "editor.search.literal",
+                input,
+                options,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        button("replace-current", "editor.search.replace", Icon::Replace)
+                            .disabled(busy || self.hits.is_empty() || excluded)
+                            .on_click(cx.listener(|bar, _, _, cx| bar.replace(false, cx))),
+                    )
+                    .child(
+                        button("replace-all", "editor.search.all", Icon::ReplaceAll)
+                            .disabled(busy || self.hits.len() == self.excluded.len())
+                            .on_click(cx.listener(|bar, _, _, cx| bar.replace(true, cx))),
+                    )
+                    .child(
+                        button(
+                            "replace-exclude",
+                            if excluded {
+                                "editor.search.include"
+                            } else {
+                                "editor.search.exclude"
+                            },
+                            if excluded {
+                                Icon::CirclePlus
+                            } else {
+                                Icon::CircleMinus
+                            },
+                        )
+                        .selected(excluded)
+                        .disabled(busy || self.hits.is_empty())
+                        .on_click(cx.listener(|bar, _, _, cx| bar.toggle_excluded(cx))),
+                    ),
+            )
+    }
+}
+
+impl Render for SearchBar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let no_hits = self.task.is_none() && self.hits.is_empty() && !self.query.text.is_empty();
+        let status = self.error.or(no_hits.then_some("editor.search.no_matches"));
+        div()
+            .id("search-bar")
+            .test_support()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap_1()
+            .p_1()
+            .text_sm()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .capture_action(cx.listener(|bar, action: &Enter, win, cx| {
+                if bar.field.read(cx).is_composing()
+                    || bar
+                        .replacement
+                        .as_ref()
+                        .is_some_and(|s| s.read(cx).is_composing())
+                {
+                    return;
+                }
+                if bar
+                    .replacement
+                    .as_ref()
+                    .is_some_and(|r| r.focus_handle(cx).is_focused(win))
+                {
+                    bar.replace(action.secondary, cx);
+                } else {
+                    bar.navigate(action.shift, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|_, _: &Escape, _, cx| {
+                cx.emit(SearchEvent::Close);
+                cx.stop_propagation();
+            }))
+            .capture_key_down(cx.listener(Self::key))
+            .child(self.render_query(cx))
+            .when_some(
+                self.replacement.as_ref().filter(|_| self.expanded),
+                |d, input| d.child(self.render_replacement(input, cx)),
+            )
+            .when_some(status, |d, key| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .when(self.error.is_some(), |d| d.text_color(cx.theme().danger))
+                        .child(label(key)),
+                )
+            })
+    }
+}

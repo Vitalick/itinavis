@@ -64,6 +64,10 @@ impl Selection {
         }
     }
 
+    pub fn is_block(self) -> bool {
+        self.block
+    }
+
     /// Interpret the two ends of a normal selection as opposite corners.
     pub fn as_block(self) -> Self {
         Self {

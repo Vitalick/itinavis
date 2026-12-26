@@ -22,7 +22,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### A shared search bar for the terminal and text editor
 
-**IN PROGRESS**
+**DONE**
 
 Open a compact bar above the active tab’s content so users can refine a query while reading the results.
 
@@ -31,6 +31,8 @@ Open a compact bar above the active tab’s content so users can refine a query 
 - Allow users to search within the current selection. Keep the original search range as users move between matches.
 
 ### Search terminal output
+
+**DONE**
 
 The terminal has no visible search field. **Find in terminal history** opens a dialog that closes after the first search. To find an earlier error, users need a way to refine the query and move between matches while reading the output.
 
@@ -42,6 +44,8 @@ The terminal has no visible search field. **Find in terminal history** opens a d
 
 ### Find and replace in the text editor
 
+**DONE**
+
 The editor currently separates plain text search from regular expressions. **Replace all by regex** treats replacement text literally, so users cannot reuse parts of a match.
 
 - Open the shared bar from the editor’s search commands. In addition to **Search in selection**, offer the following scopes for recognized languages — **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** and **Except comments and string literals**.
@@ -51,6 +55,8 @@ The editor currently separates plain text search from regular expressions. **Rep
 **Verification.** Select code containing the same text in a comment, a string literal and a variable name. Exclude comments and string literals, replace all and undo. Only the variable name inside the selection should change, and undo should restore the original text.
 
 ### Register sidebar sections through the plugin SDK
+
+**IN PROGRESS**
 
 The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
 

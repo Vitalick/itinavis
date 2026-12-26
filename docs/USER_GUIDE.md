@@ -21,6 +21,7 @@ The file should appear in both panes with the same size. If the destination look
 
 ## Tasks
 
+- [Find and replace text](#find-and-replace-text) · [Search terminal output](#search-terminal-output)
 - [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Resize panes](#resize-four-panes) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
 - [Four tabs in four panes](#turn-four-tabs-into-four-panes) · [Move a pane](#move-a-pane-with-all-its-tabs) · [Detach a tab and bring it back](#move-tabs-between-windows)
 - [Copy a file to a server](#copy-a-file-to-a-server) · [Save an SSH profile](#save-an-ssh-profile) · [Open a server](#open-a-server-with-one-click)
@@ -169,11 +170,27 @@ For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the d
 2. Hover over the icons for command names and shortcuts. Narrow the pane and open **More** (the three dots) for actions that no longer fit. Choose **Wrap lines** there or on the toolbar.
 3. Widen the pane. Check that the wrap setting is still marked and the draft is unchanged. Use **Undo** or **Redo** to review edits and **Find** to search the text.
 
-Use **Find regex** to jump to the next match. **Replace all by regex** inserts the replacement literally. An empty replacement removes matches. Undo with Ctrl+Z before saving. Toggle **Wrap lines** to change how both comparison panes display long lines.
+**Wrap lines** changes how both comparison panes display long lines.
 
 **F4** opens the editor in the preview pane. You can also select **Edit** in F3 and switch back to preview an unsaved draft with syntax highlighting. Editing always loads the full document. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** requests confirmation before saving. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.
 
 Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **File > Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
+
+[↑ Tasks](#tasks)
+
+### Find and replace text
+
+Open an editable text file with **F4**. To try the example, use a draft containing `Smith, Ana`.
+
+1. Select the part to search, or leave the selection empty for the entire file. Choose **Find** (**Ctrl+F**, **⌘F** on Mac). The arrow on the left opens the replacement row in writable documents.
+2. Choose **Filter search results** and enable **Search in selection** to keep the original boundaries while navigating. For recognized languages you can also choose **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** or **Except comments and string literals**.
+3. Use **Match case**, **Whole words** or **Insert newline** as needed. For the example, enable **Regular expression** and enter `(\w+), (\w+)`. **Find regex** and **Replace all by regex** open the same bar with regex enabled.
+4. Enter `$2 $1` in **Replacement text**. Move with **Enter** or **Shift+Enter** in the search field. Choose **Exclude this match** to skip one result or **Include this match** to restore it.
+5. Choose **Replace** or **Replace all**. Check that the name reads `Ana Smith`. Close search with **Esc** and use **Undo** to restore the previous text in one step.
+
+![Four names matched by a regular expression and a replacement that swaps the two groups](images/search-editor-en.png)
+
+Plain text mode inserts `$1` literally. Leave the replacement empty to delete matches. Use **Insert newline** to split the replacement across lines and **Preserve case** to follow the capitalization of each match.
 
 [↑ Tasks](#tasks)
 
@@ -201,6 +218,18 @@ Run a local shell in the current folder. You need a file pane and an installed s
 Check that the result matches the folder.
 
 Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
+
+[↑ Tasks](#tasks)
+
+### Search terminal output
+
+1. Open a local or SSH terminal with output to search. Select part of the output first if you want to limit the search.
+2. Click the magnifying glass in the terminal header, choose **Find in terminal history** from the context menu or press **Ctrl+Shift+H** (**⌘⇧H** on Mac).
+3. Type a word such as `warning`. **Filter search results** switches between **All output** and **Search in selection**. **Insert newline** works in plain text and **Regular expression** modes.
+4. The counter shows the current match and total. Use the arrows, **Enter** and **Shift+Enter**, or **Ctrl+F3** and **Ctrl+Shift+F3** to navigate the screen and retained history of this tab. An invalid expression shows an error.
+5. Press **Esc**. The terminal has focus again and the command you were typing is unchanged.
+
+![The second of two warnings in the active terminal](images/search-terminal-en.png)
 
 [↑ Tasks](#tasks)
 
