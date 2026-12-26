@@ -943,6 +943,10 @@ impl Render for Preferences {
                         .child(error),
                 )
             })
+            // The color sample stays selected while the sidebar has focus.
+            .when_some(self.editor_controls.as_ref(), |d, controls| {
+                d.track_focus(&controls.focus)
+            })
             .child(div().flex().min_h_0().flex_1().child(sidebar).child(body))
     }
 }

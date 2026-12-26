@@ -108,7 +108,11 @@ impl EditorAppearance {
                     } else {
                         assets::IconName::ChevronDown
                     })
-                    .accessibility_label(if folded { "Unfold" } else { "Fold" })
+                    .accessibility_label(label(if folded {
+                        "editor.unfold"
+                    } else {
+                        "editor.fold"
+                    }))
                     .into_any_element()
             })),
             ..Default::default()

@@ -24,7 +24,7 @@ const COLORS: [(&str, ColorField); 6] = [
 
 pub(super) struct EditorControls {
     sample: Entity<EditorState>,
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     colors: Vec<Entity<ColorPickerState>>,
     family: FontPicker,
 }
@@ -267,19 +267,13 @@ impl Preferences {
             .w_full()
             .h(rems(12.))
             .child(style.render_editor(&controls.sample, true, cx));
-        div()
-            .track_focus(&controls.focus)
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(sample)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(div().flex_1().min_w(rems(15.)).child(fonts))
-                    .child(div().flex_1().min_w(rems(13.)).child(colors)),
-            )
+        div().flex().flex_col().gap_3().child(sample).child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_3()
+                .child(div().flex_1().min_w(rems(15.)).child(fonts))
+                .child(div().flex_1().min_w(rems(13.)).child(colors)),
+        )
     }
 }
