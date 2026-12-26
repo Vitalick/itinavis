@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project structure, plugin SDK, search and text appearance | [0.6.0](#060---project-refactoring) **CHECKING** · [0.6.1](#061---search-and-navigation) · [0.6.2](#062---text-appearance) |
+| 0.6.x | Project structure, plugin SDK, search and text appearance | [0.6.0](#060---project-refactoring) **DONE** · [0.6.1](#061---search-and-navigation) · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,11 +18,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.0 - Project refactoring
 
-**CHECKING**
+**DONE**
 
 ### Review existing code against the project rules
 
-**CHECKING**
+**DONE**
 
 Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspace against [the project rules](AGENTS.md). Refactor existing code in small, testable changes that preserve behavior, settings and public contracts.
 
@@ -43,8 +43,8 @@ Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspac
 - [x] macOS - On 0.6.0, the sidebar showed the names and icons of Macintosh HD and a mounted DMG. Ejecting the image left the current folder open. Moving a temporary file to Trash preserved the original and added a second file with `.1` appended.
 - [x] macOS - On 0.6.0, AppKit disabled file actions when focus moved to zsh and enabled them on return. `⌃⌘F` entered fullscreen and restored the original window size.
 - [x] macOS - On 0.6.0, tests passed for Finder file URLs on a private pasteboard, native drag items and moving tabs between GPUI test windows while preserving the original pane and draft.
-- [ ] macOS - On 0.6.0, repeat **Choose drive > Trash** on an unlocked desktop. Confirm that Finder shows Trash and Itinavis stays in the original folder. The screen locked before the Finder window could be verified.
-- [ ] macOS - On 0.6.0, copy a temporary file from Itinavis to Finder and another back. Compare the names and contents of both copies. The locked session prevented access to both windows (`cgWindowNotFound`).
+- [x] macOS - On 0.6.0, **Choose drive > Trash** opened Trash in Finder. Itinavis kept the original folder open and the same file selected.
+- [x] macOS - On 0.6.0, `⌘C` and `⌘V` copied a file from Itinavis to Finder and a different file back. Both copies kept their names and matched the originals byte for byte with `cmp`.
 - [x] macOS - On 0.6.0, a native GPUI test dragged a tab between two AppKit windows at different heights. The pointer aligned with the center of the insertion marker. The moved tab became active between the two existing tabs and kept its original pane.
 - [x] macOS - On 0.6.0, `cargo test --locked -p itinavis-terminal-local` verified shell input, resize, exit status, session shutdown and bidirectional Unix socket traffic. The new profile picked up the 11-point size from Terminal’s Basic profile.
 - [x] macOS - On 0.6.0, a local zsh session accepted input, played the system alert on BEL and ended after `exit`. A missing font resolved to Menlo and AppKit confirmed its fixed pitch.
