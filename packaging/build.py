@@ -185,7 +185,8 @@ def mac_icon():
 
 def notices(packages):
     texts = ["Itinavis", (ROOT / "LICENSE").read_text("utf-8"), "Third-party components",
-             "Itinavis application icon", (HERE / "itinavis-icon.LICENSE").read_text("utf-8")]
+             "Itinavis application icon", (HERE / "itinavis-icon.LICENSE").read_text("utf-8"),
+             "JetBrains Mono 2.304", (ROOT / "crates/itinavis-ui/fonts/OFL.txt").read_text("utf-8")]
     for package in sorted(packages, key=lambda p: (p["name"], p["version"])):
         if not package["source"] and not Path(package["manifest_path"]).is_relative_to(ROOT / "vendor"):
             continue

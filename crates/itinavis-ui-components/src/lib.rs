@@ -4,7 +4,7 @@ mod control;
 mod group;
 mod input;
 mod ligatures;
-pub use ligatures::ligature_features;
+pub use ligatures::{CODE_FONT, ligature_features};
 pub mod motion;
 pub mod strip;
 pub use button::{Button, ButtonCustomVariant};

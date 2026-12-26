@@ -130,7 +130,12 @@ impl EditorAppearance {
         let editor = Editor::new(state)
             .h(relative(1.))
             .readonly(readonly)
-            .when_some(self.family.clone(), |e, family| e.font_family(family))
+            .font_family(
+                self.family
+                    .as_deref()
+                    .unwrap_or(itinavis_ui_components::CODE_FONT)
+                    .to_owned(),
+            )
             .font_features(itinavis_ui_components::ligature_features(self.ligatures))
             .text_size(size)
             .line_height(size * (f32::from(self.line_spacing.clamp(100, 250)) / 100.))

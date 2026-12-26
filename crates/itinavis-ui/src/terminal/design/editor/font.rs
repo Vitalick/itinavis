@@ -1,9 +1,10 @@
 use super::*;
-use crate::text_font::FontPicker;
+use crate::text_font::{self, FontPicker};
 use gpui_kit::component::{
     Icon,
     select::{Select, SelectEvent},
 };
+use itinavis_ui_components::CODE_FONT;
 
 impl Editor {
     pub(super) fn new_font_picker(
@@ -12,7 +13,7 @@ impl Editor {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> FontPicker {
-        let picker = crate::text_font::picker(&self.current.family, installed, win, cx);
+        let picker = crate::text_font::picker(&self.current.family, installed, None, win, cx);
         cx.subscribe(&picker, |editor, _, event, cx| {
             // None inside the selected item means the system font. Filtering,
             // cancelling and a list with no selection never modify the draft.
@@ -72,6 +73,13 @@ impl Editor {
             }
         })
         .detach();
+    }
+
+    fn use_code_font(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.current.family = Some(CODE_FONT.to_owned());
+        self.sync_font_picker(win, cx);
+        self.error = None;
+        cx.notify();
     }
 
     pub(super) fn font_editor(&self, cx: &Context<Self>) -> Div {
@@ -214,11 +222,35 @@ impl Editor {
             .child(self.check("terminal.design.smooth", |o| &mut o.smooth, cx))
             .child(
                 row()
-                    .child(self.check("editor.appearance.ligatures", |o| &mut o.ligatures, cx))
+                    .flex_wrap()
                     .child(
-                        div()
-                            .font(self.current.appearance(cx).font())
-                            .child("->  !=  ==="),
+                        Checkbox::new("editor.appearance.ligatures")
+                            .label(label("editor.appearance.ligatures"))
+                            .checked(self.current.style.options.ligatures)
+                            .on_change(cx.listener(|e, enabled, win, cx| {
+                                e.current.style.options.ligatures = *enabled;
+                                if *enabled && e.current.family.is_none() {
+                                    e.use_code_font(win, cx);
+                                } else {
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(text_font::operators(self.current.appearance(cx).font()))
+                    .when(
+                        self.current.style.options.ligatures
+                            && self.current.family.as_deref() != Some(CODE_FONT),
+                        |d| {
+                            d.child(
+                                Button::new("use-code-font")
+                                    .small()
+                                    .ghost()
+                                    .label(CODE_FONT)
+                                    .on_click(
+                                        cx.listener(|e, _, win, cx| e.use_code_font(win, cx)),
+                                    ),
+                            )
+                        },
                     ),
             );
         let spacing = group("terminal.design.spacing", cx).children(

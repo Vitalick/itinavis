@@ -1556,6 +1556,7 @@ fn main() {
     itinavis_plugins::registry();
     application().with_assets(icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
+        text_font::init(cx);
         icons::init(cx);
         bind_keys(cx);
         cx.on_window_closed(|cx, _| {

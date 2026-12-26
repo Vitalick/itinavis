@@ -37,6 +37,7 @@ fn run(language: &'static str) {
     let (send, receive) = mpsc::channel();
     application().with_assets(icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
+        crate::text_font::init(cx);
         icons::init(cx);
         bind_keys(cx);
         cx.set_reduce_motion(true);
@@ -82,6 +83,60 @@ async fn settle(cx: &mut AsyncApp, window: AnyWindowHandle) -> Result<(), String
         .map_err(|e| e.to_string())
 }
 
+// Compare the actual rendered controls. A font engine test alone can pass
+// even if a widget discards the features or reuses the previous layout.
+fn check_operators(
+    win: &mut Window,
+    cx: &mut gpui_kit::App,
+    output: Option<&Path>,
+    id: &'static str,
+    name: &str,
+) -> Result<(), String> {
+    use image::GenericImageView;
+    let Some(output) = output else { return Ok(()) };
+    let capture = |win: &mut Window| {
+        let bounds = win.find(id).bounds();
+        let edge = |v: gpui_kit::Pixels| (f32::from(v) * win.scale_factor()).round() as u32;
+        let image = win.render_to_image().map_err(|e| e.to_string())?;
+        let width = if id == "ligature-sample" {
+            bounds.size.width
+        } else {
+            bounds.size.width.min(px(300.))
+        };
+        Ok::<_, String>(
+            image
+                .view(
+                    edge(bounds.left()),
+                    edge(bounds.top()),
+                    edge(width),
+                    edge(bounds.size.height),
+                )
+                .to_image(),
+        )
+    };
+    let key = "editor.appearance.ligatures";
+    assert_eq!(win.find(key).checked(), Some(true));
+    let enabled = capture(win)?;
+    win.click(key, cx);
+    win.render_frame(cx);
+    win.render_frame(cx);
+    let disabled = capture(win)?;
+    for (state, image) in [("on", &enabled), ("off", &disabled)] {
+        image
+            .save(output.join(format!("operators-{name}-{state}.png")))
+            .map_err(|e| e.to_string())?;
+    }
+    win.click(key, cx);
+    win.render_frame(cx);
+    win.render_frame(cx);
+    if enabled == disabled {
+        return Err(format!(
+            "{name}: toggling ligatures left the rendered pixels unchanged"
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn check(
     cx: &mut AsyncApp,
     window: AnyWindowHandle,
@@ -97,6 +152,16 @@ pub(super) async fn check(
     if installed.len() < 2 {
         return Err("Install at least two fixed-width families to compare samples".into());
     }
+    assert!(
+        installed
+            .iter()
+            .any(|name| name == itinavis_ui_components::CODE_FONT),
+        "Bundled code font not found: {installed:?}"
+    );
+    cx.update_window(window, |_, win, _| {
+        crate::terminal::Appearance::check_ligatures(win, itinavis_ui_components::CODE_FONT)
+    })
+    .map_err(|e| e.to_string())?;
     if let Some(family) = installed
         .iter()
         .find(|f| f.as_str() == "Cascadia Code" || f.as_str() == "Fira Code")
@@ -126,9 +191,16 @@ pub(super) async fn check(
             win.click("editor.appearance.title", cx);
             win.render_frame(cx);
             save(win, "editor-appearance")?;
+            if suffix.is_empty() {
+                check_operators(win, cx, output, "ligature-sample", "editor-font")?;
+                check_operators(win, cx, output, "editor-code-sample", "editor")?;
+            }
             win.click("settings.sections.files", cx);
             win.render_frame(cx);
             save(win, "viewer-font")?;
+            if suffix.is_empty() {
+                check_operators(win, cx, output, "ligature-sample", "viewer-font")?;
+            }
             win.click("settings.sections.terminal", cx);
             win.render_frame(cx);
             save(win, "terminal-profiles")?;
@@ -146,9 +218,33 @@ pub(super) async fn check(
         .map_err(|e| e.to_string())??;
         settle(cx, window).await?;
         cx.update_window(window, |_, win, cx| {
+            win.click("editor.appearance.ligatures", cx);
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("design-family").value(),
+                Some(itinavis_ui_components::CODE_FONT)
+            );
+            if suffix.is_empty() {
+                check_operators(win, cx, output, "terminal-code-sample", "terminal")?;
+                check_operators(win, cx, output, "ligature-sample", "terminal-font")?;
+            }
             win.click("terminal.design.italic", cx);
             win.render_frame(cx);
             save(win, "font")?;
+            win.click("editor.appearance.ligatures", cx);
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("design-family").value(),
+                Some(itinavis_ui_components::CODE_FONT)
+            );
+            win.click("design-family", cx);
+            win.render_frame(cx);
+            win.click("system-font-sample", cx);
+            Ok::<_, String>(())
+        })
+        .map_err(|e| e.to_string())??;
+        settle(cx, window).await?;
+        cx.update_window(window, |_, win, cx| {
             win.click("design-family", cx);
             Ok::<_, String>(())
         })
@@ -226,6 +322,17 @@ pub(super) async fn check(
                 assert_eq!(win.find(id).checked(), Some(true));
             }
             save(win, "font-preview")?;
+            win.click("editor.appearance.ligatures", cx);
+            win.render_frame(cx);
+            if chosen != itinavis_ui_components::CODE_FONT {
+                assert_eq!(win.find("design-family").value(), Some(chosen.as_str()));
+                win.click("use-code-font", cx);
+                win.render_frame(cx);
+            }
+            assert_eq!(
+                win.find("design-family").value(),
+                Some(itinavis_ui_components::CODE_FONT)
+            );
             win.click("cancel", cx);
             win.render_frame(cx);
             assert_eq!(workspace.read(cx).settings.terminal_font, None);

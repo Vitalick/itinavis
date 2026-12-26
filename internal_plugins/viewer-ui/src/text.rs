@@ -559,9 +559,13 @@ impl PreviewPane {
                 .h(relative(1.))
                 .readonly(true)
                 .small()
-                .when_some(self.rules.text_font.clone(), |e, family| {
-                    e.font_family(family)
-                })
+                .font_family(
+                    self.rules
+                        .text_font
+                        .as_deref()
+                        .unwrap_or(itinavis_ui_components::CODE_FONT)
+                        .to_owned(),
+                )
                 .font_features(itinavis_ui_components::ligature_features(
                     self.rules.ligatures,
                 )),

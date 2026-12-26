@@ -243,6 +243,7 @@ fn workspace_snapshots(sample: Sample) {
     let (send, receive) = mpsc::channel::<Result<(), String>>();
     application().with_assets(crate::icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
+        crate::text_font::init(cx);
         crate::icons::init(cx);
         bind_keys(cx);
         cx.set_reduce_motion(true);

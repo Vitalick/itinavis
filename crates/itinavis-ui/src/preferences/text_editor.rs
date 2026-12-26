@@ -10,7 +10,7 @@ use gpui_kit::component::{
     menu::PopupMenuItem,
     select::{Select, SelectEvent},
 };
-use itinavis_ui_components::DropdownMenu;
+use itinavis_ui_components::{CODE_FONT, DropdownMenu};
 
 type ColorField = fn(&mut EditorAppearance) -> &mut Option<u32>;
 const COLORS: [(&str, ColorField); 6] = [
@@ -42,7 +42,13 @@ impl Preferences {
         } else {
             &self.draft.viewers.text_font
         };
-        let picker = text_font::picker(family, terminal::Appearance::installed(win, cx), win, cx);
+        let picker = text_font::picker(
+            family,
+            terminal::Appearance::installed(win, cx),
+            Some(CODE_FONT),
+            win,
+            cx,
+        );
         cx.subscribe(&picker, move |form, _, event, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 if editor {
@@ -123,6 +129,9 @@ impl Preferences {
             &self.draft.viewers.text_font
         };
         let id = if editor { "editor-font" } else { "viewer-font" };
+        let mut sample_font = gpui_kit::font(family.as_deref().unwrap_or(CODE_FONT).to_owned());
+        sample_font.features = itinavis_ui_components::ligature_features(enabled);
+        let reset_picker = picker.clone();
         let select = itinavis_ui_components::field_style(Select::new(picker), cx)
             .id(id)
             .accessibility_id(id)
@@ -131,11 +140,7 @@ impl Preferences {
             .menu_width(rems(27.))
             .menu_max_h(rems(16.))
             .search_placeholder(label("terminal.design.font_search"))
-            .placeholder(
-                family
-                    .clone()
-                    .unwrap_or_else(|| label("terminal.options.default")),
-            );
+            .placeholder(family.clone().unwrap_or_else(|| CODE_FONT.to_owned()));
         div().flex().flex_col().gap_2().child(select).child(
             row()
                 .child(
@@ -151,16 +156,28 @@ impl Preferences {
                             cx.notify();
                         })),
                 )
-                .child(
-                    div()
-                        .font_family(
-                            family
-                                .clone()
-                                .map(SharedString::from)
-                                .unwrap_or_else(|| cx.theme().mono_font_family.clone()),
+                .child(text_font::operators(sample_font))
+                .when(
+                    enabled && family.as_ref().is_some_and(|f| f != CODE_FONT),
+                    |d| {
+                        d.child(
+                            Button::new("use-code-font")
+                                .small()
+                                .ghost()
+                                .label(CODE_FONT)
+                                .on_click(cx.listener(move |form, _, win, cx| {
+                                    if editor {
+                                        form.draft.editor.family = None;
+                                    } else {
+                                        form.draft.viewers.text_font = None;
+                                    }
+                                    reset_picker.update(cx, |state, cx| {
+                                        state.set_selected_value(&None, win, cx)
+                                    });
+                                    cx.notify();
+                                })),
                         )
-                        .font_features(itinavis_ui_components::ligature_features(enabled))
-                        .child("->  !=  ==="),
+                    },
                 ),
         )
     }

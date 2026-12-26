@@ -79,9 +79,9 @@ Add a **Ligatures** switch beside the font controls in the text editor, text fil
 
 **Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
 
-- [x] Windows - 0.6.2, Cascadia Code changed glyphs with ligatures enabled and kept the next letter in column 10. Cursor movement, partial copy and search passed.
-- [ ] macOS - Core Text shapes glyphs separately from Windows. Toggle ligatures with a supporting font in all three views and check the glyphs and terminal columns.
-- [x] Linux - 0.6.2 under X11 in Docker, Cascadia Code changed glyphs and kept column 10.
+- [x] Windows - 0.6.2, compared rendered operators with ligatures off and on in all three font previews and the editor and terminal samples. JetBrains Mono and Cascadia Code kept the next character in column 10. Cursor steps, partial copy and search passed.
+- [ ] macOS - Core Text loads the bundled font and shapes operators. Without a system installation of JetBrains Mono, toggle ligatures in all three views and check the operators and terminal columns.
+- [x] Linux - 0.6.2 under X11 in Docker, the bundled JetBrains Mono loaded without installing a font. The sample glyphs changed and the next character stayed in column 10.
 
 ### Show the insertion point when returning a window’s only tab
 

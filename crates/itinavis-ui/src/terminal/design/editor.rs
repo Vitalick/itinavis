@@ -901,6 +901,8 @@ impl Render for Editor {
             .h_full()
             .child(
                 div()
+                    .id("terminal-code-sample")
+                    .test_support()
                     .bg(rgb(palette.plain().background()))
                     .rounded_md()
                     .p_2()
