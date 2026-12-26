@@ -24,8 +24,8 @@ pub fn directory(folder: &Location, text: &str) -> Option<PathBuf> {
         let path = if text == "~" {
             dirs::home_dir()?
         } else if let Some(below) = text
-            .strip_prefix("~/")
-            .or_else(|| cfg!(windows).then(|| text.strip_prefix("~\\")).flatten())
+            .strip_prefix('~')
+            .and_then(|path| path.strip_prefix(std::path::is_separator))
         {
             dirs::home_dir()?.join(below)
         } else {
@@ -90,9 +90,7 @@ pub(super) fn address_visit(folder: &Location, text: &str) -> Option<Visit> {
     while let Some(file) = current.source.archive_file() {
         if let Ok(member) = path.strip_prefix(file.navigation_label()) {
             let root = current.at("/".into());
-            let member = member.to_str()?;
-            #[cfg(windows)]
-            let member = member.replace('\\', "/");
+            let member = member.to_str()?.replace(std::path::MAIN_SEPARATOR, "/");
             let path = directory(&root, &format!("/{member}"))?;
             return Some(visit_for_path(folder, root.at(path)));
         }
