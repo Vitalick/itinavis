@@ -71,6 +71,18 @@ async fn editor_find_and_replace_from_shortcuts_and_edit_menu(cx: &mut TestAppCo
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.find("search-query").visible(), "{action}");
+            let size = win.find("search-newline").bounds().size;
+            for id in [
+                "search-case",
+                "search-word",
+                "search-regex",
+                "search-filter",
+            ] {
+                assert_eq!(win.find(id).bounds().size, size, "{id}");
+            }
+            if replace {
+                assert_eq!(win.find("replace-case").bounds().size, size);
+            }
             assert_eq!(
                 win.try_find("search-replacement").is_some(),
                 replace,

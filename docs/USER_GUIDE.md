@@ -167,9 +167,9 @@ For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the d
 
 ## Editing and comparison
 
-1. Select a text file and press **F4**. With the viewer enabled, use **Preview** and **Edit** on the left of the toolbar to switch views without saving. A checkmark shows the active mode.
-2. Hover over the icons for command names and shortcuts. Narrow the pane and open **More** (the three dots) for actions that no longer fit. Choose **Wrap lines** there or on the toolbar.
-3. Widen the pane. Check that the wrap setting is still marked and the draft is unchanged. Use **Undo** or **Redo** to review edits and **Find** to search the text.
+1. Select a text file and press **F4**. With the viewer enabled, use **Preview** and **Edit** on the left of the toolbar to switch views without saving. The button for the active mode stays pressed.
+2. Hover over the icons for command names and shortcuts. Narrow the pane and open **More** (the three dots) for actions that no longer fit. If **Wrap lines** is off, enable it there or on the toolbar.
+3. Widen the pane. Check that **Wrap lines** stays pressed and the draft is unchanged. Use **Undo** or **Redo** to review edits and **Find** to search the text.
 
 **Wrap lines** changes how both comparison panes display long lines.
 

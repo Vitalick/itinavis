@@ -48,6 +48,9 @@ async fn toolbar_keeps_modes_and_moves_commands_without_duplicating_them(cx: &mu
             assert_eq!(win.try_find("editor.more").is_some(), narrow);
             assert_eq!(win.try_find("editor.versions.base").is_none(), narrow);
             if narrow {
+                let size = win.find("editor.find").bounds().size;
+                assert_eq!(preview.size, size);
+                assert_eq!(win.find("editor.edit").bounds().size, size);
                 win.click("editor.more", cx);
                 win.render_frame(cx);
                 let mut menu = win.within("popup-menu");

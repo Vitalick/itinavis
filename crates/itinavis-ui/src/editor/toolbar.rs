@@ -93,7 +93,7 @@ impl Tool {
     }
 }
 
-// Widths in rem include the group gaps, checkmarks, mode and close buttons.
+// Widths in rem include the group gaps, mode and close buttons.
 // Reserve the overflow button until the whole strip fits.
 fn tools(width: f32, writable: bool, has_file: bool) -> (Vec<Tool>, Vec<Tool>) {
     let order = [
@@ -189,11 +189,7 @@ impl Documents {
             .accessibility_label(label(key))
             .tooltip(tool.hint(cx))
             .disabled(tool.disabled(self))
-            .when_some(checked, |b, on| {
-                b.selected(on).toggled(on).child(div().w_3().when(on, |d| {
-                    d.child(gpui_kit::component::Icon::new(Icon::Check).xsmall())
-                }))
-            })
+            .when_some(checked, |b, on| b.selected(on).toggled(on))
             .on_click(cx.listener(move |docs, _, win, cx| docs.perform(tool, win, cx)))
     }
 

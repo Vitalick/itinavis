@@ -20,12 +20,7 @@ fn button(id: &'static str, key: &'static str, icon: Icon) -> Button {
 }
 
 fn toggle(id: &'static str, key: &'static str, icon: Icon, on: bool) -> Button {
-    button(id, key, icon)
-        .selected(on)
-        .toggled(on)
-        .child(div().w_2().when(on, |d| {
-            d.child(gpui_kit::component::Icon::new(Icon::Check).xsmall())
-        }))
+    button(id, key, icon).selected(on).toggled(on)
 }
 
 fn field(
