@@ -9,7 +9,8 @@ use crate::tabs::strip::motion::PointerGrab;
 use gpui_kit::test::TestWindowExt;
 use std::{sync::mpsc, time::Duration};
 
-fn press(win: &mut Window, p: Point<Pixels>, cx: &mut App) {
+fn press(win: &mut Window, p: Point<Pixels>, cx: &mut App) -> PointerGrab {
+    let capture = PointerGrab::start(win);
     win.simulate_mouse_move(p, cx);
     win.render_frame(cx);
     win.dispatch_event(
@@ -22,6 +23,7 @@ fn press(win: &mut Window, p: Point<Pixels>, cx: &mut App) {
         cx,
     );
     drag(win, p + point(px(12.), px(0.)), cx);
+    capture
 }
 
 fn drag(win: &mut Window, p: Point<Pixels>, cx: &mut App) {
@@ -107,7 +109,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
                     .unwrap();
                 settle(cx).await;
                 for (bottom, return_to_strip) in [(true, true), (false, false)] {
-                    let (start, outside, pointer) = cx
+                    let (start, outside, pointer, capture) = cx
                         .update_window(source, |_, win, cx| {
                             workspace.update(cx, |w, cx| {
                                 w.settings.tab_bar.bottom = bottom;
@@ -121,9 +123,9 @@ fn detach_return_and_move_last_tab_on_desktop() {
                             };
                             let outside = point(px(550.), y);
                             let tab = win.find(("tab", 0usize)).bounds().center();
-                            press(win, tab, cx);
+                            let capture = press(win, tab, cx);
                             drag(win, outside, cx);
-                            (tab, outside, win.bounds().origin + outside)
+                            (tab, outside, win.bounds().origin + outside, capture)
                         })
                         .unwrap();
                     settle(cx).await;
@@ -150,6 +152,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
                         }
                     })
                     .unwrap();
+                    drop(capture);
                     settle(cx).await;
                     if return_to_strip {
                         cx.update(|cx| {
@@ -165,16 +168,16 @@ fn detach_return_and_move_last_tab_on_desktop() {
                             .upgrade()
                             .unwrap()
                     });
-                    let (origin, grab) = cx
+                    let (origin, grab, capture) = cx
                         .update_window(other, |_, win, cx| {
                             win.render_frame(cx);
                             let active = detached.read(cx).active;
                             assert_eq!(detached.read(cx).files[&active].pane.entity_id(), original);
                             let origin = win.bounds().origin;
                             let p = win.find(("tab", active)).bounds().center();
-                            press(win, p, cx);
+                            let capture = press(win, p, cx);
                             drag(win, p + point(px(36.), px(12.)), cx);
-                            (origin, p)
+                            (origin, p, capture)
                         })
                         .unwrap();
                     settle(cx).await;
@@ -183,6 +186,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
                         release(win, grab, cx);
                     })
                     .unwrap();
+                    drop(capture);
                     settle(cx).await;
                     return_last_tab(cx, source, &workspace, other, &detached, pointer).await;
                     cx.update(|cx| {
@@ -243,8 +247,7 @@ async fn return_last_tab(
                 let before = win.bounds().origin;
                 let active = detached.read(cx).active;
                 let p = win.find(("tab", active)).bounds().center();
-                let capture = PointerGrab::start(win);
-                press(win, p, cx);
+                let capture = press(win, p, cx);
                 drag(win, end - win.bounds().origin, cx);
                 capture.assert_concealed(true);
                 (before, active, capture)
@@ -323,6 +326,29 @@ fn detach_pane_after_crossing_another_window() {
     drag_pane(true);
 }
 
+async fn verify_moved_shell(
+    window: gpui_kit::AnyWindowHandle,
+    shell: Option<&gpui_kit::Entity<crate::terminal::Shell>>,
+    cx: &mut AsyncApp,
+) {
+    let Some(shell) = shell else { return };
+    cx.update_window(window, |_, win, cx| {
+        win.focus(&shell.read(cx).focus.clone(), cx);
+        win.render_frame(cx);
+        win.input("echo moved-$PANE_TEST", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    for _ in 0..15 {
+        settle(cx).await;
+        if cx.update(|cx| shell.read(cx).guide_output().contains("moved-preserved")) {
+            eprintln!("SSH accepted input after the pane moved and retained the shell variable");
+            return;
+        }
+    }
+    panic!("No response from the original SSH session after moving the pane");
+}
+
 fn drag_pane(detach: bool) {
     use crate::terminal::Shell;
     let dir = tempfile::tempdir().unwrap();
@@ -374,6 +400,13 @@ fn drag_pane(detach: bool) {
                         a.update(cx, |w, cx| {
                             w.create_tab(0, None, win, cx);
                             let second = w.active;
+                            // Duplicate file tabs before attaching SSH. Duplicating a terminal
+                            // would request another connection instead.
+                            if detach {
+                                w.create_tab(second, None, win, cx);
+                                w.create_tab(second, None, win, cx);
+                                w.move_tab(w.active, 0, None, super::Placement::Below, win, cx);
+                            }
                             let session = ssh.as_ref().map(|connection| {
                                 let remote = connection
                                     .terminal_with_size(Default::default(), 80, 24)
@@ -389,11 +422,6 @@ fn drag_pane(detach: bool) {
                                 slot.shell = Some(shell.clone());
                                 shell
                             });
-                            if detach {
-                                w.create_tab(second, None, win, cx);
-                                w.create_tab(second, None, win, cx);
-                                w.move_tab(w.active, 0, None, super::Placement::Below, win, cx);
-                            }
                             w.groups.get_mut(&0).unwrap().set_marks(&[0], 0);
                             w.select_tab(second, win, cx);
                             (
@@ -417,8 +445,7 @@ fn drag_pane(detach: bool) {
                         .update_window(source, |_, win, cx| {
                             win.render_frame(cx);
                             let grip = win.find(("grip", 0usize)).bounds().center();
-                            let capture = PointerGrab::start(win);
-                            press(win, grip, cx);
+                            let capture = press(win, grip, cx);
                             let gap = point(win.bounds().size.width + px(26.), px(200.));
                             drag(win, gap, cx);
                             (capture, gap)
@@ -500,6 +527,7 @@ fn drag_pane(detach: bool) {
                                 assert_eq!(w.files[&pane.active].shell, shell);
                                 assert!(pane.marked.contains(&pane.tabs[0]));
                             });
+                            verify_moved_shell(other, shell.as_ref(), cx).await;
                             for handle in [other, target, source] {
                                 cx.update_window(handle, |_, win, _| win.remove_window())
                                     .unwrap();
@@ -548,29 +576,9 @@ fn drag_pane(detach: bool) {
                     assert!(pane.marked.contains(&pane.tabs[0]));
                     assert_eq!(w.files[&w.active].pane.entity_id(), second);
                     assert_eq!(w.files[&w.active].shell, shell);
-                    if let Some(shell) = &shell {
-                        win.focus(&shell.read(cx).focus.clone(), cx);
-                        win.render_frame(cx);
-                        win.input("echo moved-$PANE_TEST", cx);
-                        win.press("enter", cx);
-                    }
                 })
                 .unwrap();
-                if let Some(shell) = shell {
-                    for _ in 0..15 {
-                        settle(cx).await;
-                        if cx.update(|cx| shell.read(cx).guide_output().contains("moved-preserved"))
-                        {
-                            break;
-                        }
-                    }
-                    cx.update(|cx| {
-                        assert!(shell.read(cx).guide_output().contains("moved-preserved"))
-                    });
-                    eprintln!(
-                        "SSH accepted input after the pane moved and retained the shell variable"
-                    );
-                }
+                verify_moved_shell(target, shell.as_ref(), cx).await;
                 cx.update_window(target, |_, win, _| win.remove_window())
                     .unwrap();
                 settle(cx).await;

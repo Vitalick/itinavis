@@ -23,8 +23,34 @@ impl PointerGrab {
     pub(in crate::tabs) fn start(win: &Window) -> Self {
         let hwnd = native_window(win).unwrap();
         // SAFETY: this test owns the live source window on the current thread.
-        unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd) };
+        unsafe {
+            use windows_sys::Win32::UI::{
+                Input::KeyboardAndMouse::SetCapture, Shell::SetWindowSubclass,
+            };
+            assert_ne!(SetWindowSubclass(hwnd, Some(Self::test_input), 0, 0), 0);
+            SetCapture(hwnd);
+        }
         Self(hwnd)
+    }
+
+    // Showing a preview under the stationary system cursor generates a fresh
+    // WM_MOUSEMOVE with no buttons down. The test drives its own pointer via
+    // GPUI, so keep that unrelated move out of the captured source window.
+    unsafe extern "system" fn test_input(
+        hwnd: HWND,
+        message: u32,
+        keys: usize,
+        position: isize,
+        _: usize,
+        _: usize,
+    ) -> isize {
+        use windows_sys::Win32::UI::{Shell::DefSubclassProc, WindowsAndMessaging::WM_MOUSEMOVE};
+        const MK_LBUTTON: usize = 1;
+        if message == WM_MOUSEMOVE && keys & MK_LBUTTON == 0 {
+            return 0;
+        }
+        // SAFETY: forward the original message within the subclass callback.
+        unsafe { DefSubclassProc(hwnd, message, keys, position) }
     }
 
     #[track_caller]
@@ -50,6 +76,7 @@ impl Drop for PointerGrab {
         // SAFETY: release only the capture established by this test.
         unsafe {
             use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture};
+            windows_sys::Win32::UI::Shell::RemoveWindowSubclass(self.0, Some(Self::test_input), 0);
             if GetCapture() == self.0 {
                 ReleaseCapture();
             }

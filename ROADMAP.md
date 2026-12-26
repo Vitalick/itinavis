@@ -60,7 +60,7 @@ Dragging a pane by its numbered handle currently shows the same miniature even o
 
 **Verification.** Open two windows. In the first, set up two panes, open three tabs in one pane and activate the middle tab. Drag that pane outside, over the second window and back out. The full window should give way to the miniature and then reappear. Release outside. Only one new window should remain, with all three tabs in one pane and the middle tab active.
 
-- [x] Windows - 0.6.3, `detach_pane_after_crossing_another_window` preserved all three tabs, the middle active tab and the selection after returning over a second window. Escape and edge docking passed.
+- [x] Windows - 0.6.3, `detach_pane_after_crossing_another_window` preserved all three tabs, the middle active tab and the selection after returning over a second window. Escape and edge docking passed. After both detaching and docking, the original SSH shell in a local Docker container accepted a command and returned the variable set before the move.
 - [x] Linux - 0.6.3, `detach_pane_after_crossing_another_window` passed under X11 in Docker. The preview followed the pointer, returned to a miniature and reopened. Escape and release both passed.
 - [ ] macOS - in 0.6.3, check that AppKit keeps mouse capture during the two-window drag above. Cancel with **Esc**, repeat and release outside. Check the middle tab, selection and live terminal.
 
