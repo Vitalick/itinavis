@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) |
+| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) **IN PROGRESS** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.3 - Tabs, commands and search in panes
 
+**IN PROGRESS**
+
 ### Reduce the height of the tab strip
+
+**IN PROGRESS**
 
 Give each pane more room for content by reducing the vertical padding above and below the tab labels. Keep titles, status indicators and recipient underlines legible.
 
@@ -27,6 +31,8 @@ Give each pane more room for content by reducing the vertical padding above and 
 
 ### Account for privilege badges when collapsing status labels to dots
 
+**IN PROGRESS**
+
 The strip currently uses one width threshold for all tabs. An extra `ROOT` or `SUDO` badge leaves less room for the title, so the status badge collapses too late.
 
 Decide when to replace `SSH`, `LOCAL` or another status label with a colored dot separately for each tab. Account for the actual width of the privilege badge and its spacing. Keep `ROOT` or `SUDO` readable and restore the full status label when there is room again. Preserve the current threshold on tabs without a privilege badge.
@@ -34,6 +40,8 @@ Decide when to replace `SSH`, `LOCAL` or another status label with a colored dot
 **Verification.** Open two equally wide SSH tabs with the same title, one with `ROOT` and one without. Narrow the pane gradually. The `SSH` label should turn into a dot on the `ROOT` tab first. Widen the pane and check that both labels return. Repeat with two SFTP tabs, one with `SUDO` and one without.
 
 ### Compact pane handle and drag cursor
+
+**IN PROGRESS**
 
 Fit the pane number and grip into the shorter strip. Keep the number readable and let users drag the pane by either part of the handle. One option is to make the grip dots translucent and overlap them slightly with the number.
 
