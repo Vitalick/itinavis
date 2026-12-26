@@ -162,7 +162,7 @@ async fn opens_only_the_exact_asset_map_and_selects_it_automatically(cx: &mut Te
             if mode != Mode::Both {
                 let shown = p.text.web.editor.clone().unwrap();
                 pane.update(cx, |p, cx| p.find_text(win, cx));
-                assert!(shown.read(cx).search_activation_revision() > 0);
+                assert_eq!(pane.read(cx).text.find.as_ref().unwrap().editor, shown);
             }
         })
         .unwrap();

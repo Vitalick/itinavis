@@ -1,6 +1,6 @@
 use super::*;
-use crate::search_bar::{SearchBar, SearchEvent, Source};
 use itinavis_terminal::history::History;
+use itinavis_viewer_ui::search_bar::{SearchBar, SearchEvent, Source};
 
 #[derive(Default)]
 pub(super) struct Search {
@@ -17,6 +17,30 @@ impl Shell {
 
     pub(crate) fn find_shortcut(mac: bool) -> &'static str {
         if mac { "Ctrl+F" } else { "Ctrl+Shift+F" }
+    }
+
+    pub(crate) fn find_open(&self) -> bool {
+        self.search.visible && !self.locked()
+    }
+
+    pub(crate) fn toggle_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.find_open() {
+            self.close_search(win, cx);
+        } else {
+            self.open_search(win, cx);
+        }
+    }
+
+    fn close_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.search.visible = false;
+        self.search.refresh = None;
+        self.search.snapshot = History::default();
+        if let Some(bar) = &self.search.bar {
+            bar.update(cx, |bar, _| bar.suspend());
+        }
+        win.focus(&self.focus, cx);
+        gpui_kit::App::notify(cx, self.owner.entity_id());
+        cx.notify();
     }
 
     pub(crate) fn open_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -38,13 +62,7 @@ impl Shell {
                         return;
                     }
                     match event {
-                        SearchEvent::Close => {
-                            shell.search.visible = false;
-                            shell.search.refresh = None;
-                            shell.search.snapshot = History::default();
-                            bar.update(cx, |bar, _| bar.suspend());
-                            win.focus(&shell.focus, cx);
-                        }
+                        SearchEvent::Close => shell.close_search(win, cx),
                         SearchEvent::Results { reveal: true } => {
                             if let Some(hit) = bar.read(cx).current() {
                                 let before = shell.parser.screen().scrollback();
@@ -68,7 +86,8 @@ impl Shell {
             }
         }
         let bar = self.search.bar.as_ref().unwrap();
-        bar.update(cx, |bar, cx| bar.open(None, false, win, cx));
+        bar.update(cx, |bar, cx| bar.open(false, win, cx));
+        gpui_kit::App::notify(cx, self.owner.entity_id());
         cx.notify();
     }
 

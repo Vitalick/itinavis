@@ -57,8 +57,6 @@ editor:
     zero_results: "0 results"
     no_matches: "No matches found"
     pattern: "Regular expression"
-    regex: "Find regex"
-    regex_replace: "Replace all by regex"
     replace_limit: "Replacement exceeds the editor limit. Text unchanged."
     replacements: "Replacements"
     preview: "Replacement preview"

@@ -312,11 +312,54 @@ impl MenuState {
 }
 
 impl Workspace {
+    fn find_shortcut(&self, cx: &App) -> &'static str {
+        if self.preview.is_none()
+            && self
+                .files
+                .get(&self.active)
+                .is_some_and(|slot| slot.terminal_tab)
+        {
+            Shell::find_shortcut(cx.platform_info().is_mac())
+        } else {
+            "Ctrl+F"
+        }
+    }
+
+    pub(crate) fn toggle_find(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = &self.preview {
+            if view.editing {
+                if let Some(editor) = &self.editor {
+                    editor.update(cx, |ed, cx| ed.toggle_search(false, win, cx));
+                }
+            } else {
+                view.pane.update(cx, |pane, cx| pane.toggle_find(win, cx));
+            }
+        } else if let Some(shell) = self
+            .shell()
+            .filter(|_| self.files[&self.active].terminal_tab)
+        {
+            shell.update(cx, |s, cx| s.toggle_search(win, cx));
+        } else {
+            self.perform(Item::FindText, win, cx);
+        }
+    }
+
     fn checked(&self, cmd: Item, cx: &App) -> bool {
         if !self.files.contains_key(&self.active) {
             return false;
         }
         match cmd {
+            Item::FindText => match &self.preview {
+                Some(view) if view.editing => self
+                    .editor
+                    .as_ref()
+                    .is_some_and(|ed| ed.read(cx).find_open(cx)),
+                Some(view) => view.pane.read(cx).find_open(),
+                None => {
+                    self.files[&self.active].terminal_tab
+                        && self.shell().is_some_and(|s| s.read(cx).find_open())
+                }
+            },
             Item::Hidden => self.tab_options(self.active).show_hidden,
             Item::Brackets => self.tab_options(self.active).brackets,
             Item::Branch => self.active_pane(cx).branch_view(),
@@ -912,15 +955,7 @@ impl Workspace {
                         continue;
                     }
                     let key = match cmd {
-                        Item::FindText
-                            if self
-                                .files
-                                .get(&self.active)
-                                .is_some_and(|slot| slot.terminal_tab) =>
-                        {
-                            Shell::find_shortcut(cx.platform_info().is_mac())
-                        }
-                        Item::FindText => "Ctrl+F",
+                        Item::FindText => self.find_shortcut(cx),
                         Item::ReplaceText => "Ctrl+R",
                         _ => row.shortcut(self.settings.legacy_pane_keys),
                     };
@@ -1128,10 +1163,21 @@ impl Workspace {
         let title = label("window.new");
         let file_button = |id: &'static str, item: Item| {
             let reason = self.reason(item, cx);
-            let title = label(item.label());
-            let shortcut = itinavis::shortcut(item.shortcut(self.settings.legacy_pane_keys));
+            let files = item == Item::FindText
+                && self.preview.is_none()
+                && !self.files[&self.active].terminal_tab;
+            let title = label(if files {
+                Item::Search.label()
+            } else {
+                item.label()
+            });
+            let shortcut = itinavis::shortcut(if item == Item::FindText {
+                self.find_shortcut(cx)
+            } else {
+                item.shortcut(self.settings.legacy_pane_keys)
+            });
             let mut tip = format!("{title}  {shortcut}");
-            if item == Item::Search {
+            if files {
                 tip.push_str(&format!(" · {}", itinavis::shortcut("Alt+F7")));
             }
             if let Some(reason) = reason {
@@ -1145,7 +1191,13 @@ impl Workspace {
                 .accessibility_label(title)
                 .tooltip(tip)
                 .disabled(reason.is_some())
-                .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)))
+                .on_click(cx.listener(move |w, _, win, cx| {
+                    if item == Item::FindText {
+                        w.toggle_find(win, cx)
+                    } else {
+                        w.perform(item, win, cx)
+                    }
+                }))
         };
         div()
             .flex()
@@ -1158,8 +1210,14 @@ impl Workspace {
             .when(!self.files.is_empty(), |d| {
                 self.render_pinned_commands(d, variant, cx)
             })
-            .when(!self.files.is_empty() && Item::Search.available(), |d| {
-                d.child(file_button("search.files", Item::Search).icon(IconName::Search))
+            .when(!self.files.is_empty() && Item::FindText.available(), |d| {
+                let active = self.checked(Item::FindText, cx);
+                d.child(
+                    file_button("search.files", Item::FindText)
+                        .icon(IconName::Search)
+                        .selected(active)
+                        .toggled(active),
+                )
             })
             .when(!self.files.is_empty() && Item::Quick.available(), |d| {
                 let active = self.checked(Item::Quick, cx);

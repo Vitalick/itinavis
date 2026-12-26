@@ -1,21 +1,21 @@
 //! One retained bar per tab. Matches are UTF-8 byte ranges in a snapshot,
 //! independent of the visible selection used to reveal the current hit.
 use super::*;
-use gpui_kit::component::input::TextareaState;
-pub(crate) use matches::Source;
-use matches::{Change, Query, Span};
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use matches::Query;
+pub use matches::{Change, Source, Span};
 use std::collections::BTreeSet;
 
 mod matches;
 mod view;
 
-pub(crate) enum SearchEvent {
+pub enum SearchEvent {
     Results { reveal: bool },
     Replace(Change),
     Close,
 }
 
-pub(crate) struct SearchBar {
+pub struct SearchBar {
     field: Entity<TextareaState>,
     replacement: Option<Entity<TextareaState>>,
     terminal: bool,
@@ -37,7 +37,7 @@ pub(crate) struct SearchBar {
 impl EventEmitter<SearchEvent> for SearchBar {}
 
 impl SearchBar {
-    pub(crate) fn new(
+    pub fn new(
         source: Source,
         terminal: bool,
         writable: bool,
@@ -95,18 +95,9 @@ impl SearchBar {
         }
     }
 
-    pub(crate) fn open(
-        &mut self,
-        regex: Option<bool>,
-        replace: bool,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(regex) = regex {
-            self.query.regex = regex;
-            self.expanded = replace && self.replacement.is_some();
-            self.refresh(cx);
-        }
+    pub fn open(&mut self, replace: bool, win: &mut Window, cx: &mut Context<Self>) {
+        self.expanded = replace && self.replacement.is_some();
+        self.refresh_preview(cx);
         let field = self.field.clone();
         field.update(cx, |s, cx| {
             s.focus(win, cx);
@@ -115,27 +106,61 @@ impl SearchBar {
         cx.notify();
     }
 
-    pub(crate) fn source(&self) -> &Source {
+    pub fn replacing(&self) -> bool {
+        self.expanded
+    }
+
+    pub fn decorations(&self, cx: &App) -> Vec<gpui_kit::base::input::RangeDecoration> {
+        use gpui_kit::base::input::{RangeDecoration, RangeDecorationStyle};
+        let mut hits = Vec::new();
+        for hit in self.hits() {
+            let current = self.current() == Some(hit);
+            let excluded = self.excluded(hit);
+            let mark = RangeDecoration::new(hit.clone());
+            if !excluded {
+                let fill = if current {
+                    cx.theme().primary.opacity(0.42)
+                } else {
+                    cx.theme().warning.opacity(0.32)
+                };
+                hits.push(
+                    mark.clone()
+                        .with_color(fill)
+                        .with_style(RangeDecorationStyle::Fill),
+                );
+            }
+            if current || excluded {
+                hits.push(mark.with_color(if excluded {
+                    cx.theme().muted_foreground
+                } else {
+                    cx.theme().primary
+                }));
+            }
+        }
+        hits
+    }
+
+    pub fn source(&self) -> &Source {
         &self.source
     }
-    pub(crate) fn suspend(&mut self) {
+    pub fn suspend(&mut self) {
         self.task = None;
         self.hits = Arc::default();
         self.source = Source::default();
         self.query.selection_only = false;
         self.pending_step = None;
     }
-    pub(crate) fn hits(&self) -> &[Span] {
+    pub fn hits(&self) -> &[Span] {
         &self.hits
     }
-    pub(crate) fn current(&self) -> Option<&Span> {
+    pub fn current(&self) -> Option<&Span> {
         self.hits.get(self.current)
     }
-    pub(crate) fn excluded(&self, hit: &Span) -> bool {
+    pub fn excluded(&self, hit: &Span) -> bool {
         self.excluded.contains(&hit.start)
     }
 
-    pub(crate) fn update_source(&mut self, source: Source, reveal: bool, cx: &mut Context<Self>) {
+    pub fn update_source(&mut self, source: Source, reveal: bool, cx: &mut Context<Self>) {
         if source.language.is_none() {
             self.query.scope = Default::default();
         }
@@ -199,7 +224,7 @@ impl SearchBar {
         }));
     }
 
-    pub(crate) fn navigate(&mut self, previous: bool, cx: &mut Context<Self>) {
+    pub fn navigate(&mut self, previous: bool, cx: &mut Context<Self>) {
         let n = self.hits.len();
         if n == 0 {
             if self.task.is_some() {
@@ -279,7 +304,7 @@ impl SearchBar {
         }));
     }
 
-    pub(crate) fn replacement_preview(&self) -> Option<(Span, String)> {
+    pub fn replacement_preview(&self) -> Option<(Span, String)> {
         let hit = self.current()?;
         if !self.expanded || !self.preview.as_ref()?.uses_capture {
             return None;
@@ -326,7 +351,7 @@ impl SearchBar {
         cx.notify();
     }
 
-    pub(crate) fn applied(&mut self, change: &Change, cx: &mut Context<Self>) {
+    pub fn applied(&mut self, change: &Change, cx: &mut Context<Self>) {
         self.anchor = change.edits.last().unwrap().1.end;
         self.source.text = change.text.clone();
         for r in &mut self.source.selection {

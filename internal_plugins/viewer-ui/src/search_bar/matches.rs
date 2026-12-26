@@ -1,12 +1,12 @@
+use crate::{SearchRegion, search_regions};
 use gpui_kit::SharedString;
-use itinavis_viewer_ui::{SearchRegion, search_regions};
 use regex::{Regex, RegexBuilder};
 use std::{
     ops::Range,
     time::{Duration, Instant},
 };
 
-pub(crate) type Span = Range<usize>;
+pub type Span = Range<usize>;
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub(super) struct Query {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Source {
+pub struct Source {
     pub text: SharedString,
     pub language: Option<&'static str>,
     pub selection: Vec<Span>,
@@ -283,7 +283,7 @@ fn preserve_case(found: &str, value: String) -> String {
     }
 }
 
-pub(crate) struct Change {
+pub struct Change {
     pub(super) uses_capture: bool,
     pub text: SharedString,
     // Byte ranges in the original document and in the replacement result.

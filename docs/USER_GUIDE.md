@@ -196,11 +196,19 @@ Choose an installed monospace font with programming ligatures, such as Cascadia 
 
 ### Find and replace text
 
-Open an editable text file with **F4**. To try the example, use a draft containing `Smith, Ana`.
+**Find text in Preview**
+
+1. Open a text file with **F3** or type `item42` in a draft and choose **Preview** without saving.
+2. Click **Find** on the preview toolbar, click the magnifying glass at the top right or press **Ctrl+F** (**⌘F** on Mac). Enable **Regular expression** and enter `item[0-9]+`.
+3. Check that `item42` is highlighted and the match number appears beside the query. Use **F3** and **Shift+F3** to navigate. Tables and trees show the visible data as text during search. Click either magnifying glass to close search. The file stays unchanged.
+
+**Replace text in the editor**
+
+Open an editable text file with **F4**. Use **Find** and **Replace** on the toolbar or under **More** to switch modes without losing the query or options. Click the active button again to close both rows. To try the example, use a draft containing `Smith, Ana`.
 
 1. Select the part to search, or leave the selection empty for the entire file. Choose **Edit > Find** (**Ctrl+F**, **⌘F** on Mac). To open the replacement row, click the arrow on the left or choose **Edit > Replace** (**Ctrl+R**, **⌘R** on Mac). Replacement is available only in a writable editor.
 2. If you selected text, open **Filter search results** and enable **Search in selection** to keep the original boundaries while navigating. For recognized languages the menu also offers **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** or **Except comments and string literals**.
-3. Use **Match case**, **Whole words** or **Insert newline** as needed. For the example, enable **Regular expression** and enter `(\w+), (\w+)`. **Find regex** and **Replace all by regex** open the same bar with regex enabled.
+3. Use **Match case**, **Whole words** or **Insert newline** as needed. For the example, enable **Regular expression** and enter `(\w+), (\w+)`.
 4. Enter `$2 $1` in **Replacement text**. The preview next to `Smith, Ana` shows `Ana Smith`. The document stays unchanged. Press **F3** for the next match or **Shift+F3** for the previous one. In the search field, **Enter** and **Shift+Enter** also work. The preview appears only for replacements that reference a capture group.
 5. Check the number on **Replace all**. It counts only matches that will change. Choose **Exclude this match** to skip a result or **Include this match** to restore it.
 6. Choose **Replace** or **Replace all**. Check that the name reads `Ana Smith`. Close search with **Esc** and use **Undo** to restore the previous text in one step.
@@ -241,7 +249,7 @@ Windows options include PowerShell, CMD and WSL when installed. Unix supports lo
 ### Search terminal output
 
 1. Open a local or SSH terminal with output to search. You can select text before opening the search bar or while it is open.
-2. Choose **Edit > Find** or press **Ctrl+Shift+F** (**⌘F** on Mac). The magnifying glass in the terminal header and **Find in terminal history** in the context menu open the same search.
+2. Choose **Edit > Find** or press **Ctrl+Shift+F** (**⌘F** on Mac). The magnifying glasses in the terminal header and at the top right and **Find in terminal history** in the context menu open the same search.
 3. Type a word such as `warning`. **Filter search results** switches between **All output** and **Search in selection**. **Insert newline** works in plain text and **Regular expression** modes.
 4. The counter shows the current match and total. Use ↓ or **F3** for the next match and ↑ or **Shift+F3** for the previous one. Only matches entirely inside the selection count when the filter is on. Switch to **All output** to include scrollback. **Enter** and **Shift+Enter** in the search field and the terminal shortcuts **Ctrl+F3** and **Ctrl+Shift+F3** still work. With **0 results**, the arrows are disabled. An invalid expression shows a separate error.
 5. Press **Esc**. The terminal has focus again and the command you were typing is unchanged.
@@ -582,7 +590,7 @@ You need a plugin that adds a sidebar section. In **Settings > Plugins**, enable
 
 On Windows and Linux, **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. In **File > Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
-The magnifying glass at the top right of the window opens **Find files**. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
+The magnifying glass at the top right follows **Edit > Find**. It opens **Find files** in a folder, searches output in a terminal and searches the document in Preview or Edit. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
 
 The optional top toolbar takes up space only when you add buttons to it. The server list is on the left. Use **F3** for the viewer and **Ctrl+Q** for quick preview.
 

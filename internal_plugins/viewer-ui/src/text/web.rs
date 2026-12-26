@@ -235,6 +235,7 @@ impl WebPreview {
                         .label(brief)
                         .tooltip(format!("{name} · {}", display_name(&source.name)))
                         .on_click(cx.listener(|pane, _, _, cx| {
+                            pane.dismiss_find(cx);
                             pane.text.web.set_mapped_source_visible(true);
                             pane.remember_mode(None, cx);
                             cx.notify();
@@ -327,7 +328,7 @@ impl WebPreview {
             self.editor = Some(cx.new(|cx| {
                 let mut editor = EditorState::new(win, cx)
                     .line_number(true)
-                    .searchable(true)
+                    .searchable(false)
                     .soft_wrap(true)
                     .default_value(body.to_owned());
                 if let Some(language) = language {

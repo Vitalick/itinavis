@@ -16,7 +16,6 @@ enum Tool {
     Redo,
     Wrap,
     Find,
-    Regex,
     Replace,
     Original,
     Current,
@@ -38,8 +37,7 @@ impl Tool {
             Redo => ("editor.redo", Icon::Redo2, Some("Ctrl+Y")),
             Wrap => ("editor.wrap", Icon::TextWrap, None),
             Find => ("common.find", Icon::Search, Some("Ctrl+F")),
-            Regex => ("editor.search.regex", Icon::Regex, None),
-            Replace => ("editor.search.regex_replace", Icon::Replace, None),
+            Replace => ("editor.search.replace", Icon::Replace, Some("Ctrl+R")),
             Original => ("editor.versions.base", Icon::FileDiff, None),
             Current => ("editor.versions.current", Icon::FileClock, None),
             Close => ("editor.close", Icon::X, None),
@@ -51,17 +49,23 @@ impl Tool {
             Preview | Edit => 0,
             New | Open | Save | SaveAs => 1,
             Undo | Redo | Wrap => 2,
-            Find | Regex | Replace => 3,
+            Find | Replace => 3,
             Original | Current => 4,
             Close => 5,
         }
     }
 
-    fn checked(self, docs: &Documents) -> Option<bool> {
+    fn checked(self, docs: &Documents, cx: &App) -> Option<bool> {
         let tab = &docs.tabs[docs.active];
         match self {
             Preview => Some(docs.preview.is_some()),
             Edit => Some(docs.preview.is_none()),
+            Find => Some(docs.find_open(cx)),
+            Replace => Some(
+                tab.search
+                    .as_ref()
+                    .is_some_and(|s| s.bar.read(cx).replacing()),
+            ),
             Wrap => Some(tab.wrap),
             Original | Current => Some(
                 tab.compare
@@ -97,7 +101,7 @@ impl Tool {
 // Reserve the overflow button until the whole strip fits.
 fn tools(width: f32, writable: bool, has_file: bool) -> (Vec<Tool>, Vec<Tool>) {
     let order = [
-        New, Open, Save, SaveAs, Undo, Redo, Wrap, Find, Regex, Replace, Original, Current,
+        New, Open, Save, SaveAs, Undo, Redo, Wrap, Find, Replace, Original, Current,
     ];
     order
         .into_iter()
@@ -112,7 +116,7 @@ fn tools(width: f32, writable: bool, has_file: bool) -> (Vec<Tool>, Vec<Tool>) {
                     New | Open => 22.,
                     SaveAs => 25.,
                     Wrap => 29.,
-                    Regex | Replace => 34.,
+                    Replace => 34.,
                     Original | Current => 56.,
                     _ => unreachable!(),
                 }
@@ -155,7 +159,7 @@ impl Documents {
                 }
                 cx.notify();
             }
-            Find | Regex | Replace => self.open_search(tool != Find, tool == Replace, win, cx),
+            Find | Replace => self.toggle_search(tool == Replace, win, cx),
             Original | Current => self.compare(tool == Current, win, cx),
             Close => {
                 if self.close(false, win, cx) {
@@ -167,7 +171,7 @@ impl Documents {
 
     fn tool_button(&self, tool: Tool, width: f32, cx: &Context<Self>) -> Button {
         let (key, icon, _) = tool.spec();
-        let checked = tool.checked(self);
+        let checked = tool.checked(self, cx);
         let mode = matches!(tool, Preview | Edit);
         let show_label = (mode && width >= 44.)
             || matches!(tool, Original | Current)
@@ -211,7 +215,11 @@ impl Documents {
                 .child(self.tool_button(Preview, width, cx))
                 .child(self.tool_button(Edit, width, cx));
         }
-        if self.preview.is_none() {
+        if let Some(preview) = &self.preview {
+            if preview.read(cx).can_find_text() {
+                row = row.child(self.tool_button(Find, width, cx));
+            }
+        } else {
             let (visible, hidden) = tools(width, tab.writable(), tab.doc.file().is_some());
             let mut last = None;
             for tool in visible {
@@ -247,7 +255,7 @@ impl Documents {
                             menu = menu.item(
                                 PopupMenuItem::new(tool.hint(cx))
                                     .icon(tool.spec().1)
-                                    .when_some(tool.checked(docs), |item, on| item.checked(on))
+                                    .when_some(tool.checked(docs, cx), |item, on| item.checked(on))
                                     .disabled(tool.disabled(docs))
                                     .on_click(move |_, win, cx| {
                                         let _ =

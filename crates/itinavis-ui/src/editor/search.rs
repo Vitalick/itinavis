@@ -1,6 +1,6 @@
 use super::*;
-use crate::search_bar::{SearchBar, SearchEvent, Source};
-use gpui_kit::base::input::{RangeDecoration, RangeDecorationCollection, RangeDecorationStyle};
+use gpui_kit::base::input::RangeDecorationCollection;
+use itinavis_viewer_ui::search_bar::{SearchBar, SearchEvent, Source};
 
 pub(super) struct EditorSearch {
     pub(super) bar: Entity<SearchBar>,
@@ -124,13 +124,44 @@ impl Documents {
             && self.tabs.get(self.active).is_some_and(EditorTab::writable)
     }
 
+    pub(crate) fn find_open(&self, cx: &App) -> bool {
+        if let Some(preview) = &self.preview {
+            return preview.read(cx).find_open();
+        }
+        self.tabs[self.active]
+            .search
+            .as_ref()
+            .is_some_and(|s| !s.bar.read(cx).replacing())
+    }
+
+    pub(crate) fn toggle_search(
+        &mut self,
+        replace: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(preview) = &self.preview {
+            if !replace {
+                preview.update(cx, |p, cx| p.toggle_find(win, cx));
+            }
+        } else if self.tabs[self.active]
+            .search
+            .as_ref()
+            .is_some_and(|s| s.bar.read(cx).replacing() == replace)
+        {
+            self.close_search(win, cx);
+        } else {
+            self.menu_search(replace, win, cx);
+        }
+    }
+
     pub(crate) fn menu_search(&mut self, replace: bool, win: &mut Window, cx: &mut Context<Self>) {
         if let Some(preview) = &self.preview {
             if !replace {
                 preview.update(cx, |pane, cx| pane.find_text(win, cx));
             }
         } else if !replace || self.can_replace() {
-            self.open_search(false, replace, win, cx);
+            self.open_search(replace, win, cx);
         }
     }
 
@@ -167,7 +198,7 @@ impl Documents {
         if !mods.alt && mods.secondary(cx) {
             match key.key.as_str() {
                 "f" => {
-                    self.open_search(false, mods.shift, win, cx);
+                    self.open_search(mods.shift, win, cx);
                     return true;
                 }
                 "r" if !mods.shift => {
@@ -175,7 +206,7 @@ impl Documents {
                     return true;
                 }
                 "h" if !cx.platform_info().is_mac() => {
-                    self.open_search(false, true, win, cx);
+                    self.open_search(true, win, cx);
                     return true;
                 }
                 _ => {}
@@ -205,13 +236,7 @@ impl Documents {
         }
     }
 
-    pub(super) fn open_search(
-        &mut self,
-        regex: bool,
-        replace: bool,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn open_search(&mut self, replace: bool, win: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.preview.is_some() || win.has_active_dialog(cx) {
             return;
         }
@@ -232,15 +257,14 @@ impl Documents {
             let source = tab.source(&input, cx);
             let bar = cx.new(|cx| SearchBar::new(source, false, writable, win, cx));
             cx.subscribe_in(&bar, win, Self::search_event).detach();
+            cx.observe(&bar, |_, _, cx| cx.notify()).detach();
             let marks = input.update(cx, |s, cx| {
                 s.create_range_decorations_collection(Vec::new(), cx)
             });
             tab.search = Some(EditorSearch { input, bar, marks });
         }
         let search = tab.search.as_ref().unwrap();
-        search
-            .bar
-            .update(cx, |bar, cx| bar.open(Some(regex), replace, win, cx));
+        search.bar.update(cx, |bar, cx| bar.open(replace, win, cx));
         cx.notify();
     }
 
@@ -264,31 +288,7 @@ impl Documents {
         match event {
             SearchEvent::Close if self.active == ix => self.close_search(win, cx),
             SearchEvent::Results { reveal } => {
-                let mut hits = Vec::new();
-                for hit in state.hits() {
-                    let current = state.current() == Some(hit);
-                    let excluded = state.excluded(hit);
-                    let mark = RangeDecoration::new(hit.clone());
-                    if !excluded {
-                        let fill = if current {
-                            cx.theme().primary.opacity(0.42)
-                        } else {
-                            cx.theme().warning.opacity(0.32)
-                        };
-                        hits.push(
-                            mark.clone()
-                                .with_color(fill)
-                                .with_style(RangeDecorationStyle::Fill),
-                        );
-                    }
-                    if current || excluded {
-                        hits.push(mark.with_color(if excluded {
-                            cx.theme().muted_foreground
-                        } else {
-                            cx.theme().primary
-                        }));
-                    }
-                }
+                let hits = state.decorations(cx);
                 let range = state.current().cloned();
                 tab.search.as_ref().unwrap().marks.set(hits, cx);
                 input.update(cx, |s, cx| {

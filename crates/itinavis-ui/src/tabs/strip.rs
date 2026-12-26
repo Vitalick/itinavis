@@ -1121,6 +1121,26 @@ impl Workspace {
                                 .bg(cx.theme().sidebar)
                                 .text_xs()
                                 .child(div().flex_1().child(label("common.preview")))
+                                .when(link.pane.read(cx).can_find_text(), |d| {
+                                    let active = link.pane.read(cx).find_open();
+                                    d.child(
+                                        Button::new("preview-find")
+                                            .ghost()
+                                            .small()
+                                            .icon(IconName::Search)
+                                            .selected(active)
+                                            .toggled(active)
+                                            .accessibility_label(label("common.find"))
+                                            .tooltip(format!(
+                                                "{}  {}",
+                                                label("common.find"),
+                                                itinavis::shortcut("Ctrl+F")
+                                            ))
+                                            .on_click(
+                                                cx.listener(|w, _, win, cx| w.toggle_find(win, cx)),
+                                            ),
+                                    )
+                                })
                                 .when(self.editor.is_some(), |d| {
                                     d.child(
                                         Button::new("preview-documents")

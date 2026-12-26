@@ -1,6 +1,7 @@
 mod backdrop;
 mod media;
 mod preview_pane;
+pub mod search_bar;
 mod text;
 use gpui_kit::prelude::FluentBuilder;
 use itinavis_ui_components::Button;

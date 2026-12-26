@@ -44,7 +44,10 @@ pub(super) async fn check(
             } else {
                 win.input("Smith, Ana\nBrooks, Alice\nSato, Ken\nReed, Denis", cx);
                 win.render_frame(cx);
-                win.click("editor.search.regex_replace", cx);
+                win.click("editor.search.replace", cx);
+                win.render_frame(cx);
+                win.click("search-regex", cx);
+                win.click("search-query", cx);
                 win.render_frame(cx);
                 win.input(r"(\w+), (\w+)", cx);
                 win.click("search-replacement", cx);

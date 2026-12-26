@@ -26,6 +26,81 @@ async fn search_window(
 }
 
 #[gpui_kit::test]
+async fn search_follows_the_unsaved_draft_and_toggles_modes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, owner) = search_window(cx, folder, 1640., 940.).await;
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        owner.update(cx, |w, cx| w.edit_document(true, win, cx));
+        win.render_frame(cx);
+        win.input("item42", cx);
+        win.render_frame(cx);
+        win.click("editor.preview", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("search.files", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("search-expand").is_none());
+        win.click("search-regex", cx);
+        win.click("search-query", cx);
+        win.input("item[0-9]+", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        for id in ["search.files", "editor.find", "search-regex"] {
+            assert_eq!(win.find(id).checked(), Some(true), "{id}");
+        }
+        assert_eq!(win.find("search-count").label(), Some("1/1"));
+        win.click("editor.find", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("search-bar").is_none());
+        win.click("editor.edit", cx);
+    })
+    .unwrap();
+    for (action, find, replace) in [
+        ("editor.find", true, false),
+        ("search-regex", true, false),
+        ("editor.search.replace", false, true),
+        ("search-expand", true, false),
+        ("editor.search.replace", false, true),
+        ("editor.search.replace", false, false),
+        ("search.files", true, false),
+        ("editor.find", false, false),
+    ] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(action, cx);
+            win.render_frame(cx);
+            assert_eq!(win.find("editor.find").checked(), Some(find), "{action}");
+            assert_eq!(win.find("search.files").checked(), Some(find), "{action}");
+            assert_eq!(
+                win.find("editor.search.replace").checked(),
+                Some(replace),
+                "{action}"
+            );
+            assert_eq!(win.try_find("search-replacement").is_some(), replace);
+            assert_eq!(win.try_find("search-query").is_some(), find || replace);
+            if replace {
+                assert_eq!(win.find("search-regex").checked(), Some(true));
+            }
+            let docs = owner.read(cx).editor.as_ref().unwrap().read(cx);
+            assert_eq!(docs.tabs[0].input.read(cx).value().as_str(), "item42");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn literal_replacements_count_changes_without_a_tooltip(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {

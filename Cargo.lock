@@ -5319,6 +5319,7 @@ dependencies = [
  "itinavis-files",
  "itinavis-ui-components",
  "itinavis-viewer",
+ "regex",
  "syntect",
  "two-face",
 ]

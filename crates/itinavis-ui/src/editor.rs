@@ -177,6 +177,7 @@ impl Workspace {
                 cx.notify();
             })
             .detach();
+            cx.observe(&editor, |_, _, cx| cx.notify()).detach();
             self.editor = Some(editor.clone());
             editor
         };
@@ -262,12 +263,14 @@ impl Documents {
             let body = tab.input.read(cx).value();
             let file = tab.doc.file().cloned();
             let name = tab.title();
-            self.preview = Some(cx.new(|cx| {
+            let preview = cx.new(|cx| {
                 let mut pane = PreviewPane::new(Arc::default());
                 pane.configure(self.rules.clone());
                 pane.show_draft(file, name, body, cx);
                 pane
-            }));
+            });
+            cx.observe(&preview, |_, _, cx| cx.notify()).detach();
+            self.preview = Some(preview);
         }
         cx.notify();
     }

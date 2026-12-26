@@ -284,6 +284,8 @@ impl SearchBar {
                         div()
                             .id("search-count")
                             .test_support()
+                            .role(Role::Status)
+                            .aria_label(count.clone())
                             .text_xs()
                             .whitespace_nowrap()
                             .when(no_matches, |d| d.text_color(cx.theme().danger))

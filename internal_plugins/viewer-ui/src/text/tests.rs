@@ -47,15 +47,27 @@ async fn read_only_text_accepts_menu_and_platform_find(cx: &mut gpui_kit::TestAp
             let editor = pane.read(cx).text.editor.clone().unwrap();
             win.focus(&editor.focus_handle(cx), cx);
             win.render_frame(cx);
-            let previous = editor.read(cx).search_activation_revision();
             win.press(shortcut, cx);
+            win.render_frame(cx);
             assert!(
-                editor.read(cx).search_activation_revision() > previous,
+                pane.read(cx).find_open(),
                 "{shortcut} did not open search on {os:?}"
             );
-            let previous = editor.read(cx).search_activation_revision();
+            assert!(win.find("search-query").visible());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            let editor = pane.read(cx).text.editor.clone().unwrap();
+            assert!(!pane.read(cx).find_open());
             pane.update(cx, |p, cx| p.find_text(win, cx));
-            assert!(editor.read(cx).search_activation_revision() > previous);
+            assert!(pane.read(cx).find_open());
             assert_eq!(editor.read(cx).value().as_str(), "one two one");
         })
         .unwrap();

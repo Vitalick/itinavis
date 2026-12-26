@@ -873,6 +873,8 @@ impl Workspace {
                             .small()
                             .ghost()
                             .disabled(shell.read(cx).locked())
+                            .selected(shell.read(cx).find_open())
+                            .toggled(shell.read(cx).find_open())
                             .icon(assets::IconName::Search)
                             .accessibility_label(label("terminal.history.find"))
                             .tooltip(format!(
@@ -886,7 +888,7 @@ impl Workspace {
                                 if let Some(shell) =
                                     w.files.get(&id).and_then(|slot| slot.shell.clone())
                                 {
-                                    shell.update(cx, |s, cx| s.open_search(win, cx));
+                                    shell.update(cx, |s, cx| s.toggle_search(win, cx));
                                 }
                             })),
                     )

@@ -13,6 +13,7 @@ use itinavis_ui_components::{DropdownMenu, Input};
 use itinavis_viewer::document::{Kind, Row, Style};
 use std::{collections::BTreeSet, path::Path};
 
+mod find;
 mod grid;
 mod syntax;
 pub use syntax::search::{SearchRegion, search_regions};
@@ -162,6 +163,7 @@ pub(super) struct TextPreview {
     source_cursor: usize,
     source_top: usize,
     source_anchor: Option<(usize, f64)>,
+    find: Option<find::PreviewSearch>,
     search: Option<Entity<InputState>>,
     collapsed: BTreeSet<usize>,
     selected_row: Option<usize>,
@@ -270,33 +272,11 @@ impl PreviewPane {
         self.text = state;
     }
 
-    pub fn can_find_text(&self) -> bool {
-        self.text.editor.is_some() && self.can_edit()
-    }
-
-    pub fn find_text(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_find_text() {
-            return;
-        }
-        if self.text.mode == Mode::Formatted
-            && let Some(field) = &self.text.search
-        {
-            field.update(cx, |s, cx| {
-                s.focus(win, cx);
-                s.select_all(win, cx);
-            });
-        } else if let Some(editor) = self
-            .text
-            .web
-            .search_editor(self.text.mode, win, cx)
-            .or(self.text.editor.as_ref())
-        {
-            editor.update(cx, |s, cx| s.open_search(false, cx));
-        }
-    }
-
     /// Escape clears the tree filter first. Once empty, the parent can close the preview.
     pub fn clear_tree_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.close_find(win, cx) {
+            return true;
+        }
         let Some(field) = &self.text.search else {
             return false;
         };
@@ -446,6 +426,7 @@ impl PreviewPane {
     }
 
     fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        self.dismiss_find(cx);
         self.remember_mode(Some(mode), cx);
         if self.text.web.select_generated_source() {
             cx.notify();
@@ -519,7 +500,7 @@ impl PreviewPane {
                 let editor = cx.new(|cx| {
                     let mut state = EditorState::new(win, cx)
                         .line_number(true)
-                        .searchable(true)
+                        .searchable(false)
                         .soft_wrap(true)
                         .default_value(body.clone());
                     if let Some(language) = syntax {
@@ -554,8 +535,10 @@ impl PreviewPane {
                 });
             });
         }
+        let formatted = self.text.find.as_ref().filter(|find| find.formatted);
+        let editor = formatted.map_or(&editor, |find| &find.editor);
         let raw = div().id("preview-body").size_full().child(
-            Editor::new(&editor)
+            Editor::new(editor)
                 .h(relative(1.))
                 .readonly(true)
                 .small()
@@ -581,17 +564,28 @@ impl PreviewPane {
             .text_sm()
             .capture_key_down(cx.listener(|pane, event: &KeyDownEvent, win, cx| {
                 let key = &event.keystroke;
-                if key.key == "f"
+                if key.key == "f3"
+                    && !key.modifiers.alt
+                    && let Some(find) = &pane.text.find
+                {
+                    find.bar
+                        .update(cx, |bar, cx| bar.navigate(key.modifiers.shift, cx));
+                } else if key.key == "escape" && pane.close_find(win, cx) {
+                    // Keep the preview visible when dismissing Find.
+                } else if key.key == "f"
                     && !key.modifiers.shift
                     && !key.modifiers.alt
                     && key.modifiers.secondary(cx)
                 {
                     pane.find_text(win, cx);
-                    win.prevent_default();
-                    cx.stop_propagation();
+                } else {
+                    return;
                 }
+                win.prevent_default();
+                cx.stop_propagation();
             }))
-            .bg(cx.theme().background);
+            .bg(cx.theme().background)
+            .children(self.text.find.as_ref().map(|find| find.bar.clone()));
         if *fallback {
             header = header.child(label("viewer.fallback"));
         }
@@ -726,7 +720,7 @@ impl PreviewPane {
             };
         }
         view = view.child(header).child(modes);
-        if self.text.mode == Mode::Source {
+        if self.text.mode == Mode::Source || formatted.is_some() {
             return view
                 .child(div().flex_1().min_h_0().child(raw))
                 .into_any_element();

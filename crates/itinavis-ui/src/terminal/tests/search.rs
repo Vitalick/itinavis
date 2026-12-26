@@ -47,6 +47,13 @@ async fn terminal_search_is_local_to_the_tab_and_never_writes_to_the_session(
     cx.run_until_parked();
     cx.update_window(t.window, |_, win, cx| {
         win.render_frame(cx);
+        win.click("search.files", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find(("term-search", first)).checked(), Some(true));
+        assert_eq!(win.find("search.files").checked(), Some(true));
+        win.click(("term-search", first), cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("search.files").checked(), Some(false));
         win.click(("term-search", first), cx);
         win.render_frame(cx);
         assert!(win.try_find("search-expand").is_none());

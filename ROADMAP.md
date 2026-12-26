@@ -144,7 +144,7 @@ With **Regular expression** on, disable **Exact match** and use the expression a
 
 ### Make the top-right Find button follow the active pane
 
-**IN PROGRESS**
+**DONE**
 
 The magnifying glass in the top-right corner currently opens **Find files** even while viewing or editing a document and is disabled in terminals. Give it the same search target as **Edit > Find**. Update the action, tooltip, shortcut and pressed state when the active pane, tab or document mode changes.
 
@@ -159,13 +159,13 @@ For text searches, keep the top-right button and the local **Find** button in sy
 
 ### Use the full search bar in text preview
 
-**IN PROGRESS**
+**DONE**
 
 Add **Find** to the **Preview** toolbar. This button, the top-right magnifying glass and **Ctrl+F** (**⌘F** on Mac) should all open the same search bar used in the editor and terminal. Replace the limited preview search with the shared text controls, including **Regular expression**. Highlight matches, show the current match and total count, enable navigation in both directions and report invalid expressions. Keep preview read-only.
 
 ### Toggle Find and Replace in the editor
 
-**IN PROGRESS**
+**DONE**
 
 Keep **Find** and **Replace** on the editor toolbar and in **More** when space is tight. Remove the separate **Find regex** and **Replace all by regex** actions. Use **Regular expression** inside the search field for both modes. Keep **Replace** and **Replace all** inside the bar for applying changes to editable text.
 
