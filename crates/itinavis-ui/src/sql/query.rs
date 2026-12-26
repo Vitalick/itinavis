@@ -46,10 +46,7 @@ pub(super) fn run(path: &Path, sql: &str, limit: usize, stop: &Stop) -> Response
     if sql.len() > MAX_SQL {
         return Err(Failure::Limit);
     }
-    #[cfg(unix)]
-    let path = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
-    #[cfg(not(unix))]
-    let path = path.to_str().ok_or(Failure::File)?.as_bytes();
+    let path = super::api::encode_path(path)?;
     let request = Request {
         path: path.as_ptr(),
         path_len: path.len(),

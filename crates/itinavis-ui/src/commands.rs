@@ -127,12 +127,7 @@ pub(crate) fn command_strip(
 }
 #[cfg(test)]
 mod tests;
-use std::{
-    collections::VecDeque,
-    io::{self, Read},
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{collections::VecDeque, io};
 
 struct PathForm {
     field: Entity<InputState>,
@@ -390,80 +385,10 @@ pub(super) fn dont_ask_again(choice: &Entity<bool>, cx: &App) -> controls::Check
         })
 }
 
-pub(super) fn edit(path: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    let mut command = Command::new("notepad.exe");
-    #[cfg(target_os = "macos")]
-    let mut command = {
-        let mut c = Command::new("open");
-        c.arg("-e");
-        c
-    };
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let mut command = Command::new("xdg-open");
-    command.arg(path).spawn().map(|_| ())
-}
-
+mod shell;
+pub(super) use crate::launch::edit;
 pub(super) use itinavis_files_ui::directory;
-
-fn execute(text: &str, cwd: &Path) -> io::Result<String> {
-    // cmd /c stops at the first newline. Run one UTF-8 batch for a block
-    // so directory and environment changes carry over to subsequent lines.
-    #[cfg(windows)]
-    let script = if text.contains(['\r', '\n']) {
-        use std::io::Write as _;
-        let mut file = tempfile::Builder::new().suffix(".cmd").tempfile()?;
-        file.write_all(b"@echo off\r\nchcp 65001 >nul\r\n")?;
-        for line in text.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
-            write!(file, "{line}\r\n")?;
-        }
-        Some(file.into_temp_path())
-    } else {
-        None
-    };
-    #[cfg(windows)]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        let mut c = Command::new("cmd.exe");
-        c.creation_flags(0x08000000).args(["/d", "/s", "/c"]);
-        if let Some(script) = &script {
-            c.raw_arg(format!("\"\"{}\"\"", script.display()));
-        } else {
-            c.raw_arg(format!("\"{text}\""));
-        }
-        c
-    };
-    #[cfg(not(windows))]
-    let mut command = {
-        let mut c = Command::new("/bin/sh");
-        c.args(["-c", text]);
-        c
-    };
-    let (mut output, writer) = io::pipe()?;
-    let mut child = command
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(writer.try_clone()?)
-        .stderr(writer)
-        .spawn()?;
-    drop(command);
-    // Keep draining after the display limit so the process cannot block on a full pipe.
-    let mut bytes = Vec::new();
-    let read = output
-        .by_ref()
-        .take(16384)
-        .read_to_end(&mut bytes)
-        .and_then(|_| io::copy(&mut output, &mut io::sink()));
-    let status = child.wait()?;
-    let mut result = String::from_utf8_lossy(&bytes).into_owned();
-    if read? > 0 {
-        result.push_str("\n…");
-    }
-    if result.trim().is_empty() || !status.success() {
-        result.push_str(&status.to_string());
-    }
-    Ok(result)
-}
+use shell::execute;
 
 impl Workspace {
     fn command_mut(&mut self) -> Option<&mut CommandLine> {
@@ -597,11 +522,8 @@ impl Workspace {
         let slot = &self.files[&id];
         let pane = slot.pane.read(cx);
         let path = pane.folder().source.display_path(pane.displayed_path());
-        // Windows inserts backslashes when joining an SFTP child. Preserve
-        // native separators for local paths and literal backslashes on Unix.
-        #[cfg(windows)]
         if slot.session.as_ref().is_some_and(|s| s.has_ssh_transport()) {
-            return path.replace('\\', "/");
+            return shell::ssh_path(path);
         }
         path
     }

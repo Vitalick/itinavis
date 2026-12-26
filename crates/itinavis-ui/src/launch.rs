@@ -33,93 +33,43 @@ fn copy_to_temp(file: &Location, dir: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::Native;
 #[cfg(windows)]
-fn system_open(path: &Path) -> io::Result<()> {
-    use std::{os::windows::ffi::OsStrExt, ptr};
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // Hand a single absolute file name or known folder to the shell, without a command line.
-    let result = unsafe {
-        ShellExecuteW(
-            ptr::null_mut(),
-            ptr::null(),
-            path.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    } as isize;
-    if result > 32 {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(result as i32))
-    }
-}
-
-#[cfg(not(windows))]
-fn system_open(path: &Path) -> io::Result<()> {
-    use std::process::Command;
-    #[cfg(target_os = "macos")]
-    let mut command = {
-        let mut command = Command::new("/usr/bin/open");
-        command.arg(path);
-        command
-    };
-    #[cfg(not(target_os = "macos"))]
-    let mut command = {
-        use std::os::unix::fs::PermissionsExt;
-        let executable = std::fs::metadata(path)?.permissions().mode() & 0o111 != 0;
-        if archive::app_image(path) && !executable {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        }
-        if executable && !archive::supported(path) {
-            let mut command = Command::new(path);
-            if let Some(parent) = path.parent() {
-                command.current_dir(parent);
-            }
-            command
-        } else {
-            let mut command = Command::new("xdg-open");
-            command.arg(path);
-            command
-        }
-    };
-    let mut child = command.spawn()?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
-}
-
-// Use the desktop's combined view, including trash on other mounted volumes.
+mod windows;
 #[cfg(windows)]
-fn system_trash() -> io::Result<()> {
-    system_open(Path::new("shell:RecycleBinFolder"))
+use windows::Native;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod linux;
+#[cfg(not(any(windows, target_os = "macos")))]
+use linux::Native;
+#[cfg(unix)]
+mod unix;
+
+trait DesktopLauncher {
+    fn open(path: &Path) -> io::Result<()>;
+    fn editor() -> std::process::Command;
+    fn trash(cx: &App) -> impl Future<Output = io::Result<()>> + 'static;
+    fn private_directory() -> io::Result<TempDir>;
 }
 
-#[cfg(not(windows))]
-fn system_trash() -> io::Result<()> {
-    use std::process::Command;
-    #[cfg(target_os = "macos")]
-    let result = Command::new("/usr/bin/osascript")
-        .args([
-            "-e",
-            r#"tell application "Finder" to open trash"#,
-            "-e",
-            r#"tell application "Finder" to activate"#,
-        ])
-        .output()?;
-    #[cfg(not(target_os = "macos"))]
-    let result = Command::new("xdg-open").arg("trash:///").output()?;
-    if result.status.success() {
-        return Ok(());
-    }
-    let message = String::from_utf8_lossy(&result.stderr);
-    Err(io::Error::other(if message.trim().is_empty() {
-        result.status.to_string()
-    } else {
-        message.trim().to_owned()
-    }))
+fn editor_command(path: &Path) -> std::process::Command {
+    let mut command = Native::editor();
+    command.arg(path);
+    command
+}
+
+pub(crate) fn edit(path: &Path) -> io::Result<()> {
+    editor_command(path).spawn().map(|_| ())
+}
+
+#[::core::prelude::v1::test]
+fn editor_receives_the_entire_path_as_one_argument() {
+    let path = Path::new("example file.txt");
+    let editor = editor_command(path);
+    assert_eq!(editor.get_args().last(), Some(path.as_os_str()));
 }
 
 enum Ready {
@@ -154,12 +104,7 @@ fn prepare(file: &Location, external: bool, temp: Option<TempDir>) -> io::Result
 
 impl Workspace {
     pub(super) fn open_trash(&mut self, cx: &mut Context<Self>) {
-        // ShellExecute uses the UI thread's COM apartment. Unix launchers
-        // can wait for desktop services or a permission prompt.
-        #[cfg(windows)]
-        let job = async { system_trash() };
-        #[cfg(not(windows))]
-        let job = cx.background_spawn(async { system_trash() });
+        let job = Native::trash(cx);
         cx.spawn(async move |owner, cx| {
             if let Err(error) = job.await {
                 let _ = owner.update(cx, |workspace, cx| {
@@ -184,15 +129,7 @@ impl Workspace {
         }
         // Creating an empty private directory gives the confirmation an
         // exact destination. Cancelling drops it without opening the source.
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("itinavis-open-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            builder.permissions(std::fs::Permissions::from_mode(0o700));
-        }
-        let result = builder
-            .tempdir()
+        let result = Native::private_directory()
             .and_then(|dir| Ok((temporary_path(&file, dir.path())?, dir)));
         let (path, dir) = match result {
             Ok(pair) => pair,
@@ -287,7 +224,7 @@ impl Workspace {
                             keep(temp);
                             #[cfg(test)]
                             cx.default_global::<Copies>().opened.push(path);
-                        } else if let Err(e) = system_open(&path) {
+                        } else if let Err(e) = Native::open(&path) {
                             w.notice = Some(format!("{} · {name} · {e}", label("status.failed")));
                         } else {
                             keep(temp);
