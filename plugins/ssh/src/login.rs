@@ -244,7 +244,7 @@ impl Guide {
     ) -> Result<Option<(AuthResult, String)>, ConnectError> {
         stage(&self.events, Stage::Agent).await?;
         let (mut client, mut identities) = tokio::time::timeout(Duration::from_secs(5), async {
-            let mut agent = super::local_agent(which).await?;
+            let mut agent = super::local_agent::connect(which).await?;
             let identities = agent.request_identities().await?;
             Ok::<_, ConnectError>((agent, identities))
         })
@@ -374,7 +374,7 @@ async fn running_agent() -> Option<(LocalAgent, Vec<AgentIdentity>)> {
         #[cfg(test)]
         let mut client = tests::test_agent().await?;
         #[cfg(not(test))]
-        let mut client = local_agent(Agent::OpenSsh).await.ok()?;
+        let mut client = local_agent::connect(Agent::OpenSsh).await.ok()?;
         let ids = client.request_identities().await.ok()?;
         Some((client, ids))
     })

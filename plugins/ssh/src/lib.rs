@@ -825,33 +825,16 @@ async fn authenticate(
     Ok(ssh)
 }
 
-use keys::agent::{
-    AgentIdentity,
-    client::{AgentClient, AgentStream},
-};
-type LocalAgent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
-
-async fn local_agent(choice: Agent) -> Result<LocalAgent, ConnectError> {
-    Ok(match choice {
-        #[cfg(windows)]
-        Agent::OpenSsh => AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
-            .await?
-            .dynamic(),
-        #[cfg(windows)]
-        Agent::Pageant => AgentClient::connect_pageant().await?.dynamic(),
-        #[cfg(unix)]
-        Agent::OpenSsh => AgentClient::connect_env().await?.dynamic(),
-        #[cfg(not(windows))]
-        Agent::Pageant => return Err(io::Error::from(io::ErrorKind::Unsupported).into()),
-    })
-}
+mod local_agent;
+use keys::agent::AgentIdentity;
+use local_agent::LocalAgent;
 
 async fn authenticate_agent(
     mut ssh: client::Handle<HostKey>,
     user: &str,
     choice: Agent,
 ) -> Result<client::Handle<HostKey>, ConnectError> {
-    let mut agent = local_agent(choice).await?;
+    let mut agent = local_agent::connect(choice).await?;
     // Keep attempts bounded. Never fall back to a password or forward the agent.
     for identity in agent.request_identities().await?.into_iter().take(4) {
         if use_identity(&mut ssh, user, identity, &mut agent)

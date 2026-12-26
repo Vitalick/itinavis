@@ -1,5 +1,6 @@
 use super::*;
 use keys::{Algorithm, PrivateKey};
+use russh::keys::agent::client::AgentClient;
 use russh::server::{self, Auth};
 
 struct Demo;
@@ -12,7 +13,7 @@ thread_local! {
 
 pub(super) async fn test_agent() -> Option<LocalAgent> {
     if ISOLATED_OPENSSH.get() {
-        return local_agent(Agent::OpenSsh).await.ok();
+        return local_agent::connect(Agent::OpenSsh).await.ok();
     }
     let (client, server) = tokio::io::duplex(8192);
     AGENT.with_borrow(|tx| tx.as_ref()?.try_send(Ok(server)).ok())?;

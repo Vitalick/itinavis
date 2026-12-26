@@ -62,9 +62,10 @@ pub(super) fn login_path(path: String) -> io::Result<PathBuf> {
 // Remote paths are absolute POSIX paths even when PathBuf::join added a
 // Windows separator. Avoid lossy conversions to another file's name.
 fn wire(path: &Path) -> io::Result<String> {
-    let path = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-    #[cfg(windows)]
-    let path = path.replace('\\', "/");
+    let path = path
+        .to_str()
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .replace(std::path::MAIN_SEPARATOR, "/");
     if !path.starts_with('/')
         || path.starts_with("//")
         || path.contains(['\\', '\0'])
@@ -72,7 +73,7 @@ fn wire(path: &Path) -> io::Result<String> {
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    Ok(path.to_string())
+    Ok(path)
 }
 
 fn child(folder: &Path, name: &str) -> io::Result<PathBuf> {

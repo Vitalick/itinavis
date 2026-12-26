@@ -12,6 +12,16 @@ pub enum Agent {
     Pageant,
 }
 
+impl Agent {
+    /// Whether this build can connect to this agent, regardless of its running state.
+    pub const fn is_supported(self) -> bool {
+        match self {
+            Self::OpenSsh => cfg!(any(unix, windows)),
+            Self::Pageant => cfg!(windows),
+        }
+    }
+}
+
 /// One SSH keyboard-interactive round. Dropping the challenge cancels authentication.
 pub struct Challenge {
     pub instructions: String,
