@@ -47,3 +47,28 @@ fn read_size(data: &NSData) -> Option<f64> {
         Some(size.downcast_ref::<NSNumber>()?.doubleValue())
     })
 }
+
+#[cfg(test)]
+#[gpui_kit::test]
+fn missing_terminal_font_falls_back_to_fixed_pitch_menlo(cx: &mut gpui_kit::TestAppContext) {
+    use crate::terminal::{Appearance, FontSize};
+    use objc2_app_kit::NSFont;
+
+    cx.update(|cx| {
+        let appearance = Appearance::new(
+            Some("Itinavis Missing Font"),
+            FontSize::default(),
+            None,
+            Default::default(),
+            cx,
+        );
+        let family = appearance.font().family;
+        assert_eq!(family.as_ref(), "Menlo");
+        let font = NSFont::fontWithName_size(
+            &NSString::from_str(&family),
+            f64::from(FontSize::system_default()),
+        )
+        .unwrap();
+        assert!(font.isFixedPitch());
+    });
+}
