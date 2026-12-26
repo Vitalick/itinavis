@@ -29,12 +29,11 @@ fn field(
     state: &Entity<TextareaState>,
     suffix: Div,
     cx: &App,
-) -> impl IntoElement + use<> {
+) -> Div {
     field_style(div().border_1(), cx)
         .flex()
         .items_center()
         .flex_1()
-        .min_w(rems(13.))
         .child(
             div().id(id).test_support().flex_1().min_w_0().child(
                 Textarea::new(state)
@@ -244,17 +243,14 @@ impl SearchBar {
                             .aria_expanded(self.expanded)
                             .on_click(cx.listener(|bar, _, _, cx| {
                                 bar.expanded ^= true;
-                                cx.notify();
+                                bar.refresh_preview(cx);
                             })),
                         )
                     })
-                    .child(field(
-                        "search-query",
-                        "common.find",
-                        &self.field,
-                        options,
-                        cx,
-                    )),
+                    .child(
+                        field("search-query", "common.find", &self.field, options, cx)
+                            .min_w(rems(13.)),
+                    ),
             )
             .child(
                 div()
@@ -290,23 +286,38 @@ impl SearchBar {
             )
             .on_click(cx.listener(|bar, _, _, cx| {
                 bar.preserve_case ^= true;
-                cx.notify();
+                bar.refresh_preview(cx);
             })),
         );
         let busy = self.task.is_some();
+        let unchanged = self.current().is_some_and(|hit| {
+            self.preview
+                .as_ref()
+                .is_some_and(|p| p.replacement(hit).is_none())
+        });
+        let changes = self.preview.as_ref().map_or(0, |p| p.edits.len());
+        let count = if busy || self.preview_task.is_some() {
+            "…".into()
+        } else {
+            changes.to_string()
+        };
+        let replace_all = format!("{} · {count}", label("editor.search.all"));
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap_1()
             .pl_6()
-            .child(field(
-                "search-replacement",
-                "editor.search.literal",
-                input,
-                options,
-                cx,
-            ))
+            .child(
+                field(
+                    "search-replacement",
+                    "editor.search.literal",
+                    input,
+                    options,
+                    cx,
+                )
+                .min_w(rems(11.)),
+            )
             .child(
                 div()
                     .flex()
@@ -314,12 +325,15 @@ impl SearchBar {
                     .gap_1()
                     .child(
                         button("replace-current", "editor.search.replace", Icon::Replace)
-                            .disabled(busy || self.hits.is_empty() || excluded)
+                            .disabled(busy || self.hits.is_empty() || excluded || unchanged)
                             .on_click(cx.listener(|bar, _, _, cx| bar.replace(false, cx))),
                     )
                     .child(
                         button("replace-all", "editor.search.all", Icon::ReplaceAll)
-                            .disabled(busy || self.hits.len() == self.excluded.len())
+                            .label(count)
+                            .accessibility_label(replace_all.clone())
+                            .tooltip(replace_all)
+                            .disabled(busy || (self.preview_task.is_none() && changes == 0))
                             .on_click(cx.listener(|bar, _, _, cx| bar.replace(true, cx))),
                     )
                     .child(

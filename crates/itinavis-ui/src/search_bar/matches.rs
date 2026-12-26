@@ -195,8 +195,11 @@ impl Query {
             if text.len() + inserted.len() > MAX || started.elapsed() > Duration::from_secs(3) {
                 return Err(LIMIT);
             }
+            let start = text.len();
             text.push_str(&inserted);
-            edits.push((hit.clone(), inserted.len()));
+            if inserted != found {
+                edits.push((hit.clone(), start..text.len()));
+            }
             previous = hit.end;
         }
         text.push_str(&source.text[previous..]);
@@ -277,22 +280,33 @@ fn preserve_case(found: &str, value: String) -> String {
 
 pub(crate) struct Change {
     pub text: SharedString,
-    pub edits: Vec<(Span, usize)>,
+    // Byte ranges in the original document and in the replacement result.
+    pub edits: Vec<(Span, Span)>,
 }
 
 impl Change {
+    pub(super) fn replacement(&self, hit: &Span) -> Option<&str> {
+        let ix = self
+            .edits
+            .binary_search_by_key(&hit.start, |(before, _)| before.start)
+            .ok()?;
+        Some(&self.text[self.edits[ix].1.clone()])
+    }
+
     pub(super) fn map(&self, at: usize, right: bool) -> usize {
-        let mut shifted = at;
-        for (range, len) in &self.edits {
-            if at < range.start || (at == range.start && !right) {
-                break;
-            }
-            if at < range.end {
-                return shifted - (at - range.start) + if right { *len } else { 0 };
-            }
-            shifted = shifted - range.len() + len;
+        let ix = self
+            .edits
+            .partition_point(|(range, _)| range.start < at || (right && range.start == at));
+        let Some((range, replacement)) = self.edits[..ix].last() else {
+            return at;
+        };
+        if at >= range.end {
+            replacement.end + (at - range.end)
+        } else if right {
+            replacement.end
+        } else {
+            replacement.start
         }
-        shifted
     }
 }
 
@@ -376,6 +390,9 @@ mod tests {
         let mut hits = query.find(&source).unwrap();
         let skipped = hits.remove(1);
         let change = query.replace(&source, &hits, "$2 $1", false).unwrap();
+        assert_eq!(change.replacement(&hits[0]), Some("Ana Smith"));
+        assert_eq!(change.replacement(&skipped), None);
+        assert_eq!(change.replacement(&hits[1]), Some("Liv Reed"));
         assert_eq!(change.text.as_str(), "Ana Smith\nBrown, Dan\nLiv Reed");
         assert_eq!(change.map(skipped.start, true), skipped.start - 1);
     }
@@ -390,6 +407,12 @@ mod tests {
             ..Default::default()
         };
         let hits = query.find(&source).unwrap();
+        let change = query.replace(&source, &hits, "век", false).unwrap();
+        assert_eq!(change.edits.len(), 2);
+        assert_eq!(change.replacement(&hits[2]), None);
+        let deleted = query.replace(&source, &hits, "", false).unwrap();
+        assert_eq!(deleted.replacement(&hits[1]), Some(""));
+        assert_eq!(deleted.map(hits[1].end, true), 1);
         assert_eq!(
             query
                 .replace(&source, &hits, "год", true)

@@ -50,6 +50,10 @@ editor:
     regex_replace: "Заменить все по шаблону"
     replace_limit: "Превышен лимит замены. Текст сохранён без изменений."
     replacements: "Выполнено замен"
+    preview: "Предпросмотр замены"
+    deletion: "Удалить совпадение"
+    unchanged: "Без изменений"
+    excluded: "Исключено"
 
   syntax:
     highlight_off: "Отключить подсветку синтаксиса"

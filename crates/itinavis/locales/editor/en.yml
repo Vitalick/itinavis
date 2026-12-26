@@ -50,6 +50,10 @@ editor:
     regex_replace: "Replace all by regex"
     replace_limit: "Replacement exceeds the editor limit. Text unchanged."
     replacements: "Replacements"
+    preview: "Replacement preview"
+    deletion: "Delete match"
+    unchanged: "No change"
+    excluded: "Excluded"
 
   syntax:
     highlight_off: "Disable syntax highlighting"

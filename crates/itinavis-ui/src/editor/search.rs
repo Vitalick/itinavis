@@ -8,6 +8,89 @@ pub(super) struct EditorSearch {
     marks: RangeDecorationCollection,
 }
 
+impl EditorSearch {
+    pub(super) fn replacement_preview(&self) -> impl IntoElement + use<> {
+        let bar = self.bar.clone();
+        let input = self.input.clone();
+        // The editor publishes its current scrolled and wrapped layout during prepaint.
+        canvas(
+            move |bounds, win, cx| {
+                let search = bar.read(cx);
+                let (range, text) = search.replacement_preview()?;
+                let editor = input.read(cx);
+                let area = bounds.intersect(&editor.input_bounds());
+                let hit = editor
+                    .range_to_bounds(&range)
+                    .or_else(|| editor.range_to_bounds(&(range.end..range.end)))?;
+                let at_line_end = search.source().text[range.end..].starts_with(['\r', '\n'])
+                    || range.end == search.source().text.len();
+                let gap = px(5.);
+                let width = area.size.width - gap * 2.;
+                if width < win.rem_size() * 4.
+                    || hit.bottom() < area.top()
+                    || hit.top() > area.bottom()
+                {
+                    return None;
+                }
+                let mut popup = div()
+                    .id("replace-preview")
+                    .test_support()
+                    .role(Role::Status)
+                    .aria_label(format!("{} · {text}", label("editor.search.preview")))
+                    .max_w(width.min(win.rem_size() * 24.))
+                    .px_2()
+                    .rounded_md()
+                    .shadow_sm()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().popover)
+                    .text_color(cx.theme().popover_foreground)
+                    .text_xs()
+                    .line_height(rems(1.))
+                    .truncate()
+                    .child(format!("→ {text}"))
+                    .into_any_element();
+                let size = popup.layout_as_root(
+                    size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
+                    win,
+                    cx,
+                );
+                let right = area.right() - size.width - gap;
+                let left = area.left() + gap;
+                if right < left {
+                    return None;
+                }
+                let x = hit.left().clamp(left, right);
+                let origin = if at_line_end
+                    && hit.right() + gap <= right
+                    && hit.right() >= left
+                    && hit.bottom() <= area.bottom()
+                {
+                    point(
+                        hit.right() + gap,
+                        (hit.bottom() - size.height).max(area.top()),
+                    )
+                } else if hit.bottom() + gap + size.height <= area.bottom() {
+                    point(x, hit.bottom() + gap)
+                } else if hit.top() - gap - size.height >= area.top() {
+                    point(x, hit.top() - gap - size.height)
+                } else {
+                    return None;
+                };
+                popup.prepaint_at(origin, win, cx);
+                Some(popup)
+            },
+            |_, popup, win, cx| {
+                if let Some(mut popup) = popup {
+                    popup.paint(win, cx);
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
 impl EditorTab {
     pub(super) fn dismiss_comparison_search(&mut self) {
         if self.search.as_ref().is_some_and(|s| s.input != self.input) {

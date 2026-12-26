@@ -186,10 +186,11 @@ Open an editable text file with **F4**. To try the example, use a draft containi
 1. Select the part to search, or leave the selection empty for the entire file. Choose **Edit > Find** (**Ctrl+F**, **⌘F** on Mac). To open the replacement row, click the arrow on the left or choose **Edit > Replace** (**Ctrl+R**, **⌘R** on Mac). Replacement is available only in a writable editor.
 2. If you selected text, open **Filter search results** and enable **Search in selection** to keep the original boundaries while navigating. For recognized languages the menu also offers **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** or **Except comments and string literals**.
 3. Use **Match case**, **Whole words** or **Insert newline** as needed. For the example, enable **Regular expression** and enter `(\w+), (\w+)`. **Find regex** and **Replace all by regex** open the same bar with regex enabled.
-4. Enter `$2 $1` in **Replacement text**. Move with **Enter** or **Shift+Enter** in the search field. Choose **Exclude this match** to skip one result or **Include this match** to restore it.
-5. Choose **Replace** or **Replace all**. Check that the name reads `Ana Smith`. Close search with **Esc** and use **Undo** to restore the previous text in one step.
+4. Enter `$2 $1` in **Replacement text**. The preview next to `Smith, Ana` shows `Ana Smith`. The document stays unchanged. Move between matches with **Enter** or **Shift+Enter** in the search field to preview each result.
+5. Check the number on **Replace all**. It counts only matches that will change. Choose **Exclude this match** to skip a result or **Include this match** to restore it.
+6. Choose **Replace** or **Replace all**. Check that the name reads `Ana Smith`. Close search with **Esc** and use **Undo** to restore the previous text in one step.
 
-![Four names matched by a regular expression and a replacement that swaps the two groups](images/search-editor-en.png)
+![The preview shows Ana Smith next to the first match. Replace all shows four changes.](images/search-editor-en.png)
 
 Plain text mode inserts `$1` literally. Leave the replacement empty to delete matches. Use **Insert newline** to split the replacement across lines and **Preserve case** to follow the capitalization of each match.
 

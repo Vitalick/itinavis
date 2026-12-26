@@ -1,12 +1,11 @@
 use super::*;
 
-#[gpui_kit::test]
-async fn editor_find_and_replace_from_shortcuts_and_edit_menu(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let folder = Location {
-        source: Arc::new(LocalFiles),
-        path: dir.path().into(),
-    };
+async fn search_window(
+    cx: &mut TestAppContext,
+    folder: Location,
+    width: f32,
+    height: f32,
+) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Workspace>) {
     let (window, owner) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -20,9 +19,115 @@ async fn editor_find_and_replace_from_shortcuts_and_edit_menu(cx: &mut TestAppCo
         .unwrap();
     cx.simulate_window_resize(
         window,
-        gpui_kit::size(gpui_kit::px(1560.), gpui_kit::px(980.)),
+        gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
     );
     cx.run_until_parked();
+    (window, owner)
+}
+
+#[gpui_kit::test]
+async fn replacement_preview_tracks_navigation_case_exclusions_and_deletion(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, owner) = search_window(cx, folder, 740., 720.).await;
+    let input = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            owner.update(cx, |w, cx| w.edit_document(true, win, cx));
+            win.render_frame(cx);
+            win.input("cat\nCAT\ncat", cx);
+            win.press("secondary-r", cx);
+            win.render_frame(cx);
+            win.input("cat", cx);
+            owner.read(cx).editor.as_ref().unwrap().read(cx).tabs[0]
+                .input
+                .clone()
+        })
+        .unwrap();
+    let check = |cx: &mut TestAppContext, expected: &str, count: usize, click: &'static str| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let popup = win.find("replace-preview");
+            let editor = input.read(cx);
+            let hit = editor.range_to_bounds(&editor.selected_range()).unwrap();
+            assert!(!popup.bounds().intersects(&hit));
+            assert!(editor.input_bounds().contains(&popup.bounds().center()));
+            assert!(
+                popup.label().unwrap().ends_with(expected),
+                "{:?}",
+                popup.label()
+            );
+            assert_eq!(
+                win.find("replace-all").label(),
+                Some(format!("{} · {count}", itinavis::label("editor.search.all")).as_str())
+            );
+            assert_eq!(win.find("replace-all").disabled() == Some(true), count == 0);
+            assert_eq!(editor.value().as_str(), "cat\nCAT\ncat");
+            win.click(click, cx);
+        })
+        .unwrap();
+    };
+    check(
+        cx,
+        &itinavis::label("editor.search.deletion"),
+        3,
+        "search-replacement",
+    );
+    cx.update_window(window, |_, win, cx| win.input("cat", cx))
+        .unwrap();
+    check(
+        cx,
+        &itinavis::label("editor.search.unchanged"),
+        1,
+        "search-next",
+    );
+    check(cx, "cat", 1, "replace-exclude");
+    check(
+        cx,
+        &itinavis::label("editor.search.excluded"),
+        0,
+        "replace-exclude",
+    );
+    check(cx, "cat", 1, "replace-case");
+    check(
+        cx,
+        &itinavis::label("editor.search.unchanged"),
+        0,
+        "search-expand",
+    );
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("replace-preview").is_none());
+        win.click("search-expand", cx);
+        win.render_frame(cx);
+        win.click("replace-case", cx);
+    })
+    .unwrap();
+    check(cx, "cat", 1, "replace-current");
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(input.read(cx).value().as_str(), "cat\ncat\ncat");
+        assert_eq!(win.find("replace-all").disabled(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn editor_find_and_replace_from_shortcuts_and_edit_menu(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, owner) = search_window(cx, folder, 1560., 980.).await;
     cx.update_window(window, |_, win, cx| {
         win.activate_window();
         owner.update(cx, |w, cx| w.edit_document(true, win, cx));
@@ -106,22 +211,7 @@ async fn editor_search_filters_the_original_selection_and_undoes_one_edit(cx: &m
     let text = "let cat = 1;\nlet cat = \"cat\"; // cat\nlet cat = 2;";
     std::fs::write(&path, text).unwrap();
     let doc = Document::open(folder.at(path)).unwrap();
-    let (window, owner) = cx
-        .update(|cx| {
-            gpui_kit::init(cx);
-            bind_keys(cx);
-            cx.set_reduce_motion(true);
-            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
-                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
-            })
-        })
-        .await
-        .unwrap();
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1560.), gpui_kit::px(720.)),
-    );
-    cx.run_until_parked();
+    let (window, owner) = search_window(cx, folder, 1560., 720.).await;
     let input = cx
         .update_window(window, |_, win, cx| {
             win.activate_window();
@@ -163,7 +253,14 @@ async fn editor_search_filters_the_original_selection_and_undoes_one_edit(cx: &m
         win.render_frame(cx);
         win.click("search-replacement", cx);
         win.input("dog", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        assert_eq!(input.read(cx).value().as_str(), text);
+        assert!(win.find("replace-preview").label().unwrap().contains("dog"));
+        assert!(win.find("replace-all").label().unwrap().ends_with('1'));
         win.click("replace-all", cx);
     })
     .unwrap();

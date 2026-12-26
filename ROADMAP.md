@@ -77,10 +77,12 @@ The editor currently separates plain text search from regular expressions. **Rep
 - Open the shared bar from the editor’s search commands. In addition to **Search in selection**, offer the following scopes for recognized languages — **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** and **Except comments and string literals**.
 - In an editable document, use the disclosure arrow to expand a second row. Place **Insert newline** and **Preserve case** at the end of the replacement field. Let users replace the current match, replace all matches in scope or exclude individual matches.
 - In regex mode, allow references to captured groups in the replacement. For example, replacing `(\w+), (\w+)` with `$2 $1` turns `Smith, Ana` into `Ana Smith`. In plain text mode, keep `$1` literal. Preserve empty replacements and undo.
+- Preview the replacement next to the current match and show the number of changes on **Replace all**. Account for capture groups, case, exclusions and unchanged text.
 
 **Verification.** Select code containing the same text in a comment, a string literal and a variable name. Exclude comments and string literals, replace all and undo. Only the variable name inside the selection should change, and undo should restore the original text.
 
 - [x] Windows - 0.6.1. Only the selected variable changed and undo restored the original text. Also checked capture substitutions and skipping a match.
+- [x] macOS 26.3.1 (arm64) - 0.6.1. The preview showed `Ana Smith` for `Smith, Ana`. Verified the change count during navigation, exclusion, case preservation, empty replacement and a single edit. Replacing within a filtered selection and undoing it preserved the rest of the text.
 
 ### Register sidebar sections through the plugin SDK
 

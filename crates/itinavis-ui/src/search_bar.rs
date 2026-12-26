@@ -23,11 +23,13 @@ pub(crate) struct SearchBar {
     preserve_case: bool,
     source: Source,
     query: Query,
-    hits: Vec<Span>,
+    hits: Arc<Vec<Span>>,
     excluded: BTreeSet<usize>,
     current: usize,
     error: Option<&'static str>,
     task: Option<Task<()>>,
+    preview_task: Option<Task<()>>,
+    preview: Option<Change>,
     anchor: usize,
     pending_step: Option<bool>,
 }
@@ -55,11 +57,18 @@ impl SearchBar {
         })
         .detach();
         let replacement = writable.then(|| {
-            cx.new(|cx| {
+            let input = cx.new(|cx| {
                 TextareaState::new(win, cx)
                     .auto_grow(1, 4)
                     .placeholder(label("editor.search.literal"))
+            });
+            cx.subscribe(&input, |bar, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    bar.refresh_preview(cx);
+                }
             })
+            .detach();
+            input
         });
         let anchor = if terminal {
             usize::MAX
@@ -74,11 +83,13 @@ impl SearchBar {
             preserve_case: false,
             source,
             query: Query::default(),
-            hits: Vec::new(),
+            hits: Arc::default(),
             excluded: BTreeSet::new(),
             current: 0,
             error: None,
             task: None,
+            preview_task: None,
+            preview: None,
             anchor,
             pending_step: None,
         }
@@ -109,7 +120,7 @@ impl SearchBar {
     }
     pub(crate) fn suspend(&mut self) {
         self.task = None;
-        self.hits.clear();
+        self.hits = Arc::default();
         self.source = Source::default();
         self.query.selection_only = false;
         self.pending_step = None;
@@ -142,7 +153,9 @@ impl SearchBar {
     fn scan(&mut self, reveal: bool, cx: &mut Context<Self>) {
         // Dropping the previous task prevents late results from replacing newer input.
         self.task = None;
-        self.hits.clear();
+        self.preview_task = None;
+        self.preview = None;
+        self.hits = Arc::default();
         self.error = None;
         self.current = 0;
         cx.emit(SearchEvent::Results { reveal: false });
@@ -167,7 +180,10 @@ impl SearchBar {
                         } else {
                             0
                         };
-                        bar.hits = hits;
+                        bar.hits = Arc::new(hits);
+                        if bar.expanded {
+                            bar.refresh_preview(cx);
+                        }
                         if let Some(previous) = bar.pending_step.take()
                             && !bar.hits.is_empty()
                         {
@@ -203,39 +219,105 @@ impl SearchBar {
             if !self.excluded.remove(&start) {
                 self.excluded.insert(start);
             }
+            self.refresh_preview(cx);
             cx.emit(SearchEvent::Results { reveal: false });
-            cx.notify();
         }
     }
 
-    fn replace(&mut self, all: bool, cx: &mut Context<Self>) {
-        let Some(field) = &self.replacement else {
-            return;
+    fn plan_replacement(&self, all: bool, cx: &App) -> Option<Task<Result<Change, &'static str>>> {
+        let field = self.replacement.as_ref()?;
+        // Share the search snapshot across keystrokes, including for large documents.
+        let hits = if !all {
+            Arc::new(vec![
+                self.current().filter(|hit| !self.excluded(hit))?.clone(),
+            ])
+        } else if self.excluded.is_empty() {
+            self.hits.clone()
+        } else {
+            Arc::new(
+                self.hits
+                    .iter()
+                    .filter(|hit| !self.excluded(hit))
+                    .cloned()
+                    .collect(),
+            )
         };
-        if self.task.is_some() {
-            return;
-        }
-        let hits: Vec<_> = self
-            .hits
-            .iter()
-            .filter(|hit| !self.excluded(hit) && (all || Some(*hit) == self.current()))
-            .cloned()
-            .collect();
         if hits.is_empty() {
-            return;
+            return None;
         }
         let query = self.query.clone();
         let source = self.source.clone();
         let value = field.read(cx).value();
         let preserve = self.preserve_case;
-        let work =
-            cx.background_spawn(async move { query.replace(&source, &hits, &value, preserve) });
+        Some(cx.background_spawn(async move { query.replace(&source, &hits, &value, preserve) }))
+    }
+
+    fn refresh_preview(&mut self, cx: &mut Context<Self>) {
+        self.preview_task = None;
+        self.preview = None;
+        cx.notify();
+        if self.hits.is_empty() {
+            return;
+        }
+        self.error = None;
+        if !self.expanded || self.task.is_some() {
+            return;
+        }
+        let Some(work) = self.plan_replacement(true, cx) else {
+            return;
+        };
+        self.preview_task = Some(cx.spawn(async move |owner, cx| {
+            let result = work.await;
+            let _ = owner.update(cx, |bar, cx| {
+                bar.preview_task = None;
+                match result {
+                    Ok(change) => bar.preview = Some(change),
+                    Err(key) => bar.error = Some(key),
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(crate) fn replacement_preview(&self) -> Option<(Span, String)> {
+        let hit = self.current()?;
+        if !self.expanded {
+            return None;
+        }
+        let text = if self.excluded(hit) {
+            label("editor.search.excluded")
+        } else {
+            match self.preview.as_ref()?.replacement(hit) {
+                None => label("editor.search.unchanged"),
+                Some("") => label("editor.search.deletion"),
+                Some(value) => preview_text(value),
+            }
+        };
+        Some((hit.clone(), text))
+    }
+
+    fn replace(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.task.is_some() {
+            return;
+        }
+        // Apply the exact preview if ready. A quick Enter can precede its completion.
+        if self.preview.as_ref().is_some_and(|p| p.edits.is_empty()) {
+            return;
+        }
+        if all && let Some(change) = self.preview.take() {
+            cx.emit(SearchEvent::Replace(change));
+            return;
+        }
+        let Some(work) = self.plan_replacement(all, cx) else {
+            return;
+        };
         self.task = Some(cx.spawn(async move |owner, cx| {
             let result = work.await;
             let _ = owner.update(cx, |bar, cx| {
                 bar.task = None;
                 match result {
-                    Ok(change) => cx.emit(SearchEvent::Replace(change)),
+                    Ok(change) if !change.edits.is_empty() => cx.emit(SearchEvent::Replace(change)),
+                    Ok(_) => bar.refresh_preview(cx),
                     Err(key) => bar.error = Some(key),
                 }
                 cx.notify();
@@ -245,7 +327,7 @@ impl SearchBar {
     }
 
     pub(crate) fn applied(&mut self, change: &Change, cx: &mut Context<Self>) {
-        self.anchor = change.map(change.edits.last().unwrap().0.end, true);
+        self.anchor = change.edits.last().unwrap().1.end;
         self.source.text = change.text.clone();
         for r in &mut self.source.selection {
             *r = change.map(r.start, false)..change.map(r.end, true);
@@ -257,4 +339,25 @@ impl SearchBar {
             .collect();
         self.scan(true, cx);
     }
+}
+
+fn preview_text(value: &str) -> String {
+    let mut chars = value.chars();
+    let mut text: String = chars
+        .by_ref()
+        .take(80)
+        .map(|ch| match ch {
+            '\n' => '↵',
+            '\r' => '␍',
+            '\t' => '⇥',
+            c => c,
+        })
+        .collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    if text.starts_with(' ') || text.ends_with(' ') {
+        text = text.replace(' ', "·");
+    }
+    text
 }

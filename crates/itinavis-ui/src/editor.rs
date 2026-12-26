@@ -686,11 +686,20 @@ impl Render for Documents {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        div().flex_1().min_w_0().h_full().child(
-                            Editor::new(&tab.input)
-                                .h(relative(1.))
-                                .readonly(!writable || self.busy),
-                        ),
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(
+                                Editor::new(&tab.input)
+                                    .h(relative(1.))
+                                    .readonly(!writable || self.busy),
+                            )
+                            .when_some(
+                                tab.search.as_ref().filter(|_| writable && !self.busy),
+                                |d, search| d.child(search.replacement_preview()),
+                            ),
                     )
                     .when_some(tab.compare.as_ref(), |d, (other, _)| {
                         d.child(
