@@ -171,7 +171,12 @@ pub(super) async fn check(
         settle(cx, window).await?;
         cx.update_window(window, |_, win, cx| {
             assert!(win.find("design-font-empty").visible());
-            win.click("clean", cx);
+            if win.try_find("clean").is_some() {
+                win.click("clean", cx);
+            } else {
+                win.press("secondary-a", cx);
+                win.press("backspace", cx);
+            }
         })
         .map_err(|e| e.to_string())?;
         settle(cx, window).await?;

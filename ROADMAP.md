@@ -81,7 +81,7 @@ Add a **Ligatures** switch beside the font controls in the text editor, text fil
 
 - [x] Windows - 0.6.2, Cascadia Code changed glyphs with ligatures enabled and kept the next letter in column 10. Cursor movement, partial copy and search passed.
 - [ ] macOS - Core Text shapes glyphs separately from Windows. Toggle ligatures with a supporting font in all three views and check the glyphs and terminal columns.
-- [ ] Linux - check font shaping and column alignment with a supporting font under X11.
+- [x] Linux - 0.6.2 under X11 in Docker, Cascadia Code changed glyphs and kept column 10.
 
 ### Show the insertion point when returning a window’s only tab
 

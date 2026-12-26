@@ -619,7 +619,7 @@ fn for_each_run(
 
 #[cfg(test)]
 pub(super) mod tests {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     use super::{Appearance, Faces, TextRun, Window};
     use super::{align_to_grid, cell_columns};
     use gpui_kit::{
@@ -692,6 +692,7 @@ pub(super) mod tests {
         assert_eq!(cached.width(), px(78.));
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     impl Appearance {
         pub(crate) fn check_ligatures(win: &Window, family: &str) {
             let text = "-> != ===X";
