@@ -10,7 +10,7 @@ use gpui_kit::component::{
     menu::PopupMenuItem,
     select::{Select, SelectEvent},
 };
-use itinavis_ui_components::{CODE_FONT, DropdownMenu};
+use itinavis_ui_components::DropdownMenu;
 
 type ColorField = fn(&mut EditorAppearance) -> &mut Option<u32>;
 const COLORS: [(&str, ColorField); 6] = [
@@ -42,13 +42,7 @@ impl Preferences {
         } else {
             &self.draft.viewers.text_font
         };
-        let picker = text_font::picker(
-            family,
-            terminal::Appearance::installed(win, cx),
-            Some(CODE_FONT),
-            win,
-            cx,
-        );
+        let picker = text_font::picker(family, terminal::Appearance::installed(win, cx), win, cx);
         cx.subscribe(&picker, move |form, _, event, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 if editor {
@@ -117,7 +111,13 @@ impl Preferences {
         }
     }
 
-    fn font_control(&self, picker: &FontPicker, editor: bool, cx: &Context<Self>) -> Div {
+    fn font_control(
+        &self,
+        picker: &FontPicker,
+        editor: bool,
+        win: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let enabled = if editor {
             self.draft.editor.ligatures
         } else {
@@ -129,9 +129,18 @@ impl Preferences {
             &self.draft.viewers.text_font
         };
         let id = if editor { "editor-font" } else { "viewer-font" };
-        let mut sample_font = gpui_kit::font(family.as_deref().unwrap_or(CODE_FONT).to_owned());
-        sample_font.features = itinavis_ui_components::ligature_features(enabled);
-        let reset_picker = picker.clone();
+        let mut sample = font(
+            family
+                .clone()
+                .map(SharedString::from)
+                .unwrap_or_else(|| cx.theme().mono_font_family.clone()),
+        );
+        if editor {
+            sample.weight = FontWeight(f32::from(self.draft.editor.weight.clamp(100, 900)));
+            if self.draft.editor.italic {
+                sample.style = FontStyle::Italic;
+            }
+        }
         let select = itinavis_ui_components::field_style(Select::new(picker), cx)
             .id(id)
             .accessibility_id(id)
@@ -140,46 +149,29 @@ impl Preferences {
             .menu_width(rems(27.))
             .menu_max_h(rems(16.))
             .search_placeholder(label("terminal.design.font_search"))
-            .placeholder(family.clone().unwrap_or_else(|| CODE_FONT.to_owned()));
-        div().flex().flex_col().gap_2().child(select).child(
-            row()
-                .child(
-                    Checkbox::new("editor.appearance.ligatures")
-                        .label(label("editor.appearance.ligatures"))
-                        .checked(enabled)
-                        .on_change(cx.listener(move |form, value, _, cx| {
-                            if editor {
-                                form.draft.editor.ligatures = *value;
-                            } else {
-                                form.draft.viewers.ligatures = *value;
-                            }
-                            cx.notify();
-                        })),
-                )
-                .child(text_font::operators(sample_font))
-                .when(
-                    enabled && family.as_ref().is_some_and(|f| f != CODE_FONT),
-                    |d| {
-                        d.child(
-                            Button::new("use-code-font")
-                                .small()
-                                .ghost()
-                                .label(CODE_FONT)
-                                .on_click(cx.listener(move |form, _, win, cx| {
-                                    if editor {
-                                        form.draft.editor.family = None;
-                                    } else {
-                                        form.draft.viewers.text_font = None;
-                                    }
-                                    reset_picker.update(cx, |state, cx| {
-                                        state.set_selected_value(&None, win, cx)
-                                    });
-                                    cx.notify();
-                                })),
-                        )
-                    },
-                ),
-        )
+            .placeholder(
+                family
+                    .clone()
+                    .unwrap_or_else(|| label("terminal.options.default")),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(select)
+            .child(text_font::ligatures(
+                sample,
+                enabled,
+                win,
+                cx.listener(move |form, value, _, cx| {
+                    if editor {
+                        form.draft.editor.ligatures = *value;
+                    } else {
+                        form.draft.viewers.ligatures = *value;
+                    }
+                    cx.notify();
+                }),
+            ))
     }
 
     pub(super) fn viewer_font(&mut self, win: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -187,7 +179,7 @@ impl Preferences {
             self.viewer_picker = Some(self.text_family(false, win, cx));
         }
         crate::controls::settings_group("editor.appearance.viewer_font", false, cx)
-            .child(self.font_control(self.viewer_picker.as_ref().unwrap(), false, cx))
+            .child(self.font_control(self.viewer_picker.as_ref().unwrap(), false, win, cx))
     }
 
     fn font_number(
@@ -232,7 +224,7 @@ impl Preferences {
         let style = &self.draft.editor;
         let group = |name| crate::controls::settings_group(name, false, cx);
         let fonts = group("editor.appearance.font")
-            .child(self.font_control(&controls.family, true, cx))
+            .child(self.font_control(&controls.family, true, win, cx))
             .child(self.font_number(
                 "terminal.font_size.title",
                 |a| &mut a.size,

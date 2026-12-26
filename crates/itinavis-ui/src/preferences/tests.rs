@@ -48,6 +48,16 @@ async fn editor_appearance_preview_reset_apply_and_cancel(cx: &mut TestAppContex
         win.render_frame(cx);
         let original = w.read(cx).settings.editor.clone();
         assert!(win.find("editor-code-sample").visible());
+        // The headless shaper has no ligatures. The hidden preference must
+        // survive both an attempted click and applying unrelated changes.
+        assert_eq!(
+            win.find("editor.appearance.ligatures").disabled(),
+            Some(true)
+        );
+        assert_eq!(
+            win.find("editor.appearance.ligatures").checked(),
+            Some(false)
+        );
         win.click("editor.appearance.ligatures", cx);
         win.click("terminal.design.italic", cx);
         win.render_frame(cx);
@@ -60,14 +70,18 @@ async fn editor_appearance_preview_reset_apply_and_cancel(cx: &mut TestAppContex
         win.click("apply", cx);
         win.render_frame(cx);
         assert!(w.read(cx).settings.editor.italic);
-        assert!(!w.read(cx).settings.editor.ligatures);
+        assert_eq!(w.read(cx).settings.editor.ligatures, original.ligatures);
         assert_eq!(Settings::read().editor, w.read(cx).settings.editor);
         win.click("settings.sections.files", cx);
         win.render_frame(cx);
         assert!(win.find("viewer-font").visible());
         assert_eq!(
-            win.find("editor.appearance.ligatures").checked(),
+            win.find("editor.appearance.ligatures").disabled(),
             Some(true)
+        );
+        assert_eq!(
+            win.find("editor.appearance.ligatures").checked(),
+            Some(false)
         );
         win.click("editor.appearance.ligatures", cx);
         win.click("cancel", cx);

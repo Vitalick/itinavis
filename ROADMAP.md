@@ -75,13 +75,13 @@ The terminal lets users preview fonts and colors together. The text editor lacks
 
 **CHECKING**
 
-Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature.
+Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature. Disable the checkbox when the selected font does not support operator ligatures. Toggling ligatures must keep the selected font.
 
 **Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
 
-- [x] Windows - 0.6.2, compared rendered operators with ligatures off and on in all three font previews and the editor and terminal samples. JetBrains Mono and Cascadia Code kept the next character in column 10. Cursor steps, partial copy and search passed.
-- [ ] macOS - Core Text loads the bundled font and shapes operators. Without a system installation of JetBrains Mono, toggle ligatures in all three views and check the operators and terminal columns.
-- [x] Linux - 0.6.2 under X11 in Docker, the bundled JetBrains Mono loaded without installing a font. The sample glyphs changed and the next character stayed in column 10.
+- [x] Windows - 0.6.2, the checkbox was disabled for Consolas and available for Cascadia Code in all three views. Toggling changed the samples and kept the selected font. The next character stayed in column 10. Cursor steps, partial copy and search passed.
+- [ ] macOS - Core Text shapes glyphs. In all three views, switch between fonts with and without operator ligatures. Check checkbox availability, operators and terminal columns.
+- [x] Linux - 0.6.2 under X11 in Docker, the checkbox was disabled for DejaVu Sans Mono and available for Cascadia Code in all three views. The next character stayed in column 10.
 
 ### Show the insertion point when returning a window’s only tab
 

@@ -25,10 +25,11 @@ from install import MAC_BIN, digest, install, resolve, verify
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 BINARIES = ("itinavis-ui", "itinavis-cli")
+SHARED_IMAGES = ("docs/images/itinavis.png", "docs/images/ligatures-off.png", "docs/images/ligatures-on.png")
 DOCUMENTS = (
     "LICENSE", "README.md", "README.ru.md", "ROADMAP.md", "ROADMAP.ru.md", "PLUGINS.md", "PLUGINS.ru.md",
     "docs/USER_GUIDE.md", "docs/USER_GUIDE.ru.md", "docs/BUILD.md", "docs/BUILD.ru.md",
-    "docs/images/itinavis.png",
+    *SHARED_IMAGES,
     "docs/images/overview-en.png", "docs/images/overview-ru.png",
     "docs/images/sftp-copy-en.png", "docs/images/sftp-copy-ru.png",
     "docs/images/sftp-copy-demo-en.png", "docs/images/sftp-copy-demo-ru.png",
@@ -55,6 +56,7 @@ DOCUMENTS = (
     "docs/images/command-value-en.png", "docs/images/command-value-ru.png",
     "docs/images/confirm-en.png", "docs/images/confirm-ru.png",
     "docs/images/delete-en.png", "docs/images/delete-ru.png",
+    "docs/images/editor-appearance-en.png", "docs/images/editor-appearance-ru.png",
     "docs/images/font-en.png", "docs/images/font-ru.png",
     "docs/images/font-picker-en.png", "docs/images/font-picker-ru.png",
     "docs/images/import-settings-en.png", "docs/images/import-settings-ru.png",
@@ -185,8 +187,7 @@ def mac_icon():
 
 def notices(packages):
     texts = ["Itinavis", (ROOT / "LICENSE").read_text("utf-8"), "Third-party components",
-             "Itinavis application icon", (HERE / "itinavis-icon.LICENSE").read_text("utf-8"),
-             "JetBrains Mono 2.304", (ROOT / "crates/itinavis-ui/fonts/OFL.txt").read_text("utf-8")]
+             "Itinavis application icon", (HERE / "itinavis-icon.LICENSE").read_text("utf-8")]
     for package in sorted(packages, key=lambda p: (p["name"], p["version"])):
         if not package["source"] and not Path(package["manifest_path"]).is_relative_to(ROOT / "vendor"):
             continue

@@ -691,7 +691,7 @@ impl Editor {
         self.show_page(Page::Font, win, cx);
     }
 
-    fn controls(&self, cx: &Context<Self>) -> Div {
+    fn controls(&self, win: &Window, cx: &Context<Self>) -> Div {
         let opt = &self.current.style.options;
         let image_name = opt
             .image
@@ -706,7 +706,7 @@ impl Editor {
                 }
             });
         if self.page == Page::Font {
-            return self.font_editor(cx);
+            return self.font_editor(win, cx);
         }
         if self.page == Page::Cursor {
             return self.cursor_editor(cx);
@@ -920,7 +920,7 @@ impl Render for Editor {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scrollbar()
-                    .child(self.controls(cx).pr_3().pb_3()),
+                    .child(self.controls(win, cx).pr_3().pb_3()),
             );
         column()
             .size_full()

@@ -163,7 +163,7 @@ async fn ligatures_preserve_cursor_steps_copy_and_search(cx: &mut TestAppContext
             .update_window(window, |_, win, cx| {
                 win.activate_window();
                 w.update(cx, |w, cx| {
-                    w.settings.editor.family = None;
+                    w.settings.editor.family = Some("Cascadia Code".into());
                     w.settings.editor.ligatures = enabled;
                     w.configure_viewers(cx);
                     w.edit_document(true, win, cx);

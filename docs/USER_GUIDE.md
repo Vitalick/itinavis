@@ -181,7 +181,7 @@ Use **Compare folders** with two open file panes. Review the proposed actions be
 
 ### Editor appearance and ligatures
 
-The editor and text viewer use the bundled JetBrains Mono font by default. You can try ligatures without installing a font. If you have chosen another font, the switch keeps it. Click **JetBrains Mono** beside the sample if the symbols stay separate.
+Choose an installed monospace font with programming ligatures, such as Cascadia Code. If the selected face combines none of the tested operators, the **Ligatures** checkbox is clear and disabled. Switching back to a supported face restores your previous setting.
 
 | Ligatures off | Ligatures on |
 | --- | --- |
@@ -416,7 +416,7 @@ Install any additional fixed-width fonts on this computer before opening the pro
 1. In **Settings**, choose **Application > Terminal > Terminal profiles > Font**. You can also type `Font` in **Find a setting**. Clear the query to see all sections again. **Terminal** stays selected under **Application**.
 2. Under **Terminal font**, open the list. Type part of a name in **Search fonts**. Each row shows `0O 1Il Aa {} ->` in that font. The checkmark identifies the current choice. If nothing matches, clear the search. Press **Esc** to close the list without changing the font.
 3. Choose a family or **System monospace** and check the preview. On macOS, **System fonts…** also opens the system font panel. Set **Weight** and [**Font size**](#terminal-font-size) separately.
-4. Under **Style**, combine **Italic**, **Underline** and **Strikethrough**. Each enabled button has a checkmark. Use **Smooth text** independently and adjust character and line spacing under **Spacing**. Toggle **Ligatures** to compare the examples in the selected font. If **System monospace** is selected, enabling **Ligatures** switches to **JetBrains Mono**. Turn ligatures off to compare the same font. To restore the system font, select **System monospace** again.
+4. Under **Style**, combine **Italic**, **Underline** and **Strikethrough**. Each enabled button has a checkmark. Use **Smooth text** independently and adjust character and line spacing under **Spacing**. Toggle **Ligatures** to compare the examples in the selected font. If the checkbox is disabled, choose a font with programming ligatures. Toggling the checkbox keeps the selected font.
 5. Click **OK** and reopen the profile to verify the font and styles. To discard changes made since the last **Apply**, click **Cancel** instead.
 
 ![Installed fonts with a search field and a sample in each family](images/font-picker-en.png)
@@ -450,7 +450,7 @@ Start a local terminal and, if available, open an SSH terminal alongside it.
 
 ![Font size set to 16 pixels with Italic enabled and spacing controls below](images/font-en.png)
 
-*The sample uses JetBrains Mono at 16 px with **Italic** and **Ligatures** enabled. Adjust the spacing below.*
+*The sample uses Cascadia Code at 16 px with **Italic** and **Ligatures** enabled. Adjust the spacing below.*
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |

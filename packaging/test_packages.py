@@ -57,10 +57,6 @@ class PackageTests(unittest.TestCase):
             build.stage_package(self.package, self.release, target, "1.2.3", [], modules)
         return modules
 
-    def test_bundled_font_license_is_included(self):
-        license_text = (build.ROOT / "crates/itinavis-ui/fonts/OFL.txt").read_text("utf-8")
-        self.assertIn(license_text, build.notices([]))
-
     def test_vendored_terminal_license_is_included(self):
         manifest = build.ROOT / "vendor/vt100/Cargo.toml"
         notices = build.notices([{"name": "vt100", "version": "0.16.2", "license": "MIT",
@@ -144,7 +140,7 @@ class PackageTests(unittest.TestCase):
             images.extend("docs/" + s for s in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text))
             for image in images:
                 self.assertTrue((root / image).is_file(), image)
-                if image != "docs/images/itinavis.png":
+                if image not in build.SHARED_IMAGES:
                     self.assertTrue(image.endswith(f"-{language}.png"), image)
                 if "-demo-" in image:
                     self.assertIn(b"acTL", (root / image).read_bytes()[:128], image)
