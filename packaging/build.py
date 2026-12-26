@@ -305,8 +305,10 @@ def package(args):
             native.portable(stage, scratch / names[1], modules)
             native.msi(stage, scratch / names[0], modules, version, wix, extensions, icon_images()[64])
             if args.test_install:
-                subprocess.run(["pwsh", "-NoProfile", "-File", HERE / "Test-Install.ps1",
-                                "-Source", stage], check=True)
+                test = ["pwsh", "-NoProfile", "-File", HERE / "Test-Install.ps1", "-Source", stage]
+                if args.core_only:
+                    test.append("-CoreOnly")
+                subprocess.run(test, check=True)
         else:
             smoke(stage, modules, scratch, ext == "dylib")
             if ext == "dylib":

@@ -1,9 +1,9 @@
 # Exercise the legacy migration scripts in staging, without shipping them to users.
 [CmdletBinding()]
-param([string]$Source)
+param([string]$Source, [switch]$CoreOnly)
 $ErrorActionPreference = 'Stop'
 if (!$Source) {
-    & "$PSScriptRoot/Package.ps1" -TestInstall
+    & "$PSScriptRoot/Package.ps1" -TestInstall -CoreOnly:$CoreOnly
     return
 }
 $base = Split-Path -Parent $Source
@@ -90,9 +90,30 @@ foreach ($directory in $source, $target) {
     if ($applications.Count -ne 2 -or (Compare-Object @('itinavis-ui.exe','itinavis-cli.exe') $applications.Name)) {
         throw 'A release must contain only the UI and CLI executables.'
     }
-    if (Get-ChildItem -LiteralPath (Join-Path $directory 'plugins') -Recurse -File | Where-Object Extension -NE '.dll') {
+    $modules = Join-Path $directory 'plugins'
+    if ($CoreOnly) {
+        if (Test-Path -LiteralPath $modules) { throw 'Unexpected plugins in the core-only package or installation.' }
+    } elseif (Get-ChildItem -LiteralPath $modules -Recurse -File | Where-Object Extension -NE '.dll') {
         throw 'The packaged plugin folder must contain only native modules.'
     }
+}
+# The core package has no native libraries for the migration fixtures below.
+if ($CoreOnly) {
+    & $setup -NoShortcut -Destination $target -CoreOnly
+    foreach ($name in 'itinavis-ui.exe','itinavis-cli.exe') {
+        if ((Get-FileHash -LiteralPath (Join-Path $target $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $source $name)).Hash) {
+            throw "Core-only executable mismatch: $name"
+        }
+    }
+    if (Test-Path -LiteralPath $plugins) { throw 'Core-only update installed plugins.' }
+    $answer = '{"method":"capabilities","id":"hello"}' | & (Join-Path $target 'itinavis-cli.exe') --portable api | ConvertFrom-Json
+    if ($LASTEXITCODE -or $answer.id -ne 'hello' -or $answer.code -ne 0) { throw 'Core-only CLI smoke test failed.' }
+    & $setup -NoShortcut -Destination $target -Uninstall
+    foreach ($name in 'itinavis-ui.exe','itinavis-cli.exe') {
+        if (Test-Path -LiteralPath (Join-Path $target $name)) { throw "Core-only uninstall left $name behind." }
+    }
+    Write-Output 'Core-only installation, update, CLI and uninstall checks passed.'
+    return
 }
 # Simulate all previous locations. These are inert fixtures, never executed.
 $manifest = Join-Path $target 'SHA256SUMS'
