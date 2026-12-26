@@ -158,7 +158,7 @@ impl DragPreview {
                         .items_center()
                         .gap(TAB_GAP)
                         .children(visible.iter().map(|&id| {
-                            let face = TabFace {
+                            let view = TabView {
                                 width,
                                 slot_width: Some(width),
                                 compact: false,
@@ -170,7 +170,7 @@ impl DragPreview {
                                 focused: id == *grabbed,
                                 lift: 1.,
                             };
-                            w.tab_button(*group, id, face, layout, win, cx)
+                            w.render_tab(*group, id, view, layout, win, cx)
                         }))
                         .when(count > visible.len(), |d| {
                             d.child(

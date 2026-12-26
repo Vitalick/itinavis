@@ -1160,6 +1160,9 @@ async fn selected_tabs_close_together_by_cross_middle_button_or_menu(cx: &mut Te
                 cx.notify();
             });
             win.render_frame(cx);
+            assert!(win.try_find(("tab", 2usize)).is_some());
+            assert!(win.try_find(("tab-close", 2usize)).is_none());
+            assert!(win.try_find(("tab-close", 1usize)).is_some());
             win.click(("tab-close", 4usize), cx);
             assert!(!win.has_active_dialog(cx));
         });

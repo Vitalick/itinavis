@@ -1,20 +1,6 @@
 //! Tab surfaces share the workspace texture. The strip owns all their shadows.
 use super::*;
 
-#[derive(Clone, Copy)]
-pub(super) struct TabFace {
-    pub width: Pixels,
-    pub slot_width: Option<Pixels>,
-    pub compact: bool,
-    pub dx: Pixels,
-    pub preview: bool,
-    pub vacated: bool,
-    pub marked: bool,
-    pub selected: bool,
-    pub focused: bool,
-    pub lift: f32,
-}
-
 pub(super) fn layer(
     geometry: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     clip: Rc<Cell<Option<Bounds<Pixels>>>>,

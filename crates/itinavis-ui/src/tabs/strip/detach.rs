@@ -169,7 +169,7 @@ impl Render for DetachedTabs {
                 )
                 .children(self.tabs.iter().skip(start).take(count).map(|&id| {
                     let active = id == self.active;
-                    let face = TabFace {
+                    let view = TabView {
                         width,
                         slot_width: Some(width),
                         compact: false,
@@ -181,7 +181,7 @@ impl Render for DetachedTabs {
                         focused: active,
                         lift: if active { 1. } else { 0. },
                     };
-                    w.tab_button(self.group, id, face, TabLayout::Floating, win, cx)
+                    w.render_tab(self.group, id, view, TabLayout::Floating, win, cx)
                 }))
                 .child(w.new_tab_button(self.active, cx))
                 .child(div().flex_1())
