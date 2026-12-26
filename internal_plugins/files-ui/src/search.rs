@@ -13,7 +13,7 @@ mod index;
 pub(super) mod masks;
 mod panel;
 pub(crate) mod plugins;
-pub(super) use panel::{Panel, Reveal};
+pub(super) use panel::{Reveal, SearchPanel};
 mod presets;
 mod query;
 mod results;
@@ -114,7 +114,7 @@ pub(crate) struct Search {
     presets: presets::Presets,
     index: index::Selection,
     results: Batch,
-    result_view: Option<results::View>,
+    result_view: Option<results::SearchResultsView>,
     cursor: Option<usize>,
     scroll: UniformListScrollHandle,
     scan: Scan,
@@ -505,7 +505,7 @@ impl Render for Search {
                 self.results.skipped
             ));
         }
-        let results = self.result_list(win, cx);
+        let results = self.render_search_results(win, cx);
         div()
             .track_focus(&self.focus_handle)
             .size_full()

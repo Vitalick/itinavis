@@ -173,7 +173,7 @@ pub struct FilePane {
     mask: filter::Mask,
     masks: VecDeque<(SharedString, FilterMode)>,
     filter_bar: Option<filter::Bar>,
-    search_panel: Option<search::Panel>,
+    search_panel: Option<search::SearchPanel>,
     selected: Option<Row>,
     active: bool,
     path_locked: bool,
@@ -1447,7 +1447,7 @@ impl FilePane {
             + usize::from(removal.is_some())
             + usize::from(self.filter_bar.is_some() && !self.is_computer())
             + usize::from(progress);
-        let panel_height = self.result_panel_height(size.height, window);
+        let panel_height = self.search_panel_height(size.height, window);
         let height = (size.height - panel_height) / window.rem_size() - 2. * alerts as f32;
         let compact = height < 12.;
         let design = self.design();
@@ -1591,7 +1591,7 @@ impl FilePane {
                 self.filter_row(width - if sidebar && tall_sidebar { 12.5 } else { 0. }, cx),
                 |d, row| d.child(row),
             )
-            .when_some(self.result_panel(panel_height, cx), |d, panel| {
+            .when_some(self.render_search_panel(panel_height, cx), |d, panel| {
                 d.child(panel)
             })
             .child(self.content(sidebar && !tall_sidebar, cx))

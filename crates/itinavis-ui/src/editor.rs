@@ -7,7 +7,7 @@ mod search;
 mod tests;
 mod toolbar;
 
-struct Tab {
+struct EditorTab {
     doc: Arc<Document>,
     input: Entity<EditorState>,
     compare: Option<(Entity<EditorState>, String)>,
@@ -16,7 +16,7 @@ struct Tab {
     save_error: Option<String>,
 }
 
-impl Tab {
+impl EditorTab {
     fn title(&self) -> String {
         self.doc
             .file()
@@ -49,7 +49,7 @@ fn same_document(open: &Location, requested: &Location) -> bool {
 
 pub(super) struct Documents {
     owner: WeakEntity<Workspace>,
-    tabs: Vec<Tab>,
+    tabs: Vec<EditorTab>,
     active: usize,
     pub(super) busy: bool,
     notice: String,
@@ -58,9 +58,14 @@ pub(super) struct Documents {
 }
 
 impl Workspace {
-    pub(super) fn edit_document(&mut self, new: bool, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_document(
+        &mut self,
+        create_draft: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pane = self.active_pane(cx);
-        if new {
+        if create_draft {
             self.present_document(Document::draft(pane.folder().clone()), win, cx);
         } else if let Some(file) = pane.selected_file() {
             if let Some(editor) = &self.editor
@@ -230,7 +235,7 @@ impl Documents {
         self.tabs
             .iter()
             .filter(|tab| tab.dirty(cx))
-            .map(Tab::title)
+            .map(EditorTab::title)
             .collect()
     }
 
@@ -286,7 +291,7 @@ impl Documents {
             }
         })
         .detach();
-        self.tabs.push(Tab {
+        self.tabs.push(EditorTab {
             doc: Arc::new(doc),
             input,
             compare: None,

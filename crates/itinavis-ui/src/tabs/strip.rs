@@ -640,7 +640,7 @@ impl Workspace {
                 let button = self.render_tab(group, tab, view, TabLayout::Natural, win, cx);
                 tabs.push(
                     if let Some(receiver) = receiver.as_ref().filter(|r| r.progress < 1.) {
-                        receiver.tab(
+                        receiver.render_animated_tab(
                             index,
                             button,
                             self.render_tab(group, tab, view, TabLayout::Fitted, win, cx),

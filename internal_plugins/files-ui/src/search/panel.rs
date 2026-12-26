@@ -5,7 +5,7 @@ use gpui_kit::component::tooltip::Tooltip;
 
 pub(crate) struct Reveal {
     path: PathBuf,
-    preview: bool,
+    open_preview: bool,
     origin: Option<WeakEntity<Search>>,
 }
 
@@ -14,7 +14,7 @@ struct Hit {
     archive: Option<PathBuf>,
 }
 
-pub(crate) struct Panel {
+pub(crate) struct SearchPanel {
     root: PathBuf,
     unix_paths: bool,
     hits: Vec<Hit>,
@@ -34,7 +34,13 @@ impl Search {
         }
     }
 
-    fn open_result(&mut self, i: usize, preview: bool, win: &mut Window, cx: &mut Context<Self>) {
+    fn open_result(
+        &mut self,
+        i: usize,
+        open_preview: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(hit) = self.results.hits.get(i) else {
             return;
         };
@@ -44,7 +50,7 @@ impl Search {
             p.go_to_result(
                 Reveal {
                     path,
-                    preview,
+                    open_preview,
                     origin,
                 },
                 cx,
@@ -65,7 +71,7 @@ impl Search {
             })
             .collect();
         let selected = current.and_then(|path| hits.iter().position(|hit| hit.path == *path));
-        let panel = Panel {
+        let panel = SearchPanel {
             root: self.root.path.clone(),
             unix_paths: self.root.unix_paths,
             hits,
@@ -158,12 +164,15 @@ impl FilePane {
             return;
         };
         self.select(i, cx);
-        if reveal.preview && self.active && self.current().is_some_and(|e| e.path == reveal.path) {
+        if reveal.open_preview
+            && self.active
+            && self.current().is_some_and(|e| e.path == reveal.path)
+        {
             cx.emit(PaneEvent::OpenFile);
         }
     }
 
-    pub(crate) fn result_panel_height(&self, height: Pixels, win: &Window) -> Pixels {
+    pub(crate) fn search_panel_height(&self, height: Pixels, win: &Window) -> Pixels {
         let Some(panel) = self.search_panel.as_ref().filter(|_| !self.is_computer()) else {
             return px(0.);
         };
@@ -175,7 +184,7 @@ impl FilePane {
         }
     }
 
-    pub(crate) fn result_panel(&self, height: Pixels, cx: &Context<Self>) -> Option<Div> {
+    pub(crate) fn render_search_panel(&self, height: Pixels, cx: &Context<Self>) -> Option<Div> {
         let panel = self.search_panel.as_ref().filter(|_| height > px(0.))?;
         let header = div()
             .flex()
@@ -286,7 +295,7 @@ impl FilePane {
                                             match p.go_to_result(
                                                 Reveal {
                                                     path,
-                                                    preview: false,
+                                                    open_preview: false,
                                                     origin: None,
                                                 },
                                                 cx,

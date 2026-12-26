@@ -170,8 +170,13 @@ pub(super) fn frame(
 }
 
 impl Frame {
-    pub(super) fn tab(&self, index: usize, natural: AnyElement, button: AnyElement) -> AnyElement {
-        Tab {
+    pub(super) fn render_animated_tab(
+        &self,
+        index: usize,
+        natural: AnyElement,
+        button: AnyElement,
+    ) -> AnyElement {
+        AnimatedTab {
             index,
             natural,
             button,
@@ -192,7 +197,7 @@ impl Frame {
     }
 }
 
-struct Tab {
+struct AnimatedTab {
     index: usize,
     natural: AnyElement,
     button: AnyElement,
@@ -201,7 +206,7 @@ struct Tab {
     live: Slots,
 }
 
-impl Element for Tab {
+impl Element for AnimatedTab {
     type RequestLayoutState = ();
     type PrepaintState = ();
 

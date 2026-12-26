@@ -12,7 +12,7 @@ enum Sort {
     Path,
 }
 
-pub(super) struct View {
+pub(super) struct SearchResultsView {
     filter: Entity<InputState>,
     mode: FilterMode,
     error: Option<&'static str>,
@@ -219,7 +219,7 @@ impl Search {
         }))
     }
 
-    fn result_bar(&self, view: &View, cx: &Context<Self>) -> Div {
+    fn result_bar(&self, view: &SearchResultsView, cx: &Context<Self>) -> Div {
         let hint = view.error.unwrap_or("filter.results_hint");
         div()
             .flex()
@@ -336,11 +336,15 @@ impl Search {
         }
     }
 
-    pub(super) fn result_list(&mut self, win: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_search_results(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         // Keep the worker's append-only path cheap until the search ends.
         if self.running.is_none() && self.result_view.is_none() && !self.results.hits.is_empty() {
             let (filter, events) = Self::result_filter(SharedString::default(), win, cx);
-            self.result_view = Some(View {
+            self.result_view = Some(SearchResultsView {
                 filter,
                 mode: FilterMode::default(),
                 error: None,
