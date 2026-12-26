@@ -50,7 +50,7 @@ impl Batch {
         .detach();
     }
 
-    fn store(&mut self, delete: bool, cx: &mut Context<Self>) {
+    fn store(&mut self, delete_preset: bool, cx: &mut Context<Self>) {
         let name = self.text(7, cx).trim().to_owned();
         if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
             self.error = Some(label("search.preset.invalid"));
@@ -58,14 +58,14 @@ impl Batch {
             return;
         }
         let expected = self.presets.get(&name).cloned();
-        if delete && expected.is_none() {
+        if delete_preset && expected.is_none() {
             return;
         }
         self.sync_presets(
             Some(Change {
                 name,
                 expected,
-                next: (!delete).then(|| self.pattern.clone()),
+                next: (!delete_preset).then(|| self.pattern.clone()),
             }),
             cx,
         );

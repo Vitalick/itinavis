@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 mod fields;
+mod local;
 mod names;
 mod ops;
 mod rename;

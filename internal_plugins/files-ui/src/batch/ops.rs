@@ -1,5 +1,6 @@
 //! Validate a whole folder before moving anything. Every move, including
 //! recovery, must refuse an existing destination.
+use super::local::{Native, RenamePlatform};
 use itinavis_files::{Entry, FileSource, Kind, Location, Publication, child_path};
 use std::{
     borrow::Cow,
@@ -22,14 +23,14 @@ fn key(name: &str, fold: bool) -> Cow<'_, str> {
 }
 
 fn fold_case(folder: &Location) -> bool {
-    cfg!(any(windows, target_os = "macos")) && !folder.source.is_remote()
+    Native::FOLD_CASE && !folder.source.is_remote()
 }
 
 fn valid(folder: &Location, value: &str) -> bool {
-    let length = if cfg!(windows) && !folder.source.is_remote() {
-        value.encode_utf16().count()
-    } else {
+    let length = if folder.source.is_remote() {
         value.len()
+    } else {
+        Native::name_length(value)
     };
     length <= 255
         && !value.contains(['/', '\\'])

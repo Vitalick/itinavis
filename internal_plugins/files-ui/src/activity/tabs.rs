@@ -89,16 +89,22 @@ impl Activities {
         }
     }
 
-    fn dismiss_search(&self, search: &Entity<Search>, close: bool, win: &mut Window, cx: &mut App) {
+    fn dismiss_search(
+        &self,
+        search: &Entity<Search>,
+        close_search: bool,
+        win: &mut Window,
+        cx: &mut App,
+    ) {
         if self.workspace {
             let view = search.read(cx);
-            let target = if close {
+            let target = if close_search {
                 view.host.clone()
             } else {
                 Some(view.pane.clone())
             };
             if let Some(target) = target {
-                let event = if close {
+                let event = if close_search {
                     PaneEvent::CloseActivity
                 } else {
                     PaneEvent::Reveal
@@ -106,7 +112,7 @@ impl Activities {
                 let _ = target.update(cx, |_, cx| cx.emit(event));
             }
         } else {
-            if close {
+            if close_search {
                 self.jobs
                     .borrow_mut()
                     .retain(|j| j.id() != search.entity_id());
@@ -167,7 +173,7 @@ impl FilePane {
         let back = search.clone();
         let keys = list.clone();
         let input = search.clone();
-        let close = list.clone();
+        let close_list = list.clone();
         let target = search.clone();
         let title = div()
             .flex()
@@ -203,7 +209,7 @@ impl FilePane {
                     .icon(IconName::Close)
                     .accessibility_label(label("activity.close"))
                     .tooltip(label("activity.close"))
-                    .on_click(move |_, win, cx| close.dismiss_search(&target, true, win, cx)),
+                    .on_click(move |_, win, cx| close_list.dismiss_search(&target, true, win, cx)),
             );
         Some(
             body.flex()
@@ -216,7 +222,7 @@ impl FilePane {
                     let key = &event.keystroke;
                     let mods = key.modifiers;
                     let primary = mods.control || (mods.platform && cx.platform_info().is_mac());
-                    let close = match key.key.as_str() {
+                    let close_search = match key.key.as_str() {
                         "escape" if mods == Modifiers::default() => {
                             let view = input.read(cx);
                             view.blank(cx) || view.pane.upgrade().is_none()
@@ -224,7 +230,7 @@ impl FilePane {
                         "w" if primary && !mods.shift && !mods.alt => true,
                         _ => return,
                     };
-                    keys.dismiss_search(&input, close, win, cx);
+                    keys.dismiss_search(&input, close_search, win, cx);
                     win.prevent_default();
                     cx.stop_propagation();
                 })

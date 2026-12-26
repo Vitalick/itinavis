@@ -6,7 +6,7 @@ pub(super) fn resolve(
     root: &Location,
     relative: &Path,
     kind: Kind,
-    open: bool,
+    open_item: bool,
     options: PaneOptions,
     mask: &filter::Mask,
 ) -> io::Result<(Visit, Vec<Entry>)> {
@@ -39,7 +39,7 @@ pub(super) fn resolve(
         if !filter::visible(entry, options) || (last && !mask.accepts(entry)) {
             return Err(io::Error::other(label("usage.map.filtered")));
         }
-        if last && !(open && kind == Kind::Folder) {
+        if last && !(open_item && kind == Kind::Folder) {
             return Ok((Visit::new(root.at(path), Some(next)), entries));
         }
         path = next;
@@ -49,7 +49,7 @@ pub(super) fn resolve(
 }
 
 impl FilePane {
-    pub(super) fn open_tile(&mut self, id: usize, open: bool, cx: &mut Context<Self>) {
+    pub(super) fn open_tile(&mut self, id: usize, open_item: bool, cx: &mut Context<Self>) {
         if !self.ready() {
             return;
         }
@@ -65,7 +65,7 @@ impl FilePane {
         map.opening = Some(cx.spawn(async move |owner, cx| {
             let (root, result) = cx
                 .background_spawn(async move {
-                    let result = resolve(&root, &relative, kind, open, options, &mask);
+                    let result = resolve(&root, &relative, kind, open_item, options, &mask);
                     (root, result)
                 })
                 .await;
@@ -91,7 +91,7 @@ impl FilePane {
                     return;
                 }
                 pane.accept_listing(visit, ix, entries, cx);
-                if open && kind == Kind::File {
+                if open_item && kind == Kind::File {
                     pane.open(cx);
                 }
             });

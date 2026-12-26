@@ -1,5 +1,6 @@
 //! Import one name per row and exchange the same format with a text editor.
 use super::label;
+use super::local::{Native, RenamePlatform};
 use std::{
     fs::File,
     io::{self, BufWriter, Read, Write},
@@ -55,13 +56,7 @@ pub(super) fn read(path: &Path, count: usize) -> io::Result<Vec<String>> {
 }
 
 pub(super) fn edit(program: &Path, names: &[String]) -> io::Result<Vec<String>> {
-    if !program.is_absolute()
-        || !program.is_file()
-        || cfg!(windows)
-            && !program
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-    {
+    if !program.is_absolute() || !program.is_file() || !Native::accepts_editor(program) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             label("batch.names.editor_program"),
@@ -87,14 +82,7 @@ fn edit_file(
 ) -> io::Result<Vec<String>> {
     // Editors can replace the file atomically or create backups next to it.
     // Keep the entire private directory alive until the process exits.
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("itinavis-");
-    #[cfg(unix)]
-    {
-        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
-        builder.permissions(Permissions::from_mode(0o700));
-    }
-    let directory = builder.tempdir()?;
+    let directory = Native::editor_directory()?;
     let path = directory.path().join("names.txt");
     let mut file = BufWriter::new(File::create_new(&path)?);
     let bom = b"\xef\xbb\xbf";

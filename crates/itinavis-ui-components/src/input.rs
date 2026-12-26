@@ -50,8 +50,8 @@ impl Input {
         self.inner = self.inner.aria_label(text);
         self
     }
-    pub fn cleanable(mut self, show: bool) -> Self {
-        self.inner = self.inner.cleanable(show);
+    pub fn cleanable(mut self, show_clear_button: bool) -> Self {
+        self.inner = self.inner.cleanable(show_clear_button);
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
