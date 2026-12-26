@@ -1,9 +1,21 @@
 use serde::de::DeserializeOwned;
 use std::io::{self, ErrorKind, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
+
+#[cfg(not(windows))]
+mod portable;
+#[cfg(windows)]
+mod windows;
+
+struct Rclone;
+
+trait RcloneCommand {
+    fn validate(path: &Path) -> io::Result<()>;
+    fn command(path: &Path) -> Command;
+}
 
 pub(super) struct Program {
     path: PathBuf,
@@ -18,13 +30,9 @@ impl Program {
         } else {
             // Search explicit absolute PATH entries only. Never resolve from
             // the active file panel or use a command shell / script launcher.
-            let name = if cfg!(windows) {
-                "rclone.exe"
-            } else {
-                "rclone"
-            };
+            let name = format!("rclone{}", std::env::consts::EXE_SUFFIX);
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-                .map(|dir| dir.join(name))
+                .map(|dir| dir.join(&name))
                 .find(|path| path.is_absolute() && path.is_file())
         };
         let path = path
@@ -35,13 +43,7 @@ impl Program {
                     "rclone not found in PATH or ITINAVIS_RCLONE",
                 )
             })?;
-        #[cfg(windows)]
-        if !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-        {
-            return Err(ErrorKind::InvalidInput.into());
-        }
+        Rclone::validate(&path)?;
         Ok(Self {
             path,
             #[cfg(test)]
@@ -50,12 +52,7 @@ impl Program {
     }
 
     fn command(&self, action: &str) -> Command {
-        let mut cmd = Command::new(&self.path);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
+        let mut cmd = Rclone::command(&self.path);
         #[cfg(test)]
         if let Some(config) = &self.config {
             cmd.arg("--config").arg(config);
@@ -247,4 +244,13 @@ impl Read for Stream {
         }
         Ok(n)
     }
+}
+
+#[test]
+fn rclone_uses_the_validated_binary_directly() {
+    let path = std::env::current_exe().unwrap();
+    Rclone::validate(&path).unwrap();
+    let command = Rclone::command(&path);
+    assert_eq!(command.get_program(), path.as_os_str());
+    assert_eq!(command.get_args().len(), 0);
 }
