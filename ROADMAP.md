@@ -50,6 +50,24 @@ Dragging a pane by its numbered handle currently shows the same miniature even o
 
 **Verification.** Open two windows. In the first, set up two panes, open three tabs in one pane and activate the middle tab. Drag that pane outside, over the second window and back out. The full window should give way to the miniature and then reappear. Release outside. Only one new window should remain, with all three tabs in one pane and the middle tab active.
 
+### Place the file preview across the entire opposite side
+
+With one tall pane on the left and two stacked panes on the right, opening a preview from the upper-right pane currently splits that pane again. Use the full left side for the preview and keep both right panes at their original size.
+
+Apply the same default placement to **Quick view** (the eye button or **Ctrl+Q**) and **Preview** (**F3**) when it opens the built-in viewer. Choose the direction from the shape of the Itinavis window.
+
+| Window | Preview placement |
+| --- | --- |
+| Wider than tall | If the file list is on the right, show the preview on the left, and vice versa. Extend the shared divider to the top and bottom of the workspace so the preview fills the opposite column. |
+| Taller than wide | If the file list is at the top, show the preview at the bottom, and vice versa. Extend the shared divider to both sides of the workspace so the preview fills the opposite row. |
+
+- If several panes occupy the opposite column or row, temporarily cover them with one continuous preview. Keep their tabs and sessions open.
+- If the dividers are offset, use the boundary directly across from the source. Temporarily resize the other panes on the source side to meet that boundary.
+- Only if there is no pane opposite in the chosen direction, split the available space roughly in half, side by side in a wide window or one above the other in a tall window.
+- On close, restore the original panes, divider positions, active tabs and file selections. Keep the temporary layout out of saved workspaces.
+
+**Verification.** In a wide window with four panes, place the bottom row’s vertical divider slightly to the left of the top row’s divider. Select a file in the upper-right pane and open **Quick view**. The preview should span both left panes down to the bottom edge. The lower-right pane should narrow to line up with the upper-right pane. Press **Esc** and check that the two dividers return to their original offsets.
+
 ### Preview a terminal by hovering over its tab
 
 Add a small live preview of the terminal screen to the existing tab tooltip. Update it as new output arrives, even for a background tab. Hide the preview when the pointer leaves the tab. Keep the existing text hints and leave all other tab types unchanged.
