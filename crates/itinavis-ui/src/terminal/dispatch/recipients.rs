@@ -140,7 +140,7 @@ impl Dispatch {
                     Icon::MonitorDot,
                     width >= 28.,
                 )
-                .selected(active.is_some() && self.use_active_recipient)
+                .selected(self.mode == RecipientMode::Active)
                 .disabled(active.is_none())
                 .on_click(cx.listener(move |s, _, _, cx| {
                     if let Some(id) = active {
@@ -155,7 +155,8 @@ impl Dispatch {
                     Icon::Eye,
                     width >= 33.,
                 )
-                .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
+                .selected(self.mode == RecipientMode::Visible)
+                .on_click(cx.listener(|s, _, _, cx| s.choose_visible(cx))),
             );
         selection_tree::bulk_actions(
             group,

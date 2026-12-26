@@ -608,7 +608,7 @@ async fn recipient_panes_keep_their_sessions_and_draft_through_drag_and_close(
                 let handle = win.find(("grip", group));
                 assert!(handle.label().unwrap().starts_with(&pane));
                 assert_eq!(handle.bounds().size.width, win.rem_size() * 1.25);
-                assert_eq!(handle.bounds().size.height, win.rem_size() * 2.5);
+                assert_eq!(handle.bounds().size.height, win.rem_size() * 2.);
                 let heading = win.find(("group", group));
                 assert!(heading.label().unwrap().starts_with(&pane));
                 assert_eq!(heading.checked(), Some(group == 3));
@@ -715,7 +715,12 @@ async fn pane_recipients_skip_closed_locked_and_file_tabs_and_recheck_open_menus
         }
         win.click("ok", cx);
     });
+    tabs.act(cx, |win, cx| win.hover(("tab", 3usize), cx));
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
     tabs.act(cx, |win, cx| {
+        assert!(win.try_find("terminal-thumbnail").is_none());
         assert!(tabs.workspace.read(cx).locked(3, cx));
         win.right_click(("grip", 0usize), cx);
     });
@@ -1022,6 +1027,105 @@ async fn terminal_icons_and_compact_dots_select_tabs_without_changing_recipients
         assert_eq!(tabs.workspace.read(cx).active, 2);
     });
     tabs.assert_draft_targets(cx, &[0, 1]);
+}
+
+#[gpui_kit::test]
+async fn hover_observes_an_unread_terminal_without_activating_it(cx: &mut TestAppContext) {
+    let tabs = Terminals::open(cx).await;
+    let shell = cx.update(|cx| tabs.workspace.read(cx).files[&1].shell.clone().unwrap());
+    tabs.act(cx, |win, cx| {
+        win.click("command-targets", cx);
+        win.click("visible", cx);
+        win.press("escape", cx);
+        shell.update(cx, |s, cx| {
+            s.unread = true;
+            s.parser.process(b"12:00:00");
+            cx.notify();
+        });
+        win.hover(("tab", 1usize), cx);
+    });
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    for second in [1, 2] {
+        tabs.act(cx, |win, cx| {
+            assert!(win.find("terminal-thumbnail").visible());
+            assert!(shell.read(cx).unread);
+            assert_eq!(tabs.workspace.read(cx).active, 0);
+            assert!(win.find(("recipient-underline", 0usize)).visible());
+            assert!(win.try_find(("recipient-underline", 1usize)).is_none());
+            shell.update(cx, |s, cx| {
+                s.parser.process(format!("\r12:00:0{second}").as_bytes());
+                cx.notify();
+            });
+        });
+    }
+    tabs.act(cx, |win, cx| win.hover(("body", 0usize), cx));
+    tabs.act(cx, |win, _| {
+        assert!(win.try_find("terminal-thumbnail").is_none())
+    });
+}
+
+#[gpui_kit::test]
+async fn visible_follows_displayed_tabs_until_manual_or_active_selection(cx: &mut TestAppContext) {
+    let tabs = Terminals::open_count(cx, 4).await;
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.layout.split(0, 3, crate::SplitAxis::Columns);
+            w.groups.get_mut(&0).unwrap().tabs.retain(|id| *id != 3);
+            w.groups.insert(3, crate::tabs::Group::new(3));
+            w.select_tab(0, win, cx);
+        });
+    });
+    let mode = |cx: &mut TestAppContext, button: &'static str| {
+        tabs.act(cx, |win, cx| {
+            win.click("command-targets", cx);
+            win.click(button, cx);
+            win.press("escape", cx);
+        })
+    };
+    mode(cx, "visible");
+    for id in [0usize, 1] {
+        tabs.act(cx, |win, cx| win.click(("tab", id), cx));
+        tabs.act(cx, |win, cx| {
+            win.click("command-targets", cx);
+            assert_eq!(win.find("visible").checked(), Some(true));
+            for target in 0..4usize {
+                let checked = target == id || target == 3;
+                assert_eq!(win.find(("destination", target)).checked(), Some(checked));
+                assert_eq!(
+                    win.try_find(("recipient-underline", target)).is_some(),
+                    checked
+                );
+            }
+            win.press("escape", cx);
+            win.click("terminal-command", cx);
+            win.input("date", cx);
+            win.press("enter", cx);
+        });
+        for target in [id, 3] {
+            assert_eq!(tabs.receivers[target].try_recv().unwrap(), b"date\r");
+        }
+        assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    }
+    tabs.act(cx, |win, cx| {
+        win.click("direct", cx);
+        win.click(("tab", 2usize), cx);
+        win.click("command-live", cx);
+        win.press("x", cx);
+        win.press("escape", cx);
+    });
+    for target in [2, 3] {
+        assert_eq!(tabs.receivers[target].try_recv().unwrap(), b"x");
+    }
+    mode(cx, "command-clear");
+    tabs.act(cx, |win, cx| win.click(("tab", 0usize), cx));
+    tabs.assert_draft_targets(cx, &[]);
+    mode(cx, "active");
+    tabs.act(cx, |win, cx| win.click(("tab", 3usize), cx));
+    tabs.act(cx, |win, _| {
+        assert!(win.find(("recipient-underline", 3usize)).visible())
+    });
 }
 
 #[gpui_kit::test]

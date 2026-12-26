@@ -185,7 +185,9 @@ async fn preview_spans_opposite_panes_and_restores_offset_dividers(cx: &mut Test
     };
     let before = strip.frame(cx, 0, |win, cx| [0, 1, 2, 3].map(|id| bounds(win, cx, id)));
     assert!(before[1].left() > before[3].left());
-    strip.frame(cx, 0, |_, cx| strip.workspace.update(cx, |w,cx| w.toggle_preview(cx)));
+    strip.frame(cx, 0, |_, cx| {
+        strip.workspace.update(cx, |w, cx| w.toggle_preview(cx))
+    });
     strip.frame(cx, 0, |win, cx| {
         let view = win.find("preview-area").bounds();
         assert_eq!(view.top(), before[0].top());

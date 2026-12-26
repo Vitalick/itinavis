@@ -14,6 +14,16 @@ pub(super) struct Recipient {
 }
 
 impl Recipient {
+    fn key(&self) -> (PaneId, PaneId, bool, EntityId, u64) {
+        (
+            self.id,
+            self.group,
+            self.visible,
+            self.shell.entity_id(),
+            self.epoch,
+        )
+    }
+
     pub(super) fn live(&self, workspace: &Workspace, cx: &App) -> Option<Entity<Shell>> {
         let session = workspace.command_session(self.id, cx)?;
         (session.entity_id() == self.shell.entity_id() && session.read(cx).epoch == self.epoch)
@@ -93,6 +103,7 @@ impl Workspace {
     ) -> Vec<Recipient> {
         let mut targets = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
+        let active = self.current_recipient(cx);
         let current_shell = current.and_then(|id| self.command_session(id, cx));
         for &group in pane_order {
             let Some(tabs) = self.groups.get(&group) else {
@@ -110,7 +121,7 @@ impl Workspace {
                 let visible = if self.expanded || self.solo {
                     id == self.active
                 } else {
-                    tabs.active == id
+                    tabs.active == id && !self.preview.as_ref().is_some_and(|p| p.covers(group))
                 };
                 targets.push(Recipient {
                     id,
@@ -119,7 +130,7 @@ impl Workspace {
                     name: self.display_name(id, cx),
                     shell: shell.downgrade(),
                     epoch: shell.read(cx).epoch,
-                    checked: Some(id) == current,
+                    checked: Some(id) == active,
                 });
             }
         }
@@ -182,7 +193,7 @@ impl Workspace {
                 active: self.active,
                 pane_order,
                 current,
-                use_active_recipient: current.is_some(),
+                mode: RecipientMode::Active,
                 targets,
                 input,
                 manual,
@@ -251,6 +262,7 @@ impl Workspace {
             let targets = self.recipients(current, cx);
             form.update(cx, |s, cx| {
                 s.refresh(targets);
+                s.manual |= self.command_session(self.active, cx).is_none();
                 s.picker = true;
                 s.picker_x = x;
                 s.focus(win, cx);
@@ -294,51 +306,59 @@ impl Workspace {
                         .is_none_or(|s| s.read(cx).epoch == r.epoch)
             });
             let pane_order = self.tab_pane_order();
-            let layout_changed = bar.pane_order != pane_order;
             let switched = bar.active != self.active;
-            // Only Active follows focus. A manual selection owns its draft,
-            // even if the user visits an unchecked terminal or moves a pane.
-            if !blocked
-                && !bar.sending()
-                && (layout_changed || (switched && self.command_session(self.active, cx).is_some()))
-                && (!stale_draft || draft_closed)
-            {
-                let follow = bar.use_active_recipient && switched && terminal;
-                let current = if follow {
-                    Some(self.active)
-                } else {
-                    bar.current.filter(|_| !draft_closed)
-                };
-                let targets = self.ordered_recipients(&pane_order, current, cx);
-                if targets.is_empty() {
+            let follow = bar.mode == RecipientMode::Active
+                && (switched || stale_draft || bar.current.is_none())
+                && terminal
+                && !blocked;
+            let current = if follow {
+                self.current_recipient(cx)
+            } else {
+                bar.current.filter(|_| !draft_closed && !stale_draft)
+            };
+            let targets = self.ordered_recipients(&pane_order, current, cx);
+            // A pane can change its displayed tab without a focus or layout change.
+            // Compare live identities too, so reconnects never inherit manual checks.
+            let changed = (follow && current != bar.current)
+                || switched
+                || bar.pane_order != pane_order
+                || stale_draft
+                || !bar
+                    .targets
+                    .iter()
+                    .map(Recipient::key)
+                    .eq(targets.iter().map(Recipient::key));
+            if bar.sending() {
+                if switched || blocked || stale_draft {
                     self.cancel_dispatch(cx);
-                } else {
-                    let input = follow.then(|| self.command_draft(current, win, cx));
-                    form.update(cx, |s, cx| {
-                        s.sync_targets(targets);
-                        if let Some(input) = input {
-                            s.choose_active(self.active, cx);
-                            s.input = input;
-                        }
-                        s.pane_order = pane_order;
-                        s.active = self.active;
-                        s.current = current;
-                        s.manual |= !terminal;
-                        if switched {
-                            s.picker = false;
-                        }
-                        cx.notify();
-                    });
                 }
-            } else if blocked || stale_draft || switched {
-                self.cancel_dispatch(cx);
+            } else if changed {
+                let input = (follow || (stale_draft && !draft_closed))
+                    .then(|| self.command_draft(current, win, cx));
+                form.update(cx, |s, cx| {
+                    s.sync_targets(targets);
+                    if let Some(input) = input {
+                        s.input = input;
+                    }
+                    s.pane_order = pane_order;
+                    s.active = self.active;
+                    s.current = current;
+                    if switched || blocked {
+                        s.picker = false;
+                    }
+                    cx.notify();
+                });
             }
         }
         if !blocked && self.command_dispatch.is_none() && terminal {
             self.command_dispatch = self.create_dispatch(false, win, cx);
         }
         self.command_dispatch
-            .clone()
+            .as_ref()
+            .filter(|form| {
+                !blocked && (terminal || form.read(cx).manual) && !form.read(cx).targets.is_empty()
+            })
+            .cloned()
             .map(|form| form.into_any_element())
     }
 }
@@ -348,13 +368,16 @@ impl Dispatch {
         self.collapsed_panes
             .retain(|group| targets.iter().any(|r| r.group == *group));
         for target in &mut targets {
-            target.checked = self.selected().any(|old| {
-                old.id == target.id
-                    && old.shell.entity_id() == target.shell.entity_id()
-                    && old.epoch == target.epoch
-            });
+            target.checked = match self.mode {
+                RecipientMode::Active => target.checked,
+                RecipientMode::Visible => target.visible,
+                RecipientMode::Manual => self.selected().any(|old| {
+                    old.id == target.id
+                        && old.shell.entity_id() == target.shell.entity_id()
+                        && old.epoch == target.epoch
+                }),
+            };
         }
-        self.use_active_recipient &= targets.iter().any(|r| r.checked);
         self.targets = targets;
     }
 

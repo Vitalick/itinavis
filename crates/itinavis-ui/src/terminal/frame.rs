@@ -30,6 +30,7 @@ impl CursorState {
 
 #[derive(Default)]
 pub(super) struct Display {
+    thumbnail_scale: Option<f32>,
     screen: Option<Rc<Frame>>,
     faces: Option<Rc<Faces>>,
     blink: Option<Task<()>>,
@@ -85,6 +86,10 @@ impl Display {
                 let _ = owner.update(cx, |_, cx| cx.notify());
             }));
         }
+    }
+
+    pub(super) fn fit_thumbnail(&mut self, scale: f32) {
+        self.thumbnail_scale = Some(scale);
     }
 
     pub(super) fn view(
@@ -152,8 +157,9 @@ impl Display {
         let frame = self.screen.as_ref().unwrap();
         let face = appearance.face;
         let (size, height) = appearance.metrics();
-        let size = size.to_pixels(window.rem_size());
-        let height = height.to_pixels(window.rem_size());
+        let scale = self.thumbnail_scale.unwrap_or(1.);
+        let size = size.to_pixels(window.rem_size()) * scale;
+        let height = height.to_pixels(window.rem_size()) * scale;
         let font = appearance.font();
         if self.faces.as_ref().is_none_or(|f| {
             f.font != font

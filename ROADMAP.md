@@ -61,7 +61,7 @@ Dragging a pane by its numbered handle currently shows the same miniature even o
 **Verification.** Open two windows. In the first, set up two panes, open three tabs in one pane and activate the middle tab. Drag that pane outside, over the second window and back out. The full window should give way to the miniature and then reappear. Release outside. Only one new window should remain, with all three tabs in one pane and the middle tab active.
 
 - [x] Windows - 0.6.3, `detach_pane_after_crossing_another_window` preserved all three tabs, the middle active tab and the selection after returning over a second window. Escape and edge docking passed.
-- [ ] Linux - run `detach_pane_after_crossing_another_window` on X11 in Docker to verify pointer capture and placement of the floating window across both crossings.
+- [x] Linux - 0.6.3, `detach_pane_after_crossing_another_window` passed under X11 in Docker. The preview followed the pointer, returned to a miniature and reopened. Escape and release both passed.
 - [ ] macOS - in 0.6.3, check that AppKit keeps mouse capture during the two-window drag above. Cancel with **Esc**, repeat and release outside. Check the middle tab, selection and live terminal.
 
 ### Place the file preview across the entire opposite side
@@ -86,7 +86,7 @@ Apply the same default placement to **Quick view** (the eye button or **Ctrl+Q**
 
 ### Preview a terminal by hovering over its tab
 
-**IN PROGRESS**
+**DONE**
 
 Add a small live preview of the terminal screen to the existing tab tooltip. Update it as new output arrives, even for a background tab. Hide the preview when the pointer leaves the tab. Keep the existing text hints and leave all other tab types unchanged.
 
@@ -96,7 +96,7 @@ Hovering must preserve the active tab, keyboard focus, unread output indicator a
 
 ### Keep command recipients in sync with visible terminals
 
-**IN PROGRESS**
+**DONE**
 
 Currently, **Visible** selects terminals only once. In **Recipients**, keep the chosen dynamic button pressed until the user switches modes or selects recipients manually. Keep the checkboxes, tab underlines and actual destinations in sync for both commands and direct input.
 
@@ -112,6 +112,8 @@ Clicking **Active** or **Visible** replaces any previous selection immediately a
 
 ### Use one search field for file names and text
 
+**IN PROGRESS**
+
 **Filter by name** and **Find files** currently put search options in separate checkboxes. Reuse the search field from the text editor and terminal. Keep the same inline buttons, tooltips and pressed states, showing only the options that apply to each field.
 
 | Field | Inline controls |
@@ -124,6 +126,8 @@ Keep the existing shared **Match case** setting for names and text in **Find fil
 Clarify the **Look in** hint. An empty field searches the current folder. Separate file and folder paths with semicolons or enter `@list.txt` for a file with one path per line. Keep paths separate from name masks.
 
 ### Match part or all of a file name
+
+**IN PROGRESS**
 
 Replace **Partial match** with **Exact match**, off by default. With it off, treat each name mask as if it had a `*` on both sides. With it on, the mask must match the entire name including the extension. Explicit wildcards still work. For example, `*.txt` matches both `report.txt` and `report.txt.bak` by default, but only `report.txt` with **Exact match** on.
 
@@ -140,6 +144,8 @@ With **Regular expression** on, disable **Exact match** and use the expression a
 
 ### Make the top-right Find button follow the active pane
 
+**IN PROGRESS**
+
 The magnifying glass in the top-right corner currently opens **Find files** even while viewing or editing a document and is disabled in terminals. Give it the same search target as **Edit > Find**. Update the action, tooltip, shortcut and pressed state when the active pane, tab or document mode changes.
 
 | Active view | What **Find** opens |
@@ -153,9 +159,13 @@ For text searches, keep the top-right button and the local **Find** button in sy
 
 ### Use the full search bar in text preview
 
+**IN PROGRESS**
+
 Add **Find** to the **Preview** toolbar. This button, the top-right magnifying glass and **Ctrl+F** (**⌘F** on Mac) should all open the same search bar used in the editor and terminal. Replace the limited preview search with the shared text controls, including **Regular expression**. Highlight matches, show the current match and total count, enable navigation in both directions and report invalid expressions. Keep preview read-only.
 
 ### Toggle Find and Replace in the editor
+
+**IN PROGRESS**
 
 Keep **Find** and **Replace** on the editor toolbar and in **More** when space is tight. Remove the separate **Find regex** and **Replace all by regex** actions. Use **Regular expression** inside the search field for both modes. Keep **Replace** and **Replace all** inside the bar for applying changes to editable text.
 

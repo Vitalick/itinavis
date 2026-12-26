@@ -14,6 +14,13 @@ mod targets;
 use delivery::{Message, Packet};
 use targets::Recipient;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecipientMode {
+    Active,
+    Visible,
+    Manual,
+}
+
 pub(crate) struct Dispatch {
     owner: WeakEntity<Workspace>,
     active: PaneId,
@@ -21,8 +28,7 @@ pub(crate) struct Dispatch {
     // The session owning the draft can stay put when a pane move changes focus.
     current: Option<PaneId>,
     targets: Vec<Recipient>,
-    // A manually checked active terminal is independent of the Active preset.
-    use_active_recipient: bool,
+    mode: RecipientMode,
     input: Entity<TextareaState>,
     error: Option<String>,
     manual: bool,
@@ -64,7 +70,7 @@ impl Dispatch {
             return;
         }
         self.error = None;
-        self.use_active_recipient = false;
+        self.mode = RecipientMode::Manual;
         for t in &mut self.targets {
             t.checked = select(t);
         }
@@ -76,7 +82,15 @@ impl Dispatch {
             return;
         }
         self.choose(|r| r.id == id, cx);
-        self.use_active_recipient = true;
+        self.mode = RecipientMode::Active;
+    }
+
+    fn choose_visible(&mut self, cx: &mut Context<Self>) {
+        if self.sending() {
+            return;
+        }
+        self.choose(|r| r.visible, cx);
+        self.mode = RecipientMode::Visible;
     }
 
     fn set_recipients(
@@ -86,7 +100,7 @@ impl Dispatch {
         cx: &mut Context<Self>,
     ) {
         // The first manual pick replaces the default. Subsequent picks are additive.
-        let extend = !self.use_active_recipient;
+        let extend = self.mode != RecipientMode::Active;
         self.choose(
             |r| {
                 if matches(r) {

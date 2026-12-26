@@ -295,7 +295,11 @@ Get each server's name with a single command. You need two connected SSH termina
 
 ### Choose recipients
 
-Only **Active** follows a change of terminal. Choosing a session, a pane, **Visible** or **Select all** turns it off. This fixes the selection at that moment in both input modes. Switching terminals keeps the manual selection and shared draft. Tab icons and compact status dots activate the tab like its title.
+1. Open two connected terminals in one pane and another in a second pane. In **Recipients**, choose **Visible**.
+2. Switch tabs in the first pane. Check that the underline moves to the new terminal and stays in the second pane. **Visible** stays pressed for commands and direct input. It skips file tabs, hidden panes, locked terminals and disconnected sessions.
+3. Choose **Clear all** and switch tabs again. The selection stays empty. Checking a terminal or pane, **Select all** and **Send commands here** also switch to manual selection. Choose **Active** to follow only the focused terminal again.
+
+To check background output, leave a command running and hover over its terminal tab. The tooltip updates without moving focus, changing recipients or clearing unread output. Move away to hide it. Locked sessions show no screen preview.
 
 To choose specific sessions in one pane, start with connected terminals. You can leave a command in the draft.
 

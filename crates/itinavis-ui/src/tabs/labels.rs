@@ -83,7 +83,23 @@ impl Workspace {
                 .upgrade()
                 .map(|w| w.read(cx).tab_hint_text(id, cx))
                 .unwrap_or_default();
-            gpui_kit::component::tooltip::Tooltip::new(full).build(win, cx)
+            use gpui_kit::component::tooltip::Tooltip;
+            let shell = owner.upgrade().and_then(|w| {
+                let slot = w.read(cx).files.get(&id)?;
+                slot.terminal_tab.then(|| slot.shell.clone()).flatten()
+            });
+            let Some(shell) = shell.filter(|s| !s.read(cx).locked()) else {
+                return Tooltip::new(full).build(win, cx);
+            };
+            let thumbnail = cx.new(|cx| crate::terminal::TerminalThumbnail::new(&shell, cx));
+            Tooltip::element(move |_, _| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(full.clone())
+                    .child(thumbnail.clone())
+            })
+            .build(win, cx)
         }
     }
 
