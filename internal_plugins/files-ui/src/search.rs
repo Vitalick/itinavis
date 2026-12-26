@@ -2,7 +2,7 @@
 use super::*;
 use gpui_kit::component::{
     Selectable,
-    input::{Enter, InputState, MoveDown, MoveUp},
+    input::{Enter, InputEvent, InputState, MoveDown, MoveUp, TextareaState},
     scroll::ScrollableElement,
 };
 use itinavis_ui_components::Input;
@@ -104,7 +104,7 @@ pub(crate) struct Search {
     focus_handle: FocusHandle,
     reveal_from: PathBuf,
     options: PaneOptions,
-    fields: [Entity<InputState>; FIELDS.len()],
+    fields: [SearchInput; FIELDS.len()],
     // Keep query text local to this tab, including on shared workstations.
     recent: [Vec<SharedString>; FIELDS.len()],
     submitted: Option<[SharedString; FIELDS.len()]>,
@@ -181,6 +181,35 @@ const FIELDS: [(&str, &str); 11] = [
     ("search_age", "search.date.age"),
     ("search_older", "search.date.older"),
 ];
+
+#[derive(Clone)]
+enum SearchInput {
+    Line(Entity<InputState>),
+    Content(Entity<TextareaState>),
+}
+
+impl SearchInput {
+    fn value(&self, cx: &App) -> SharedString {
+        match self {
+            Self::Line(field) => field.read(cx).value(),
+            Self::Content(field) => field.read(cx).value(),
+        }
+    }
+
+    fn set_value(&self, value: SharedString, win: &mut Window, cx: &mut App) {
+        match self {
+            Self::Line(field) => field.update(cx, |f, cx| f.set_value(value, win, cx)),
+            Self::Content(field) => field.update(cx, |f, cx| f.set_value(value, win, cx)),
+        }
+    }
+
+    fn focus(&self, win: &mut Window, cx: &mut App) {
+        match self {
+            Self::Line(field) => field.update(cx, |f, cx| f.focus(win, cx)),
+            Self::Content(field) => field.update(cx, |f, cx| f.focus(win, cx)),
+        }
+    }
+}
 
 // A disconnected SSH session can keep its file pane (and cached listing)
 // alive. Notify searches by source entity, even across native windows.
@@ -264,27 +293,42 @@ impl Search {
         values: [SharedString; FIELDS.len()],
         win: &mut Window,
         cx: &mut Context<Self>,
-    ) -> [Entity<InputState>; FIELDS.len()] {
+    ) -> [SearchInput; FIELDS.len()] {
         std::array::from_fn(|i| {
-            let field = cx.new(|cx| {
-                InputState::new(win, cx)
-                    .placeholder(label(if FIELDS[i].0 == "search_depth" {
-                        "search.scope.all_depths"
-                    } else {
-                        FIELDS[i].1
-                    }))
-                    .default_value(values[i].clone())
+            let placeholder = label(if FIELDS[i].0 == "search_depth" {
+                "search.scope.all_depths"
+            } else {
+                FIELDS[i].1
             });
-            cx.subscribe(&field, |s, _, event, cx| {
-                if matches!(event, gpui_kit::component::input::InputEvent::Change)
-                    && s.submitted.as_ref() != Some(&s.values(cx))
-                {
-                    s.reset(cx);
-                }
-            })
-            .detach();
-            field
+            let value = values[i].clone();
+            if FIELDS[i].0 == "search_content" {
+                let field = cx.new(|cx| {
+                    TextareaState::new(win, cx)
+                        .auto_grow(1, 4)
+                        .placeholder(placeholder)
+                        .default_value(value)
+                });
+                cx.subscribe(&field, |s, _, event, cx| s.field_changed(event, cx))
+                    .detach();
+                SearchInput::Content(field)
+            } else {
+                let field = cx.new(|cx| {
+                    InputState::new(win, cx)
+                        .placeholder(placeholder)
+                        .default_value(value)
+                });
+                cx.subscribe(&field, |s, _, event, cx| s.field_changed(event, cx))
+                    .detach();
+                SearchInput::Line(field)
+            }
         })
+    }
+
+    fn field_changed(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
+        if matches!(event, InputEvent::Change) && self.submitted.as_ref() != Some(&self.values(cx))
+        {
+            self.reset(cx);
+        }
     }
 
     pub(crate) fn rebind(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -322,13 +366,13 @@ impl Search {
     }
 
     pub(crate) fn summary(&self, cx: &App) -> String {
-        let mask = self.fields[0].read(cx).value();
+        let mask = self.fields[0].value(cx);
         let mask = if mask.is_empty() { "*" } else { mask.as_str() };
         format!("{mask} · {} · {}", self.results.hits.len(), self.root.title)
     }
 
     fn values(&self, cx: &App) -> [SharedString; FIELDS.len()] {
-        self.fields.each_ref().map(|f| f.read(cx).value())
+        self.fields.each_ref().map(|f| f.value(cx))
     }
 
     fn reset(&mut self, cx: &mut Context<Self>) {

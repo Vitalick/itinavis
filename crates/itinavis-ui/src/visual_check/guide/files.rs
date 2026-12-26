@@ -21,8 +21,12 @@ fn local_examples(lang: &'static str) {
     let scratch = tempfile::tempdir_in(&output).unwrap();
     let original = env::current_dir().unwrap();
     env::set_current_dir(scratch.path()).unwrap();
-    for dir in ["Photos", "Outbox", "Published", "Studio"] {
+    for dir in ["Photos", "Outbox", "Published", "Studio", "Reports"] {
         fs::create_dir(dir).unwrap();
+    }
+    let report = if lang == "ru" { "отчёт" } else { "report" };
+    for extension in ["txt", "txt.bak"] {
+        fs::write(format!("Reports/{report}.{extension}"), "item42\n").unwrap();
     }
     for i in 1..=6 {
         fs::write(format!("Photos/DSCF{0:04}.jpg", 294 + i), [i as u8; 1024]).unwrap();
@@ -77,7 +81,7 @@ fn local_examples(lang: &'static str) {
             settings.transfer.rate_kib = 256;
             settings.save().unwrap();
             cx.spawn(async move |cx| {
-                for scene in ["Photos", "Studio", "Outbox"] {
+                for scene in ["Reports", "Photos", "Studio", "Outbox"] {
                     let open = cx.update(|cx| {
                         let opts = WindowOptions {
                             show: false,
@@ -108,6 +112,7 @@ fn local_examples(lang: &'static str) {
                         output: output.clone(),
                     };
                     match scene {
+                        "Reports" => guide.file_search(cx).await,
                         "Photos" => guide.batch(cx, lang).await,
                         "Studio" => guide.space(cx).await,
                         _ => guide.transfers(cx).await,
@@ -125,6 +130,36 @@ fn local_examples(lang: &'static str) {
 }
 
 impl Guide {
+    async fn file_search(&self, cx: &mut AsyncApp) {
+        self.resize(cx, 1180., 940.).await;
+        self.act(cx, |win, cx| win.click("search.files", cx));
+        wait(cx, 200).await;
+        self.act(cx, |win, cx| {
+            win.click("search_mask", cx);
+            win.input("*.txt", cx);
+            win.click("search-go", cx);
+        });
+        wait(cx, 450).await;
+        self.act(cx, |win, cx| {
+            assert!(win.find(("search-result", 1usize)).visible());
+            win.click("search-name-exact", cx);
+            win.render_frame(cx);
+            win.click("search-go", cx);
+        });
+        wait(cx, 450).await;
+        self.act(cx, |win, _| {
+            assert_eq!(win.find("search-name-exact").checked(), Some(true));
+            assert!(
+                win.find(("search-result", 0usize))
+                    .label()
+                    .unwrap()
+                    .ends_with(".txt")
+            );
+            assert!(win.try_find(("search-result", 1usize)).is_none());
+        });
+        self.shot(cx, "file-search");
+    }
+
     async fn batch(&self, cx: &mut AsyncApp, lang: &str) {
         self.resize(cx, 1120., 800.).await;
         for key in ["down", "ctrl-a", "ctrl-m"] {

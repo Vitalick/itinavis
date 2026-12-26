@@ -533,9 +533,9 @@ impl Search {
         self.section = form::Section::default();
         for ((key, _), field) in FIELDS.iter().zip(&self.fields) {
             let text = data.fields.get(*key).cloned().unwrap_or_default();
-            field.update(cx, |f, cx| f.set_value(text, win, cx));
+            field.set_value(text.into(), win, cx);
         }
-        self.fields[0].update(cx, |field, cx| field.focus(win, cx));
+        self.fields[0].focus(win, cx);
         cx.notify();
     }
 }

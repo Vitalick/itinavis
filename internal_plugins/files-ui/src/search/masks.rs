@@ -11,15 +11,60 @@ struct Patterns {
     results: bool,
 }
 
+// A drive, UNC prefix or an unambiguous directory separator makes this
+// a Windows path. In a name, a backslash quotes the next wildcard.
+fn normalize_mask(token: &str) -> String {
+    let path = token.as_bytes().get(1..3) == Some(b":\\")
+        || token.starts_with(r"\\")
+        || token
+            .split('\\')
+            .skip(1)
+            .any(|s| !s.starts_with(['*', '?', '+']));
+    if path {
+        token.replace('\\', "/")
+    } else {
+        token.to_owned()
+    }
+}
+
+fn glob(mask: &str, results: bool) -> String {
+    let mut pattern = String::new();
+    let mut chars = mask.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' if results && chars.next_if_eq(&'*').is_some() => {
+                if chars.next_if_eq(&'/').is_some() {
+                    pattern.push_str("(?:.*/)?");
+                } else {
+                    pattern.push_str(".*");
+                }
+            }
+            '*' => pattern.push_str("[^/]*"),
+            '?' => pattern.push_str("[^/]"),
+            '+' => pattern.push_str("[^/]+"),
+            '\\' => {
+                if let Some(literal) = chars.next() {
+                    pattern.push('\\');
+                    pattern.push(literal);
+                }
+            }
+            _ => {
+                pattern.push_str(&regex::escape(c.encode_utf8(&mut [0; 4])));
+            }
+        }
+    }
+    pattern
+}
+
 impl Patterns {
     fn parse(&mut self, input: &str, partial: bool) -> Result<(), &'static str> {
         for part in input.split(';') {
             // Pasted paths in the results filter commonly include spaces.
             // Separate multiple path masks with a semicolon in that mode.
-            let multi = if part.contains(['\\', '/']) {
+            let multi = if normalize_mask(part).contains('/') {
                 !self.results
             } else {
-                part.contains(['*', '?'])
+                part.contains(['*', '?', '+'])
             };
             let mut quoted = false;
             let mut word = String::new();
@@ -45,15 +90,11 @@ impl Patterns {
         if token.is_empty() {
             return;
         }
-        let path = token.replace('\\', "/");
+        let path = normalize_mask(token);
         // A flat result list has no traversal step. "sub/" must narrow the
         // list to paths containing that directory, including nested hits.
         if self.results && path.contains('/') {
-            let glob = regex::escape(&path)
-                .replace(r"\*\*/", "(?:.*/)?")
-                .replace(r"\*\*", ".*")
-                .replace(r"\*", "[^/]*")
-                .replace(r"\?", "[^/]");
+            let glob = glob(&path, true);
             self.entries.push(if partial {
                 glob
             } else if path.starts_with('/') {
@@ -91,14 +132,10 @@ impl Patterns {
                 }
                 "**" => pattern.push_str(".*"),
                 "*.*" => pattern.push_str("[^/]*"),
-                part => pattern.push_str(
-                    &regex::escape(part)
-                        .replace(r"\*", "[^/]*")
-                        .replace(r"\?", "[^/]"),
-                ),
+                part => pattern.push_str(&glob(part, false)),
             }
         }
-        if partial && !value.ends_with('*') {
+        if partial && (!value.ends_with('*') || value.ends_with(r"\*")) {
             pattern.push_str("[^/]*");
         }
         pattern.push_str(r"\z");
@@ -110,6 +147,12 @@ impl Patterns {
     }
 }
 
+enum MatchTarget {
+    Name,
+    Path,
+    WindowsPath,
+}
+
 pub(crate) struct Masks {
     names: Option<Regex>,
     excluded: Option<Regex>,
@@ -117,7 +160,7 @@ pub(crate) struct Masks {
     skip: Option<Regex>,
     root_only: bool,
     skip_root: bool,
-    name_regex: bool,
+    target: MatchTarget,
 }
 
 impl Masks {
@@ -151,11 +194,16 @@ impl Masks {
             return Err("search.error.too_long");
         }
         if mode.regex {
-            // Only literal backslashes denote Windows separators. Escapes
-            // such as \d and \. remain regular-expression syntax.
-            let pattern = pattern.replace(r"\\", "/");
-            let mut masks = Self::compile(&pattern, "", true, false, false)?;
-            masks.name_regex = !pattern.contains('/');
+            // Keep the expression unchanged, including escaped characters.
+            // Normalize separators on the candidate instead.
+            let mut masks = Self::compile(pattern, "", true, mode.case, false)?;
+            masks.target = if pattern.contains(r"\\") {
+                MatchTarget::WindowsPath
+            } else if pattern.contains('/') {
+                MatchTarget::Path
+            } else {
+                MatchTarget::Name
+            };
             return Ok(masks);
         }
         let parse = |text| {
@@ -167,7 +215,7 @@ impl Masks {
             Ok::<_, &'static str>(patterns)
         };
         let (yes, no) = pattern.split_once('|').unwrap_or((pattern, ""));
-        Self::build(parse(yes)?, parse(no)?, false, false)
+        Self::build(parse(yes)?, parse(no)?, mode.case, false)
     }
 
     fn build(
@@ -195,7 +243,11 @@ impl Masks {
             skip: build(no.folders)?,
             root_only: yes.root_only,
             skip_root: no.root_only,
-            name_regex,
+            target: if name_regex {
+                MatchTarget::Name
+            } else {
+                MatchTarget::Path
+            },
         })
     }
 
@@ -215,12 +267,10 @@ impl Masks {
         } else {
             path
         };
-        self.names.as_ref().is_none_or(|r| {
-            if self.name_regex {
-                r.is_match(&name.to_string_lossy())
-            } else {
-                r.is_match(&path)
-            }
+        self.names.as_ref().is_none_or(|r| match self.target {
+            MatchTarget::Name => r.is_match(&name.to_string_lossy()),
+            MatchTarget::Path => r.is_match(&path),
+            MatchTarget::WindowsPath => r.is_match(&path.replace('/', "\\")),
         }) && !self.excluded.as_ref().is_some_and(|r| r.is_match(&path))
     }
 
@@ -240,7 +290,23 @@ impl Masks {
 #[cfg(test)]
 mod tests {
     use super::{Masks, Path};
+    use crate::FilterMode;
     use crate::search::Rules;
+
+    #[test]
+    fn legacy_filters_retain_partial_and_exact_matching() {
+        for partial in [true, false] {
+            let json = format!(r#"{{"partial":{partial},"regex":false}}"#);
+            let mode: FilterMode = serde_json::from_str(&json).unwrap();
+            assert_eq!(mode.partial, partial);
+            assert!(!mode.case);
+            let masks = Masks::compile("*.txt", "", mode.regex, mode.case, mode.partial).unwrap();
+            assert_eq!(
+                masks.matches(std::path::Path::new("report.txt.bak")),
+                partial
+            );
+        }
+    }
 
     #[test]
     fn new_searches_default_to_partial_and_saved_masks_keep_their_mode() {
@@ -275,6 +341,46 @@ mod tests {
         assert!(!result("abc", true, "nested/abc/README"));
         assert!(!result("*.rs | test", true, "new_test.rs"));
         assert!(result("*.rs | test", false, "new_test.rs"));
+    }
+
+    #[test]
+    fn escaped_wildcards_and_windows_paths_work_in_both_name_filters() {
+        for (mask, name, expected) in [
+            ("log*.txt", "log.txt", true),
+            ("log+.txt", "log.txt", false),
+            ("log+.txt", "log12.txt", true),
+            ("log?.txt", "log12.txt", false),
+            ("log?.txt", "logЯ.txt", true),
+            (r"C\+\+.txt", "C++.txt", true),
+            (r"C\+\+.txt", "C11.txt", false),
+            (r"ab\*\?.txt", "ab*?.txt", true),
+            (r"ab\*\?.txt", "abc.txt", false),
+            (r"*.md;*.txt | C\+\+.txt", "C++.txt", false),
+            (r"*.md;*.txt | C\+\+.txt", "C11.txt", true),
+            ("*.txt", "report.txt.bak", false),
+        ] {
+            let path = Path::new(name);
+            let search = Masks::compile(mask, "", false, false, false).unwrap();
+            let results = Masks::for_results(mask, FilterMode::EXACT).unwrap();
+            assert_eq!(search.matches(path), expected, "{mask} on {name}");
+            assert_eq!(results.matches(path), expected, "{mask} on {name}");
+        }
+        let path = Path::new(r"C:\logs\report.txt");
+        let matches = |mask, mode| Masks::for_results(mask, mode).unwrap().matches(path);
+        assert!(matches(r"C:\logs\*.txt", FilterMode::EXACT));
+        assert!(matches(r"C:\logs\+.txt", FilterMode::EXACT));
+        assert!(!matches(
+            r"C:\logs\*.TXT",
+            FilterMode {
+                case: true,
+                ..FilterMode::EXACT
+            }
+        ));
+        assert!(
+            Masks::for_results(r"\*", FilterMode::default())
+                .unwrap()
+                .matches(Path::new("x*y"))
+        );
     }
 
     #[test]

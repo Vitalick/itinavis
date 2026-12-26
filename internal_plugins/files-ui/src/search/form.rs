@@ -2,6 +2,7 @@ use super::query::{Age, Attr, Encoding, ObjectKind, SizeComparison, Units};
 use super::*;
 use gpui_kit::component::checkbox::Checkbox;
 use itinavis_ui_components::DropdownMenu;
+use itinavis_viewer_ui::search_bar::{self, Boundary, FieldStatus, SearchOption};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
@@ -51,27 +52,108 @@ impl Search {
         if self.collapsed {
             return win.focus(&self.focus_handle, cx);
         }
-        let field = match self.section {
-            Section::General => &self.fields[0],
-            Section::Advanced => &self.fields[2],
-            Section::Plugins => return self.focus_plugins(win, cx),
-            Section::Presets => &self.presets.name,
-        };
-        field.update(cx, |field, cx| field.focus(win, cx));
+        match self.section {
+            Section::General => self.fields[0].focus(win, cx),
+            Section::Advanced => self.fields[2].focus(win, cx),
+            Section::Plugins => self.focus_plugins(win, cx),
+            Section::Presets => self
+                .presets
+                .name
+                .update(cx, |field, cx| field.focus(win, cx)),
+        }
     }
 
-    fn input(&self, index: usize) -> Div {
+    fn input(&self, index: usize, cx: &Context<Self>) -> Div {
         let disabled = (index == 1 && self.rules.without_text)
             || (index == 4 && self.rules.selected)
             || (index == 5 && self.rules.current_only);
-        let input = div().min_w_0().flex_1().child(
-            Input::new(&self.fields[index])
-                .cleanable(true)
-                .id(FIELDS[index].0)
-                .aria_label(label(FIELDS[index].1))
-                .disabled(disabled)
-                .small(),
-        );
+        let (id, caption) = FIELDS[index];
+        let input = match &self.fields[index] {
+            SearchInput::Line(field) => {
+                let mut line = Input::new(field)
+                    .cleanable(true)
+                    .id(id)
+                    .aria_label(label(caption))
+                    .disabled(disabled)
+                    .small();
+                if index == 0 {
+                    let mode = FilterMode {
+                        partial: self.rules.partial,
+                        case: self.rules.case,
+                        regex: self.rules.name_regex,
+                    };
+                    line = line.suffix(mode.controls(
+                        ["search-case", "search-name-exact", "search-name-regex"],
+                        cx,
+                        |s, mode, cx| {
+                            s.rules.case = mode.case;
+                            s.rules.partial = mode.partial;
+                            s.rules.name_regex = mode.regex;
+                            s.reset(cx);
+                        },
+                    ));
+                }
+                let input = div().min_w_0().flex_1().child(line);
+                if index == 4 {
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(input.id("search-roots-hint").tooltip(|win, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(label(
+                                "search.scope.roots_hint",
+                            ))
+                            .build(win, cx)
+                        }))
+                } else {
+                    input
+                }
+            }
+            SearchInput::Content(field) => {
+                let mut suffix = div();
+                if !disabled && !field.read(cx).value().is_empty() {
+                    suffix = suffix.child(search_bar::clear("search-content-clear", field));
+                }
+                if !disabled && !self.rules.hex {
+                    suffix = suffix
+                        .child(search_bar::newline("search-content-newline", field))
+                        .child(search_bar::option_buttons(
+                            [
+                                "search-content-case",
+                                "search.content.whole",
+                                "search.content.regex",
+                            ],
+                            self.rules.case,
+                            Boundary::WholeWords(self.rules.whole_word),
+                            self.rules.text_regex,
+                            cx,
+                            |s, option, cx| {
+                                match option {
+                                    SearchOption::Case => s.rules.case ^= true,
+                                    SearchOption::Boundary => s.rules.whole_word ^= true,
+                                    SearchOption::Regex => {
+                                        s.rules.text_regex ^= true;
+                                        s.rules.escapes = false;
+                                    }
+                                }
+                                s.reset(cx);
+                            },
+                        ));
+                }
+                search_bar::text_field(
+                    id,
+                    caption,
+                    field,
+                    suffix,
+                    if disabled {
+                        FieldStatus::Disabled
+                    } else {
+                        FieldStatus::Normal
+                    },
+                    cx,
+                )
+                .min_w_0()
+            }
+        };
         if !matches!(index, 0 | 1 | 4 | 5 | 6) {
             return input;
         }
@@ -95,7 +177,7 @@ impl Search {
                 .tooltip(label(caption))
                 .accessibility_label(format!("{} · {}", label(caption), label(FIELDS[index].1)))
                 .dropdown_menu(move |mut menu, _, cx| {
-                    let current = field.read(cx).value();
+                    let current = field.value(cx);
                     for choice in &choices {
                         let title = if choice.is_empty() {
                             label("search.scope.all_depths")
@@ -108,10 +190,8 @@ impl Search {
                             PopupMenuItem::new(title)
                                 .checked(current == value)
                                 .on_click(move |_, win, cx| {
-                                    field.update(cx, |field, cx| {
-                                        field.set_value(value.clone(), win, cx);
-                                        field.focus(win, cx);
-                                    })
+                                    field.set_value(value.clone(), win, cx);
+                                    field.focus(win, cx);
                                 }),
                         );
                     }
@@ -180,7 +260,9 @@ impl Search {
 
     fn roots_menu(&self) -> impl IntoElement + use<> {
         let pane = self.pane.clone();
-        let field = self.fields[4].clone();
+        let SearchInput::Line(field) = self.fields[4].clone() else {
+            unreachable!()
+        };
         Button::new("search.scope.drives")
             .small()
             .compact()
@@ -260,27 +342,7 @@ impl Search {
     fn general(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
         let name = group("search.names.name_label", cx)
-            .child(row().child(self.input(0)))
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(
-                        self.toggle(
-                            "search.names.partial",
-                            r.partial && !r.name_regex,
-                            |r| r.partial = !r.partial,
-                            cx,
-                        )
-                        .disabled(r.name_regex),
-                    )
-                    .child(self.toggle(
-                        "search.names.name_regex",
-                        r.name_regex,
-                        |r| r.name_regex = !r.name_regex,
-                        cx,
-                    ))
-                    .child(self.toggle("search.names.case", r.case, |r| r.case = !r.case, cx)),
-            )
+            .child(row().child(self.input(0, cx)))
             .child(note(
                 if r.name_regex {
                     "search.names.mask_regex"
@@ -293,11 +355,11 @@ impl Search {
             ));
         let page = group("search.scope.where", cx)
             .flex_basis(rems(26.))
-            .child(row().child(self.input(4)).child(self.roots_menu()))
+            .child(row().child(self.input(4, cx)).child(self.roots_menu()))
             .child(
                 row()
                     .child(div().w_24().child(label("search.scope.except")))
-                    .child(self.input(6)),
+                    .child(self.input(6, cx)),
             )
             .child(
                 row()
@@ -323,7 +385,7 @@ impl Search {
                     .child(
                         row()
                             .child(note("search.scope.depth", cx))
-                            .child(div().w(rems(8.)).child(self.input(5))),
+                            .child(div().w(rems(8.)).child(self.input(5, cx))),
                     ),
             );
         let page = page.when(
@@ -369,7 +431,7 @@ impl Search {
                         |r| r.without_text = !r.without_text,
                         cx,
                     ))
-                    .child(self.input(1)),
+                    .child(self.input(1, cx)),
             )
             .child(
                 row()
@@ -395,25 +457,6 @@ impl Search {
                 d.child(
                     row()
                         .flex_wrap()
-                        .child(self.toggle(
-                            "search.content.regex",
-                            r.text_regex,
-                            |r| {
-                                r.text_regex = !r.text_regex;
-                                r.hex = false;
-                                r.escapes = false
-                            },
-                            cx,
-                        ))
-                        .child(
-                            self.toggle(
-                                "search.content.whole",
-                                r.whole_word,
-                                |r| r.whole_word = !r.whole_word,
-                                cx,
-                            )
-                            .disabled(r.hex),
-                        )
                         .child(self.toggle(
                             "search.scope.documents",
                             r.documents,
@@ -476,11 +519,11 @@ impl Search {
             cx,
         )));
         let dates = group("search.date.modified", cx)
-            .child(row().child(self.input(7)).child(self.input(8)))
+            .child(row().child(self.input(7, cx)).child(self.input(8, cx)))
             .child(
                 row()
                     .child(div().w_32().child(label("search.date.recent")))
-                    .child(self.input(9))
+                    .child(self.input(9, cx))
                     .child(self.picker(
                         "search.date.age_unit",
                         AGE,
@@ -492,7 +535,7 @@ impl Search {
             .child(
                 row()
                     .child(div().w_32().child(label("search.date.older")))
-                    .child(self.input(10))
+                    .child(self.input(10, cx))
                     .child(self.picker(
                         "search.date.older_unit",
                         AGE,
@@ -523,8 +566,8 @@ impl Search {
                     row()
                         .flex_basis(rems(10.))
                         .flex_grow(1.)
-                        .child(self.input(2))
-                        .when(r.comparison == Range, |d| d.child(self.input(3))),
+                        .child(self.input(2, cx))
+                        .when(r.comparison == Range, |d| d.child(self.input(3, cx))),
                 )
                 .child(self.picker(
                     "search.size.unit",
@@ -672,10 +715,7 @@ impl Search {
         !self.started
             && !self.plugins.enabled
             && self.rules == Rules::default()
-            && self
-                .fields
-                .iter()
-                .all(|field| field.read(cx).value().is_empty())
+            && self.fields.iter().all(|field| field.value(cx).is_empty())
     }
 
     pub(super) fn criteria(&self, cx: &Context<Self>) -> Div {

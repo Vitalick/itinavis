@@ -1,75 +1,47 @@
 use super::*;
 use crate::search::masks::Masks;
-use gpui_kit::component::{
-    checkbox::Checkbox,
-    input::{InputEvent, InputState},
-};
+use gpui_kit::component::input::{InputEvent, InputState};
 use itinavis_ui_components::{DropdownMenu, Input};
+use itinavis_viewer_ui::search_bar::{Boundary, SearchOption, option_buttons};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FilterMode {
+    // Keep the persisted flag so old filters and saved searches retain their meaning.
     pub partial: bool,
+    #[serde(default)]
+    pub case: bool,
     pub regex: bool,
 }
 
 impl FilterMode {
     pub const EXACT: Self = Self {
         partial: false,
+        case: false,
         regex: false,
     };
 
     pub(super) fn controls<T: 'static>(
         self,
-        [partial_id, regex_id]: [&'static str; 2],
-        compact: bool,
+        ids: [&'static str; 3],
         cx: &Context<T>,
         set: fn(&mut T, Self, &mut Context<T>),
-    ) -> [Checkbox; 2] {
-        let partial = label("filter.partial");
-        let regex = label("filter.regex");
-        [
-            Checkbox::new(partial_id)
-                .small()
-                .label(if compact {
-                    "*…*".to_owned()
-                } else {
-                    partial.clone()
-                })
-                .accessibility_label(partial)
-                .tooltip(label("filter.partial_hint"))
-                .checked(self.partial && !self.regex)
-                .disabled(self.regex)
-                .on_click(cx.listener(move |owner, value: &bool, _, cx| {
-                    set(
-                        owner,
-                        Self {
-                            partial: *value,
-                            ..self
-                        },
-                        cx,
-                    )
-                })),
-            Checkbox::new(regex_id)
-                .small()
-                .label(if compact {
-                    ".*".to_owned()
-                } else {
-                    regex.clone()
-                })
-                .accessibility_label(regex)
-                .tooltip(label("filter.regex_hint"))
-                .checked(self.regex)
-                .on_click(cx.listener(move |owner, value: &bool, _, cx| {
-                    set(
-                        owner,
-                        Self {
-                            regex: *value,
-                            ..self
-                        },
-                        cx,
-                    )
-                })),
-        ]
+    ) -> Div {
+        option_buttons(
+            ids,
+            self.case,
+            Boundary::Exact(!self.partial),
+            self.regex,
+            cx,
+            move |owner, option, cx| {
+                let mut mode = self;
+                match option {
+                    SearchOption::Case => mode.case ^= true,
+                    SearchOption::Boundary => mode.partial ^= true,
+                    SearchOption::Regex => mode.regex ^= true,
+                }
+                set(owner, mode, cx)
+            },
+        )
     }
 }
 
@@ -77,6 +49,7 @@ impl Default for FilterMode {
     fn default() -> Self {
         Self {
             partial: true,
+            case: false,
             regex: false,
         }
     }
@@ -101,7 +74,8 @@ impl Mask {
         let compiled = if text.is_empty() {
             Ok(None)
         } else {
-            Masks::compile(&text, "", mode.regex, false, mode.partial).map(|m| Some(Arc::new(m)))
+            Masks::compile(&text, "", mode.regex, mode.case, mode.partial)
+                .map(|m| Some(Arc::new(m)))
         };
         Self {
             text,
@@ -458,26 +432,39 @@ impl FilePane {
                                 .prefix(Icon::new(assets::IconName::Funnel).small())
                                 .suffix(
                                     div()
-                                        .id("filter-count")
-                                        .text_xs()
-                                        .when(error.is_some(), |row| row.role(Role::Alert))
-                                        .text_color(if error.is_some() {
-                                            cx.theme().danger
-                                        } else {
-                                            cx.theme().muted_foreground
-                                        })
-                                        .aria_label(error.map(label).unwrap_or_else(|| {
-                                            format!("{} {visible}", label("status.items"))
-                                        }))
-                                        .child(if error.is_some() {
-                                            if compact {
-                                                "!".to_owned()
-                                            } else {
-                                                label("filter.invalid")
-                                            }
-                                        } else {
-                                            visible.to_string()
-                                        }),
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .id("filter-count")
+                                                .text_xs()
+                                                .when(error.is_some(), |row| row.role(Role::Alert))
+                                                .text_color(if error.is_some() {
+                                                    cx.theme().danger
+                                                } else {
+                                                    cx.theme().muted_foreground
+                                                })
+                                                .aria_label(error.map(label).unwrap_or_else(|| {
+                                                    format!("{} {visible}", label("status.items"))
+                                                }))
+                                                .child(if error.is_some() {
+                                                    if compact {
+                                                        "!".to_owned()
+                                                    } else {
+                                                        label("filter.invalid")
+                                                    }
+                                                } else {
+                                                    visible.to_string()
+                                                }),
+                                        )
+                                        .child(mode.controls(
+                                            ["filter-case", "filter-exact", "filter-regex"],
+                                            cx,
+                                            |pane, mode, cx| {
+                                                pane.apply_mask(pane.mask.text.clone(), mode, cx)
+                                            },
+                                        )),
                                 ),
                         )
                         .id("filter-field")
@@ -485,12 +472,6 @@ impl FilePane {
                             gpui_kit::component::tooltip::Tooltip::new(label(hint)).build(win, cx)
                         }),
                 )
-                .children(mode.controls(
-                    ["filter-partial", "filter-regex"],
-                    compact,
-                    cx,
-                    |pane, mode, cx| pane.apply_mask(pane.mask.text.clone(), mode, cx),
-                ))
                 .when(!self.masks.is_empty(), |d| {
                     let field = bar.field.clone();
                     let masks = self.masks.clone();

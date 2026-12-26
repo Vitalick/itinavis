@@ -23,12 +23,70 @@ fn toggle(id: &'static str, key: &'static str, icon: Icon, on: bool) -> Button {
     button(id, key, icon).selected(on).toggled(on)
 }
 
-fn field(
+#[derive(Clone, Copy)]
+pub enum SearchOption {
+    Case,
+    Boundary,
+    Regex,
+}
+
+#[derive(Clone, Copy)]
+pub enum Boundary {
+    Exact(bool),
+    WholeWords(bool),
+}
+
+pub fn option_buttons<T: 'static>(
+    [case_id, boundary_id, regex_id]: [&'static str; 3],
+    case: bool,
+    boundary: Boundary,
+    regex: bool,
+    cx: &Context<T>,
+    change: impl Fn(&mut T, SearchOption, &mut Context<T>) + Copy + 'static,
+) -> Div {
+    let (key, active, disabled) = match boundary {
+        Boundary::Exact(on) => ("filter.exact", on && !regex, regex),
+        Boundary::WholeWords(on) => ("editor.search.words", on, false),
+    };
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .child(
+            toggle(case_id, "editor.search.case", Icon::CaseSensitive, case).on_click(
+                cx.listener(move |owner, _, _, cx| change(owner, SearchOption::Case, cx)),
+            ),
+        )
+        .child(
+            toggle(boundary_id, key, Icon::WholeWord, active)
+                .when(matches!(boundary, Boundary::Exact(_)), |btn| {
+                    btn.tooltip(label("filter.exact_hint"))
+                })
+                .disabled(disabled)
+                .on_click(
+                    cx.listener(move |owner, _, _, cx| change(owner, SearchOption::Boundary, cx)),
+                ),
+        )
+        .child(
+            toggle(regex_id, "editor.search.pattern", Icon::Regex, regex).on_click(
+                cx.listener(move |owner, _, _, cx| change(owner, SearchOption::Regex, cx)),
+            ),
+        )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldStatus {
+    Normal,
+    Disabled,
+    NoMatches,
+}
+
+pub fn text_field(
     id: &'static str,
     key: &'static str,
     state: &Entity<TextareaState>,
     suffix: Div,
-    no_matches: bool,
+    status: FieldStatus,
     cx: &App,
 ) -> Div {
     field_style(div().border_1(), cx)
@@ -36,19 +94,38 @@ fn field(
         .items_center()
         .flex_1()
         .child(
-            div().id(id).test_support().flex_1().min_w_0().child(
-                Textarea::new(state)
-                    .small()
-                    .appearance(false)
-                    .bordered(false)
-                    .aria_label(label(key))
-                    .when(no_matches, |input| input.text_color(cx.theme().danger)),
-            ),
+            div()
+                .id(id)
+                .test_support()
+                .aria_value(state.read(cx).value())
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Textarea::new(state)
+                        .small()
+                        .appearance(false)
+                        .bordered(false)
+                        .aria_label(label(key))
+                        .disabled(status == FieldStatus::Disabled)
+                        .when(status == FieldStatus::NoMatches, |input| {
+                            input.text_color(cx.theme().danger)
+                        }),
+                ),
         )
         .child(suffix.flex().items_center().flex_shrink_0())
 }
 
-fn newline(id: &'static str, field: &Entity<TextareaState>) -> Button {
+pub fn clear(id: &'static str, field: &Entity<TextareaState>) -> Button {
+    let field = field.clone();
+    button(id, "common.clear_all", Icon::CircleX).on_click(move |_, win, cx| {
+        field.update(cx, |s, cx| {
+            s.replace_all("", win, cx);
+            s.focus(win, cx);
+        });
+    })
+}
+
+pub fn newline(id: &'static str, field: &Entity<TextareaState>) -> Button {
     let field = field.clone();
     button(id, "editor.search.newline", Icon::CornerDownLeft).on_click(move |_, win, cx| {
         field.update(cx, |s, cx| {
@@ -163,54 +240,24 @@ impl SearchBar {
     fn render_query(&self, cx: &Context<Self>) -> Div {
         let options = div()
             .when(!self.query.text.is_empty(), |d| {
-                d.child(
-                    button("search-clear", "common.clear_all", Icon::CircleX).on_click(
-                        cx.listener(|bar, _, win, cx| {
-                            bar.field.update(cx, |s, cx| {
-                                s.replace_all("", win, cx);
-                                s.focus(win, cx);
-                            });
-                        }),
-                    ),
-                )
+                d.child(clear("search-clear", &self.field))
             })
             .child(newline("search-newline", &self.field))
-            .child(
-                toggle(
-                    "search-case",
-                    "editor.search.case",
-                    Icon::CaseSensitive,
-                    self.query.case_sensitive,
-                )
-                .on_click(cx.listener(|bar, _, _, cx| {
-                    bar.query.case_sensitive ^= true;
+            .child(option_buttons(
+                ["search-case", "search-word", "search-regex"],
+                self.query.case_sensitive,
+                Boundary::WholeWords(self.query.whole_words),
+                self.query.regex,
+                cx,
+                |bar, option, cx| {
+                    match option {
+                        SearchOption::Case => bar.query.case_sensitive ^= true,
+                        SearchOption::Boundary => bar.query.whole_words ^= true,
+                        SearchOption::Regex => bar.query.regex ^= true,
+                    }
                     bar.refresh(cx);
-                })),
-            )
-            .child(
-                toggle(
-                    "search-word",
-                    "editor.search.words",
-                    Icon::WholeWord,
-                    self.query.whole_words,
-                )
-                .on_click(cx.listener(|bar, _, _, cx| {
-                    bar.query.whole_words ^= true;
-                    bar.refresh(cx);
-                })),
-            )
-            .child(
-                toggle(
-                    "search-regex",
-                    "editor.search.pattern",
-                    Icon::Regex,
-                    self.query.regex,
-                )
-                .on_click(cx.listener(|bar, _, _, cx| {
-                    bar.query.regex ^= true;
-                    bar.refresh(cx);
-                })),
-            );
+                },
+            ));
         let no_matches = self.task.is_none()
             && self.hits.is_empty()
             && !self.query.text.is_empty()
@@ -267,12 +314,16 @@ impl SearchBar {
                         )
                     })
                     .child(
-                        field(
+                        text_field(
                             "search-query",
                             "common.find",
                             &self.field,
                             options,
-                            no_matches,
+                            if no_matches {
+                                FieldStatus::NoMatches
+                            } else {
+                                FieldStatus::Normal
+                            },
                             cx,
                         )
                         .min_w_0(),
@@ -336,12 +387,12 @@ impl SearchBar {
             .gap_1()
             .child(
                 self.fields().child(div().w_6().flex_shrink_0()).child(
-                    field(
+                    text_field(
                         "search-replacement",
                         "editor.search.literal",
                         input,
                         options,
-                        false,
+                        FieldStatus::Normal,
                         cx,
                     )
                     .min_w_0(),

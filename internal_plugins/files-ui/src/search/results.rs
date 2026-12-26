@@ -240,22 +240,21 @@ impl Search {
                             .small()
                             .cleanable(true)
                             .prefix(Icon::new(assets::IconName::Funnel).small())
-                            .aria_label(label("search.results.filter")),
+                            .aria_label(label("search.results.filter"))
+                            .suffix(view.mode.controls(
+                                ["result-case", "result-exact", "result-regex"],
+                                cx,
+                                |s, mode, cx| {
+                                    if let Some(view) = &mut s.result_view {
+                                        view.mode = mode;
+                                        s.update_results(cx);
+                                    }
+                                },
+                            )),
                     )
                     .id("result-filter-field")
                     .tooltip(move |win, cx| Tooltip::new(label(hint)).build(win, cx)),
             )
-            .children(view.mode.controls(
-                ["result-partial", "result-regex"],
-                !self.expanded,
-                cx,
-                |s, mode, cx| {
-                    if let Some(view) = &mut s.result_view {
-                        view.mode = mode;
-                        s.update_results(cx);
-                    }
-                },
-            ))
             .when_some(view.error, |d, error| {
                 d.child(
                     div()

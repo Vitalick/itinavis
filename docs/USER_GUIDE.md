@@ -288,7 +288,7 @@ Get each server's name with a single command. You need two connected SSH termina
 
 ![Recipients button and picker with Web and Build checked in different panes](images/recipients-en.png)
 
-*The lower left button opens this list. Each pane has one checked terminal. **Active** is no longer pressed.*
+*The lower left button opens this list. Each pane has one checked terminal. **Visible** stays pressed.*
 
 6. Press **Esc** to close the picker.
 7. Type `hostname` in the shared command field.
@@ -917,9 +917,18 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 ### Search for files
 
-**File search.** Choose **Edit > Find** in a folder with the viewer closed or press **Ctrl+F** (**⌘F** on Mac) or **Alt+F7** to open a separate search tab. **Partial match** is on by default for search and file filters. Typing `report` matches `annual-report.txt`. Turn it off to match the entire name and supply wildcards yourself. For example, `*.txt` then matches `report.txt` and skips `report.txt.bak`. In regular expression mode, the pattern is used as entered. Try `^report[0-9]+[.]txt$`.
+Open a folder with `report.txt` and `report.txt.bak` to try the following steps.
 
-**File search.** Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You can also use regular expressions for names. Start in the current folder, limit the search to selected items or enter paths separated by semicolons. Use `@list.txt` for one path per line. Relative paths in a list start at its parent folder. A depth of 0 searches the current level. The search follows the pane's visibility settings by default, skips links and stops at 20,000 matches.
+1. Choose **Edit > Find** with the viewer closed or press **Ctrl+F** (**⌘F** on Mac). **Alt+F7** opens **Find files** directly.
+2. Enter `*.txt` in **File name**. Leave **Look in** empty to search the current folder. Click **Start search** and check that both files appear.
+3. Enable **Exact match** inside **File name** and start the search again. Only `report.txt` should match. The same buttons work in **Filter by name** (**Ctrl+F12**, **⌘F12** on Mac) and **Filter results**.
+4. To search the contents, turn on **With text** and enter a phrase in **Text or byte pattern**. **Match case** applies to both the name and the text. Use **Whole words** or **Insert newline** as needed. Plain text treats `*`, `?` and `+` literally. In **Hex**, `??` matches one byte.
+
+![Exact match leaves only report.txt in the results](images/file-search-en.png)
+
+Each name mask matches part of a name by default. **Exact match** includes the extension. In a mask, `*` matches zero or more characters, `?` one and `+` one or more. For example, `log+.txt` matches `log12.txt` and skips `log.txt`. Escape a literal symbol as `\*`, `\?` or `\+`. Use `C\+\+.txt` for `C++.txt` and `C:\logs\*.txt` for a Windows path in **Filter results**. **Regular expression** disables **Exact match** and uses the pattern as entered. Try `^report[0-9]+[.]txt$`. Saved filters and templates keep their previous matching behavior.
+
+Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You can also use regular expressions for names. Start in the current folder, limit the search to selected items or enter paths separated by semicolons. Use `@list.txt` for one path per line. Relative paths in a list start at its parent folder. A depth of 0 searches the current level. The search follows the pane's visibility settings by default, skips links and stops at 20,000 matches.
 
 - **With text** supports whole words, regular expressions, missing text, escape sequences and byte patterns such as `4D 5A ?? 00`. Choose UTF-8 with BOM detection, a specific UTF encoding, Windows-1251, Windows-1252, DOS 866 or KOI8-R. Regular expressions read up to 64 MiB of decoded text per file.
 - **Advanced** filters by type, size in bytes through TiB, local modification date or age. **Attributes** lets you require or exclude properties such as hidden, system and read-only. For **Duplicates**, combine name, size, date and SHA-256 content checks. You can ignore file extensions.
@@ -956,7 +965,7 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 **File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Edit**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options. On Windows, names beginning with a dot and badges for hidden and system items have independent controls. Use **Edit > Selection** to mark or unmark by mask or invert marks.
 
-**Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
+**Filter by name** matches part of a file or folder name by default and ignores case. Turn on **Match case** to distinguish uppercase and lowercase. With **Exact match** enabled, use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
 [↑ Tasks](#tasks)
 
@@ -1507,8 +1516,8 @@ The built-in viewer shows the first 16 KiB of text or hex. It highlights source 
 ### Inspect structured text
 
 1. Select a text file and press **F3**. Wait for the text to appear.
-2. Choose **Edit > Find** or press **Ctrl+F** (**⌘F** on Mac). In **Formatted** mode with a tree filter, this focuses the filter.
-3. Enter a word from the file. Check the highlighted match in the source or the filtered rows. **Edit > Replace** is disabled in the viewer.
+2. Choose **Edit > Find** or press **Ctrl+F** (**⌘F** on Mac). In **Formatted** mode, search uses the rows that pass the tree filter.
+3. Enter a word from the file. Check the highlighted match and count. Press **Esc** to return to the original view. **Edit > Replace** is disabled in the viewer.
 
 The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 

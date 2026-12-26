@@ -29,6 +29,28 @@ fn wildcards_alternatives_and_literal_names_respect_case() {
 }
 
 #[test]
+fn name_wildcards_are_literals_in_text_and_hex_still_matches_bytes() {
+    let literal = Query::new(["", "*?+", "", ""], false, false)
+        .unwrap()
+        .text
+        .unwrap();
+    let scan = Scan::default();
+    assert!(contains(&b"plain *?+ text"[..], &literal, &scan).unwrap());
+    assert!(!contains(&b"plain text"[..], &literal, &scan).unwrap());
+    let hex = super::Content::compile(
+        "4D 5A ?? 00",
+        super::Rules {
+            hex: true,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert!(contains(&b"MZ\xff\0"[..], &hex, &scan).unwrap());
+    assert!(!contains(&b"MZ\0"[..], &hex, &scan).unwrap());
+}
+
+#[test]
 fn byte_limits_are_inclusive_and_reject_invalid_bounds() {
     let item = |n| Entry::posix("a".into(), Kind::File, n);
     let q = Query::new(["", "", " 5", "7 "], false, false).unwrap();
@@ -580,6 +602,45 @@ async fn dialog_finds_nested_result_and_reveals_it_in_the_originating_pane(
 }
 
 #[gpui_kit::test]
+async fn name_and_content_search_share_case_and_preserve_explicit_exact_match(
+    cx: &mut TestAppContext,
+) {
+    let (window, _) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search-name-exact").checked(), Some(false));
+        win.click("search-name-exact", cx);
+        win.click("search-case", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search-content-case").checked(), Some(true));
+        assert_eq!(win.find("search-name-exact").checked(), Some(true));
+        win.click("search-content-case", cx);
+        win.click("search-name-regex", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search-case").checked(), Some(false));
+        assert_eq!(win.find("search-name-exact").disabled(), Some(true));
+        win.click("search-name-regex", cx);
+        win.click("search_content", cx);
+        win.input("line", cx);
+        win.render_frame(cx);
+        win.click("search-content-newline", cx);
+        win.input("two", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search_content").value(), Some("line\ntwo"));
+        assert_eq!(win.find("search-name-exact").checked(), Some(true));
+        win.click("search.content.hex", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert!(win.try_find("search-content-newline").is_none());
+        assert!(win.try_find("search.content.regex").is_none());
+        assert!(win.try_find("search.content.whole").is_none());
+        assert!(win.try_find("search-content-case").is_none());
+    });
+}
+
+#[gpui_kit::test]
 async fn criteria_tabs_keep_values_and_apply_hidden_filters(cx: &mut TestAppContext) {
     let (window, _) = open_search(cx).await;
     frame(cx, window, |win, cx| {
@@ -705,7 +766,7 @@ async fn result_filter_switches_modes_and_recovers_from_invalid_regex(cx: &mut T
                 .unwrap()
                 .ends_with("result.TXT")
         );
-        win.click("result-partial", cx);
+        win.click("result-exact", cx);
     });
     frame(cx, window, |win, cx| {
         assert!(win.try_find(("search-result", 0usize)).is_none());

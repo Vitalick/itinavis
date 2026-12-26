@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 mod matches;
 mod view;
+pub use view::{Boundary, FieldStatus, SearchOption, clear, newline, option_buttons, text_field};
 
 pub enum SearchEvent {
     Results { reveal: bool },

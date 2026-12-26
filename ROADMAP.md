@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) **IN PROGRESS** |
+| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) **CHECKING** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.3 - Tabs, commands and search in panes
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Reduce the height of the tab strip
 
@@ -112,7 +112,7 @@ Clicking **Active** or **Visible** replaces any previous selection immediately a
 
 ### Use one search field for file names and text
 
-**IN PROGRESS**
+**DONE**
 
 **Filter by name** and **Find files** currently put search options in separate checkboxes. Reuse the search field from the text editor and terminal. Keep the same inline buttons, tooltips and pressed states, showing only the options that apply to each field.
 
@@ -127,7 +127,7 @@ Clarify the **Look in** hint. An empty field searches the current folder. Separa
 
 ### Match part or all of a file name
 
-**IN PROGRESS**
+**DONE**
 
 Replace **Partial match** with **Exact match**, off by default. With it off, treat each name mask as if it had a `*` on both sides. With it on, the mask must match the entire name including the extension. Explicit wildcards still work. For example, `*.txt` matches both `report.txt` and `report.txt.bak` by default, but only `report.txt` with **Exact match** on.
 

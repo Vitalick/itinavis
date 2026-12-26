@@ -151,6 +151,7 @@ fn guide_media() {
                 ("queue-applied", 2000),
             ],
         );
+        load("file-search").save(asset("file-search")).unwrap();
         load("batch-preview").save(asset("batch")).unwrap();
         load("space-root").save(asset("space")).unwrap();
         load("queue-applied").save(asset("queue")).unwrap();

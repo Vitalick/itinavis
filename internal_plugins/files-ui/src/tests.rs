@@ -1526,7 +1526,7 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
         assert_eq!(p.entries.len(), 4);
     });
     pane.update(cx, |p, cx| p.set_filter("О", cx));
-    act(cx, |win, cx| win.click("filter-partial", cx));
+    act(cx, |win, cx| win.click("filter-exact", cx));
     pane.update(cx, |p, _| {
         assert!(p.entries.is_empty());
         assert_eq!(p.filter_mode(), crate::FilterMode::EXACT);
