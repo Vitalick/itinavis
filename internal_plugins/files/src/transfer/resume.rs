@@ -1,6 +1,8 @@
 //! Durable local staging. A journal never authorizes replacing a destination.
 //! It can only reopen a matching private sibling after verifying the prefix.
-use super::{CopyProgress, CountingReader, Entry, Path, PathBuf, Read, io, local};
+use super::{
+    CopyProgress, CountingReader, Entry, NativeFileSystem, NativeFiles, Path, PathBuf, Read, io,
+};
 use std::fs;
 use std::io::Write;
 use std::sync::{Arc, atomic::Ordering::Relaxed};
@@ -68,19 +70,7 @@ fn private_sibling(stage: &Path, target: &Path) -> bool {
 fn open(stage: &Path, new: bool) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create_new(new);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        options
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .share_mode(0);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
+    NativeFiles::private_stage(&mut options);
     if !new && !fs::symlink_metadata(stage)?.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -102,7 +92,7 @@ pub(super) fn write(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut file = open(&stage, partial.is_none())?;
-    let identity = local::handle_id(&file, true)?;
+    let identity = NativeFiles::stage_id(&file)?;
     let mut piece = PartialCopy {
         stage: stage.clone(),
         identity,
@@ -144,13 +134,13 @@ pub(super) fn write(
             }
         }
         file.sync_all()?;
-        if local::handle_id(&file, true)? != identity || file.metadata()?.len() != bytes {
+        if NativeFiles::stage_id(&file)? != identity || file.metadata()?.len() != bytes {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
     })();
     drop(file);
-    if local::identity(&stage)? != identity {
+    if NativeFiles::identity(&stage)? != identity {
         return Err(io::ErrorKind::InvalidData.into());
     }
     if result.is_err() && reader.progress.cancelled() {

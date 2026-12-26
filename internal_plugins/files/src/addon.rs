@@ -117,11 +117,7 @@ fn valid_name(name: &str) -> bool {
 
 fn wire_path(path: &Path) -> io::Result<String> {
     let raw = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-    let path = if cfg!(windows) {
-        raw.replace('\\', "/")
-    } else {
-        raw.to_owned()
-    };
+    let path = raw.replace(std::path::MAIN_SEPARATOR, "/");
     if path.len() > PATH_LIMIT
         || (path != "/"
             && !path

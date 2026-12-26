@@ -5,6 +5,9 @@ pub use scan::ScanFailure;
 pub mod addon;
 pub mod document;
 pub mod drives;
+mod local;
+pub use local::same_local_path;
+use local::{NativeFileSystem, NativeFiles};
 mod recycle;
 use recycle::{RecycleBin, SystemTrash};
 pub mod transfer;
@@ -395,10 +398,10 @@ impl Location {
         }
         let mut label = entry.display_path();
         for member in members.into_iter().rev() {
-            if cfg!(windows) && !entry.source.is_remote() {
-                label.push_str(&member.replace('/', "\\"));
-            } else {
+            if entry.source.is_remote() {
                 label.push_str(&member);
+            } else {
+                label.push_str(&member.replace('/', std::path::MAIN_SEPARATOR_STR));
             }
         }
         label
@@ -406,14 +409,10 @@ impl Location {
 
     /// Only Windows drive paths from the built-in local provider can ask the
     /// desktop to restart. A remote permission error must stay with its provider.
-    #[cfg(windows)]
     pub fn local_access_denied(&self, error: &io::Error) -> bool {
-        use std::path::{Component, Prefix};
         error.kind() == io::ErrorKind::PermissionDenied
             && (self.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>()
-            && self.path.is_absolute()
-            && matches!(self.path.components().next(), Some(Component::Prefix(p))
-                if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+            && NativeFiles::is_drive_path(&self.path)
     }
 
     /// Format a provider path for display without changing its storage identity.
@@ -550,29 +549,13 @@ impl Entry {
 
     /// Attach local visibility attributes to a path supplied by a disk scanner.
     pub fn from_scan(path: PathBuf, kind: Kind, size: u64) -> Self {
-        #[cfg(not(windows))]
-        {
-            Self::posix(path, kind, Some(size))
-        }
-        #[cfg(windows)]
-        {
-            let metadata = fs::symlink_metadata(&path).ok();
-            Self::windows(path, kind, Some(size), metadata.as_ref())
-        }
+        NativeFiles::scanned(path, kind, size)
     }
 
     fn local(item: fs::DirEntry, follow: bool) -> Self {
         let path = item.path();
         let listing = item.metadata().ok();
-        let link = listing.as_ref().is_some_and(|meta| {
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                meta.file_attributes() & 0x400 != 0
-            }
-            #[cfg(not(windows))]
-            meta.is_symlink()
-        });
+        let link = listing.as_ref().is_some_and(NativeFiles::is_link);
         // Only navigation follows links. Keep the link's own listing attributes.
         let target = (follow && link).then(|| fs::metadata(&path).ok()).flatten();
         let meta = if link {
@@ -586,10 +569,7 @@ impl Entry {
             _ => Kind::Other,
         };
         let size = meta.filter(|_| kind == Kind::File).map(fs::Metadata::len);
-        #[cfg(not(windows))]
-        let mut entry = Self::posix(path, kind, size);
-        #[cfg(windows)]
-        let mut entry = Self::windows(path, kind, size, listing.as_ref());
+        let mut entry = NativeFiles::entry(path, kind, size, listing.as_ref());
         if let Some(meta) = meta.or(listing.as_ref()) {
             entry.attach_metadata(meta);
         }
@@ -598,33 +578,7 @@ impl Entry {
 
     fn attach_metadata(&mut self, meta: &fs::Metadata) {
         self.metadata.modified = meta.modified().ok();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            self.metadata.permissions = Some(meta.mode() & 0o7777);
-            self.metadata.uid = Some(meta.uid());
-            self.metadata.gid = Some(meta.gid());
-        }
-    }
-
-    #[cfg(windows)]
-    fn windows(path: PathBuf, kind: Kind, size: Option<u64>, meta: Option<&fs::Metadata>) -> Self {
-        use std::os::windows::fs::MetadataExt;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
-        };
-        let attrs = meta.map_or(0, |m| m.file_attributes());
-        Self {
-            path,
-            kind,
-            size,
-            hidden: attrs & FILE_ATTRIBUTE_HIDDEN != 0,
-            system: attrs & FILE_ATTRIBUTE_SYSTEM != 0,
-            metadata: EntryMetadata {
-                attributes: meta.map(|_| attrs),
-                ..EntryMetadata::default()
-            },
-        }
+        NativeFiles::attach_permissions(self, meta);
     }
 }
 
@@ -677,12 +631,11 @@ impl FileSource for LocalFiles {
         true
     }
 
-    #[cfg(any(windows, unix))]
     fn transfer_id(&self, path: &Path) -> io::Result<Option<u128>> {
-        transfer::local::identity(path).map(Some)
+        NativeFiles::identity(path).map(Some)
     }
     fn transfer_info(&self, path: &Path) -> io::Result<Option<Entry>> {
-        transfer::local::info(path)
+        local::info(path)
     }
     fn set_file_info(
         &self,
@@ -691,7 +644,7 @@ impl FileSource for LocalFiles {
         time: bool,
         attrs: bool,
     ) -> io::Result<()> {
-        transfer::local::set_info(path, info, time, attrs)
+        local::set_info(path, info, time, attrs)
     }
     fn replace_file(&self, staged: &Path, target: &Path) -> io::Result<()> {
         fs::rename(staged, target)
@@ -710,45 +663,13 @@ impl FileSource for LocalFiles {
             .collect()
     }
     fn is_link(&self, path: &Path) -> io::Result<bool> {
-        let meta = fs::symlink_metadata(path)?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            // Directory junctions and other reparse points can also create cycles.
-            Ok(meta.file_attributes() & 0x400 != 0)
-        }
-        #[cfg(not(windows))]
-        Ok(meta.is_symlink())
+        Ok(NativeFiles::is_link(&fs::symlink_metadata(path)?))
     }
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         fs::create_dir(path)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
-        use rustix::fs::{CWD, RenameFlags, renameat_with};
-        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
-    }
-    #[cfg(windows)]
-    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-
-        // Get an extended-length path without following the entry or normalizing its name.
-        let wide = |path: &Path| -> io::Result<Vec<u16>> {
-            let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-            let folder = fs::canonicalize(parent.join("."))?;
-            let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-            let path = child_path(&folder, name)?;
-            Ok(path.as_os_str().encode_wide().chain([0]).collect())
-        };
-
-        let from = wide(from)?;
-        let to = wide(to)?;
-        // SAFETY: both UTF-16 buffers are NUL-terminated and live throughout the call.
-        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+        NativeFiles::rename_new(from, to)
     }
     fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
         match kind {

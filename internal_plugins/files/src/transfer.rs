@@ -1,8 +1,7 @@
-use super::{Entry, Kind, Location};
+use super::{Entry, Kind, Location, NativeFileSystem, NativeFiles};
 #[cfg(test)]
 mod checks;
 mod engine;
-pub(crate) mod local;
 mod progress;
 mod rate;
 pub use rate::TransferRate;
@@ -28,36 +27,7 @@ pub fn child_path(folder: &Path, name: &OsStr) -> io::Result<PathBuf> {
     if Path::new(name).file_name() != Some(name) || name.as_encoded_bytes().contains(&0) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    #[cfg(windows)]
-    {
-        let s = name.to_string_lossy();
-        let base = s
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .trim_end()
-            .to_ascii_uppercase();
-        let device = base
-            .strip_prefix("COM")
-            .or_else(|| base.strip_prefix("LPT"))
-            .is_some_and(|n| {
-                matches!(
-                    n,
-                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                )
-            });
-        if s.contains([':', '*', '?', '"', '<', '>', '|'])
-            || s.ends_with(['.', ' '])
-            || s.chars().any(char::is_control)
-            || device
-            || matches!(
-                base.as_str(),
-                "CON" | "NUL" | "AUX" | "PRN" | "CONIN$" | "CONOUT$"
-            )
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-    }
+    NativeFiles::validate_name(name)?;
     Ok(folder.join(name))
 }
 
