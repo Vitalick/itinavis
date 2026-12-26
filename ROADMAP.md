@@ -22,7 +22,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### Keep terminal output steady during search
 
-**IN PROGRESS**
+**DONE**
 
 When a query has no matches, the **No matches found** row can appear and disappear repeatedly, moving the terminal output up and down. Keep the output in place when the result count changes. As the user edits the query, find and highlight all matches on screen and in the active local or SSH session’s scrollback. Show the count for the latest query.
 
@@ -30,7 +30,7 @@ When a query has no matches, the **No matches found** row can appear and disappe
 
 ### Fix search in selected terminal output
 
-**IN PROGRESS**
+**DONE**
 
 In local and SSH terminals, **Filter search results > Search in selection** can fail to use the selected text. Make the option available whether the user selects text before opening the search bar or while it is open. Count, highlight and navigate only matches fully inside the selection. Keep the selection boundaries when moving between matches.
 
@@ -38,7 +38,7 @@ In local and SSH terminals, **Filter search results > Search in selection** can 
 
 ### Compact search bar
 
-**IN PROGRESS**
+**DONE**
 
 - In the terminal and text editor, cap the search field’s width and keep it on the left. In the editor, give the replacement field the same width and align it directly below. Let both fields shrink in narrow panes and keep the controls accessible.
 - Place the count, navigation arrows and filter immediately to the right of the search field. Show the current match and total, for example `1/28`, and distinguish the current highlight from the others.
@@ -46,7 +46,7 @@ In local and SSH terminals, **Filter search results > Search in selection** can 
 
 ### Navigate matches with F3 and Shift+F3
 
-**IN PROGRESS**
+**DONE**
 
 Wherever the shared search bar is active, use ↑ or `Shift+F3` for **Previous match** and ↓ or `F3` for **Next match**. Show the action and shortcut in each button’s tooltip.
 
@@ -56,7 +56,7 @@ Keep the bottom toolbar visible when enabled, with **View** disabled when there 
 
 ### Preview replacements only when they use capture groups
 
-**IN PROGRESS**
+**DONE**
 
 In the editor, show a tooltip next to the current match only when the replacement uses a regular expression capture. For example, searching for `(td)` and replacing with `tr$1` should preview `trtd`. Update the preview as the user moves between matches.
 
@@ -64,12 +64,16 @@ Hide the tooltip for a literal replacement such as `tr`, even when the pattern c
 
 ### Configure the text editor’s appearance in Settings
 
+**IN PROGRESS**
+
 The terminal lets users preview fonts and colors together. The text editor lacks an equivalent page in the application settings.
 
 - Add **Settings > Text editor** with the same layout as the terminal settings. Group font family, size, weight, style and spacing together. Show colors for text, background, selection and syntax highlighting alongside a live code sample.
 - Let users preview changes without modifying the open file, restore defaults, apply changes or cancel. Remember the editor’s appearance across restarts independently of the viewer and terminal.
 
 ### Enable font ligatures
+
+**IN PROGRESS**
 
 Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature.
 

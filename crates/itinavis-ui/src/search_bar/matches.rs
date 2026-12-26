@@ -159,6 +159,7 @@ impl Query {
         let mut text = String::new();
         let mut previous = 0;
         let mut edits = Vec::with_capacity(hits.len());
+        let mut uses_capture = false;
         for hit in hits {
             text.push_str(&source.text[previous..hit.start]);
             let found = &source.text[hit.clone()];
@@ -187,7 +188,8 @@ impl Query {
                     return Err(LIMIT);
                 }
                 inserted.clear();
-                expand(&caps, value, &mut inserted, MAX - text.len()).ok_or(LIMIT)?;
+                uses_capture |=
+                    expand(&caps, value, &mut inserted, MAX - text.len()).ok_or(LIMIT)?;
             }
             if preserve {
                 inserted = preserve_case(found, inserted);
@@ -209,6 +211,7 @@ impl Query {
         Ok(Change {
             text: text.into(),
             edits,
+            uses_capture,
         })
     }
 }
@@ -219,7 +222,8 @@ fn expand(
     mut value: &str,
     out: &mut String,
     limit: usize,
-) -> Option<()> {
+) -> Option<bool> {
+    let mut uses_capture = false;
     while let Some((prefix, rest)) = value.split_once('$') {
         out.push_str(prefix);
         value = rest;
@@ -249,11 +253,12 @@ fn expand(
             if out.len() + m.len() > limit {
                 return None;
             }
+            uses_capture = true;
             out.push_str(m.as_str());
         }
     }
     out.push_str(value);
-    (out.len() <= limit).then_some(())
+    (out.len() <= limit).then_some(uses_capture)
 }
 
 fn preserve_case(found: &str, value: String) -> String {
@@ -279,6 +284,7 @@ fn preserve_case(found: &str, value: String) -> String {
 }
 
 pub(crate) struct Change {
+    pub(super) uses_capture: bool,
     pub text: SharedString,
     // Byte ranges in the original document and in the replacement result.
     pub edits: Vec<(Span, Span)>,

@@ -237,7 +237,7 @@ async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title:
                 let text = view.parser.screen().contents();
                 assert!(
                     !view.closed && Instant::now() < deadline,
-                    "{title} did not reach the prompt"
+                    "{title} did not reach {suffix:?}: {text:?}"
                 );
                 text.trim_end().ends_with(suffix)
             });
@@ -407,6 +407,71 @@ async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title:
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         assert!(shell.read(cx).focus.is_focused(win));
+        // Split the literal so that an echoed command isn't counted as output.
+        let script = if title == "SSH" {
+            "echo Ub''untu; seq 1 200; echo Ub''untu Ub''untu\r"
+        } else {
+            "$u='Ub'+'untu'; $u; 1..200; \"$u $u\"\r"
+        };
+        shell.update(cx, |view, cx| view.send(script.as_bytes().to_vec(), cx));
+    })
+    .unwrap();
+    wait_for_prompt(cx, "Ubuntu Ubuntu\nready>");
+    cx.update_window(window, |_, win, cx| {
+        win.press("ctrl-shift-f", cx);
+        win.render_frame(cx);
+        win.input("Ubu", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let bounds = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.find("terminal-screen").bounds()
+        })
+        .unwrap();
+    for step in 0..6 {
+        cx.update_window(window, |_, win, cx| {
+            if step % 2 == 0 {
+                win.input("a", cx);
+            } else {
+                win.press("backspace", cx);
+            }
+        })
+        .unwrap();
+        for _ in 0..3 {
+            cx.background_executor
+                .advance_clock(Duration::from_millis(150));
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let view = shell.read(cx);
+                let bar = view.search.bar.as_ref().unwrap().read(cx);
+                assert_eq!(
+                    bar.hits().len(),
+                    if step % 2 == 0 { 0 } else { 3 },
+                    "{title} step {step}"
+                );
+                assert_eq!(win.find("terminal-screen").bounds(), bounds);
+                assert_eq!(
+                    win.find("search-next").disabled() == Some(true),
+                    step % 2 == 0
+                );
+            })
+            .unwrap();
+        }
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.press("f3", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        let view = shell.read(cx);
+        let bar = view.search.bar.as_ref().unwrap().read(cx);
+        assert_eq!(bar.current(), bar.hits().first());
+        assert!(view.parser.screen().scrollback() > 0);
+        win.press("escape", cx);
         shell.read(cx).terminal.send(b"exit\r".to_vec()).unwrap();
     })
     .unwrap();

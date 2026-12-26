@@ -44,6 +44,7 @@ editor:
     all: "Replace all"
     exclude: "Exclude this match"
     include: "Include this match"
+    zero_results: "0 results"
     no_matches: "No matches found"
     pattern: "Regular expression"
     regex: "Find regex"

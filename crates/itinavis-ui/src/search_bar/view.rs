@@ -28,6 +28,7 @@ fn field(
     key: &'static str,
     state: &Entity<TextareaState>,
     suffix: Div,
+    no_matches: bool,
     cx: &App,
 ) -> Div {
     field_style(div().border_1(), cx)
@@ -40,7 +41,8 @@ fn field(
                     .small()
                     .appearance(false)
                     .bordered(false)
-                    .aria_label(label(key)),
+                    .aria_label(label(key))
+                    .when(no_matches, |input| input.text_color(cx.theme().danger)),
             ),
         )
         .child(suffix.flex().items_center().flex_shrink_0())
@@ -139,6 +141,25 @@ impl SearchBar {
         cx.stop_propagation();
     }
 
+    // Identical tracks keep the inputs aligned even when controls wrap below them.
+    fn fields(&self) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w(rems(14.))
+            .max_w(rems(22.))
+    }
+
+    fn controls(&self) -> Div {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .w(rems(14.))
+            .gap_0p5()
+    }
+
     fn render_query(&self, cx: &Context<Self>) -> Div {
         let options = div()
             .when(!self.query.text.is_empty(), |d| {
@@ -190,7 +211,13 @@ impl SearchBar {
                     bar.refresh(cx);
                 })),
             );
-        let count = if self.task.is_some() {
+        let no_matches = self.task.is_none()
+            && self.hits.is_empty()
+            && !self.query.text.is_empty()
+            && self.error.is_none();
+        let count = if no_matches {
+            label("editor.search.zero_results")
+        } else if self.task.is_some() {
             "…".into()
         } else if self.hits.is_empty() {
             "0".into()
@@ -203,15 +230,10 @@ impl SearchBar {
                     "search-prev",
                     "editor.search.previous",
                     Icon::ArrowUp,
-                    "Shift+Enter",
+                    "Shift+F3",
                 )
             } else {
-                (
-                    "search-next",
-                    "editor.search.next",
-                    Icon::ArrowDown,
-                    "Enter",
-                )
+                ("search-next", "editor.search.next", Icon::ArrowDown, "F3")
             };
             button(id, name, icon)
                 .disabled(self.hits.is_empty())
@@ -224,11 +246,7 @@ impl SearchBar {
             .items_center()
             .gap_1()
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .flex_1()
-                    .min_w(rems(15.))
+                self.fields()
                     .when(self.replacement.is_some(), |d| {
                         d.child(
                             button(
@@ -240,6 +258,7 @@ impl SearchBar {
                                     Icon::ChevronRight
                                 },
                             )
+                            .w_6()
                             .aria_expanded(self.expanded)
                             .on_click(cx.listener(|bar, _, _, cx| {
                                 bar.expanded ^= true;
@@ -248,20 +267,26 @@ impl SearchBar {
                         )
                     })
                     .child(
-                        field("search-query", "common.find", &self.field, options, cx)
-                            .min_w(rems(13.)),
+                        field(
+                            "search-query",
+                            "common.find",
+                            &self.field,
+                            options,
+                            no_matches,
+                            cx,
+                        )
+                        .min_w_0(),
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_0p5()
+                self.controls()
                     .child(
                         div()
                             .id("search-count")
                             .test_support()
                             .text_xs()
+                            .whitespace_nowrap()
+                            .when(no_matches, |d| d.text_color(cx.theme().danger))
                             .px_1()
                             .child(count),
                     )
@@ -307,22 +332,21 @@ impl SearchBar {
             .flex_wrap()
             .items_center()
             .gap_1()
-            .pl_6()
             .child(
-                field(
-                    "search-replacement",
-                    "editor.search.literal",
-                    input,
-                    options,
-                    cx,
-                )
-                .min_w(rems(11.)),
+                self.fields().child(div().w_6().flex_shrink_0()).child(
+                    field(
+                        "search-replacement",
+                        "editor.search.literal",
+                        input,
+                        options,
+                        false,
+                        cx,
+                    )
+                    .min_w_0(),
+                ),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
+                self.controls()
                     .child(
                         button("replace-current", "editor.search.replace", Icon::Replace)
                             .disabled(busy || self.hits.is_empty() || excluded || unchanged)
@@ -360,8 +384,6 @@ impl SearchBar {
 
 impl Render for SearchBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let no_hits = self.task.is_none() && self.hits.is_empty() && !self.query.text.is_empty();
-        let status = self.error.or(no_hits.then_some("editor.search.no_matches"));
         div()
             .id("search-bar")
             .test_support()
@@ -404,11 +426,11 @@ impl Render for SearchBar {
                 self.replacement.as_ref().filter(|_| self.expanded),
                 |d, input| d.child(self.render_replacement(input, cx)),
             )
-            .when_some(status, |d, key| {
+            .when_some(self.error, |d, key| {
                 d.child(
                     div()
                         .text_xs()
-                        .when(self.error.is_some(), |d| d.text_color(cx.theme().danger))
+                        .text_color(cx.theme().danger)
                         .child(label(key)),
                 )
             })

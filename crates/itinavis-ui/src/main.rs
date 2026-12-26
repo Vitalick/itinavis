@@ -1118,7 +1118,7 @@ impl Workspace {
 
     fn window_footer(&self, root: Div, window: &Window, cx: &Context<Self>) -> Div {
         root.when(
-            !self.expanded && self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
+            self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
             |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
         )
     }

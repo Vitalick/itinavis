@@ -27,7 +27,7 @@ impl ScrollSpeed {
 pub(super) struct Pointer {
     pub grid: Rc<Cell<Grid>>,
     pub selected: Option<Selection>,
-    anchor: Option<((u16, u16), bool)>,
+    pub(super) anchor: Option<((u16, u16), bool)>,
     previous: Option<(u16, u16)>,
     speed: ScrollSpeed,
     remainder: f64,
@@ -227,7 +227,9 @@ impl Shell {
     }
 
     pub(super) fn release(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.pointer.anchor.take().is_none() && self.captures(event.modifiers) {
+        if self.pointer.anchor.take().is_some() {
+            self.search_selection_changed(cx);
+        } else if self.captures(event.modifiers) {
             if self.parser.screen().mouse_protocol_mode() != Mode::Press {
                 let at = self
                     .pointer

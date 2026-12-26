@@ -90,6 +90,12 @@ pub(super) async fn check(
                 if edge(win.find("search-close").bounds().right()) > edge(bar.right()) {
                     return Err(format!("Clipped {kind} search bar at {width}"));
                 }
+                if !terminal {
+                    let query = win.find("search-query").bounds();
+                    let replacement = win.find("search-replacement").bounds();
+                    assert_eq!(query.left(), replacement.left());
+                    assert!(query.bottom() <= replacement.top());
+                }
                 Ok(())
             })
             .map_err(|e| e.to_string())??;

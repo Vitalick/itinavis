@@ -47,11 +47,16 @@ impl Shell {
                         }
                         SearchEvent::Results { reveal: true } => {
                             if let Some(hit) = bar.read(cx).current() {
-                                shell.pointer.selected = None;
+                                let before = shell.parser.screen().scrollback();
                                 shell
                                     .search
                                     .snapshot
                                     .reveal(shell.parser.screen_mut(), hit.start);
+                                // The grid selection is viewport-relative. The bar keeps
+                                // its document offsets even when it leaves the viewport.
+                                if shell.parser.screen().scrollback() != before {
+                                    shell.pointer.selected = None;
+                                }
                             }
                         }
                         _ => {}
@@ -100,6 +105,17 @@ impl Shell {
             text,
             selection,
             language: None,
+        }
+    }
+
+    pub(super) fn search_selection_changed(&mut self, cx: &mut Context<Self>) {
+        if !self.search.visible {
+            return;
+        }
+        self.search.refresh = None;
+        let source = self.history_source(true, cx);
+        if let Some(bar) = &self.search.bar {
+            bar.update(cx, |bar, cx| bar.update_source(source, false, cx));
         }
     }
 

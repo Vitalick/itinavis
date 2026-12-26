@@ -26,9 +26,7 @@ async fn search_window(
 }
 
 #[gpui_kit::test]
-async fn replacement_preview_tracks_navigation_case_exclusions_and_deletion(
-    cx: &mut TestAppContext,
-) {
+async fn literal_replacements_count_changes_without_a_tooltip(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -49,20 +47,16 @@ async fn replacement_preview_tracks_navigation_case_exclusions_and_deletion(
                 .clone()
         })
         .unwrap();
-    let check = |cx: &mut TestAppContext, expected: &str, count: usize, click: &'static str| {
+    let check = |cx: &mut TestAppContext, count: usize, click: &'static str| {
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            let popup = win.find("replace-preview");
+            assert!(win.try_find("replace-preview").is_none());
             let editor = input.read(cx);
-            let hit = editor.range_to_bounds(&editor.selected_range()).unwrap();
-            assert!(!popup.bounds().intersects(&hit));
-            assert!(editor.input_bounds().contains(&popup.bounds().center()));
-            assert!(
-                popup.label().unwrap().ends_with(expected),
-                "{:?}",
-                popup.label()
-            );
+            let query = win.find("search-query").bounds();
+            let replacement = win.find("search-replacement").bounds();
+            assert_eq!(query.left(), replacement.left());
+            assert!(query.bottom() <= replacement.top());
             assert_eq!(
                 win.find("replace-all").label(),
                 Some(format!("{} · {count}", itinavis::label("editor.search.all")).as_str())
@@ -73,34 +67,14 @@ async fn replacement_preview_tracks_navigation_case_exclusions_and_deletion(
         })
         .unwrap();
     };
-    check(
-        cx,
-        &itinavis::label("editor.search.deletion"),
-        3,
-        "search-replacement",
-    );
+    check(cx, 3, "search-replacement");
     cx.update_window(window, |_, win, cx| win.input("cat", cx))
         .unwrap();
-    check(
-        cx,
-        &itinavis::label("editor.search.unchanged"),
-        1,
-        "search-next",
-    );
-    check(cx, "cat", 1, "replace-exclude");
-    check(
-        cx,
-        &itinavis::label("editor.search.excluded"),
-        0,
-        "replace-exclude",
-    );
-    check(cx, "cat", 1, "replace-case");
-    check(
-        cx,
-        &itinavis::label("editor.search.unchanged"),
-        0,
-        "search-expand",
-    );
+    check(cx, 1, "search-next");
+    check(cx, 1, "replace-exclude");
+    check(cx, 0, "replace-exclude");
+    check(cx, 1, "replace-case");
+    check(cx, 0, "search-expand");
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -110,7 +84,7 @@ async fn replacement_preview_tracks_navigation_case_exclusions_and_deletion(
         win.click("replace-case", cx);
     })
     .unwrap();
-    check(cx, "cat", 1, "replace-current");
+    check(cx, 1, "replace-current");
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -118,6 +92,62 @@ async fn replacement_preview_tracks_navigation_case_exclusions_and_deletion(
         assert_eq!(win.find("replace-all").disabled(), Some(true));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+async fn capture_preview_follows_f3_and_ignores_literal_dollars(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, owner) = search_window(cx, folder, 740., 720.).await;
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        owner.update(cx, |w, cx| w.edit_document(true, win, cx));
+        win.render_frame(cx);
+        win.input("td\ntx", cx);
+        win.render_frame(cx);
+        win.press("secondary-r", cx);
+        win.render_frame(cx);
+        win.click("search-regex", cx);
+        win.render_frame(cx);
+        win.input("(t.)", cx);
+        win.click("search-replacement", cx);
+        win.input("tr", cx);
+    })
+    .unwrap();
+    for (action, preview) in [
+        ("$1", None),
+        ("f3", Some("trtd")),
+        ("shift-f3", Some("trtx")),
+        ("escape", Some("trtd")),
+    ] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let popup = win.try_find("replace-preview");
+            if let Some(expected) = preview {
+                let popup = popup.unwrap();
+                assert!(popup.label().unwrap().ends_with(expected));
+                let editor = owner.read(cx).editor.as_ref().unwrap().read(cx).tabs[0]
+                    .input
+                    .read(cx);
+                let hit = editor.range_to_bounds(&editor.selected_range()).unwrap();
+                assert!(!popup.bounds().intersects(&hit));
+                assert!(editor.input_bounds().contains(&popup.bounds().center()));
+            } else {
+                assert!(popup.is_none());
+            }
+            assert!(win.find("replace-all").label().unwrap().ends_with('2'));
+            if action == "$1" {
+                win.input(action, cx);
+            } else {
+                win.press(action, cx);
+            }
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]
@@ -259,7 +289,7 @@ async fn editor_search_filters_the_original_selection_and_undoes_one_edit(cx: &m
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(input.read(cx).value().as_str(), text);
-        assert!(win.find("replace-preview").label().unwrap().contains("dog"));
+        assert!(win.try_find("replace-preview").is_none());
         assert!(win.find("replace-all").label().unwrap().ends_with('1'));
         win.click("replace-all", cx);
     })

@@ -281,7 +281,7 @@ impl SearchBar {
 
     pub(crate) fn replacement_preview(&self) -> Option<(Span, String)> {
         let hit = self.current()?;
-        if !self.expanded {
+        if !self.expanded || !self.preview.as_ref()?.uses_capture {
             return None;
         }
         let text = if self.excluded(hit) {

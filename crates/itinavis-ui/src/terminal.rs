@@ -840,7 +840,9 @@ impl Shell {
             }
         {
             self.open_search(win, cx);
-        } else if shortcut && key.key == "f3" {
+        } else if key.key == "f3"
+            && (shortcut || (self.search.visible && !mods.alt && !mods.platform && !mods.control))
+        {
             self.find_again(mods.shift, win, cx);
         } else if shortcut && mods.shift && key.key == "b" && self.pointer.selected.is_some() {
             self.copy(CopyMode::Block, cx);
@@ -1192,6 +1194,14 @@ impl Render for Shell {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::press))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|s, e, win, cx| {
+                    if s.pointer.anchor.is_some() {
+                        s.release(e, win, cx);
+                    }
+                }),
+            )
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::release))
             .on_mouse_up(MouseButton::Right, cx.listener(Self::release))
             .on_mouse_move(cx.listener(Self::motion))
