@@ -6,6 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
+| 0.6.x | Tabs and commands across panes | [0.6.3](#063---tabs-and-commands-across-panes) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -14,6 +15,43 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
+
+## 0.6.3 - Tabs and commands across panes
+
+### Reduce the height of the tab strip
+
+Give each pane more room for content by reducing the vertical padding above and below the tab labels. Keep titles, status indicators and recipient underlines legible.
+
+- Match the height and font weight of the `ROOT` badge to `LOCAL` while keeping the privilege warning prominent. If needed, use slightly smaller labels.
+- Keep the **+** button immediately to the right of the last tab. Lower it slightly so the plus sign lines up vertically with the labels on both active and inactive tabs.
+
+### Compact pane handle and drag cursor
+
+Fit the pane number and grip into the shorter strip. Keep the number readable and let users drag the pane by either part of the handle. One option is to make the grip dots translucent and overlap them slightly with the number.
+
+Show an open hand (`grab`) when hovering over the number or grip. Switch to a closed hand (`grabbing`) only while dragging the pane. On release or cancellation with **Esc**, restore the cursor for whatever is under the pointer.
+
+### Preview a terminal by hovering over its tab
+
+Add a small live preview of the terminal screen to the existing tab tooltip. Update it as new output arrives, even for a background tab. Hide the preview when the pointer leaves the tab. Keep the existing text hints and leave all other tab types unchanged.
+
+Hovering must preserve the active tab, keyboard focus, unread output indicator and command recipients. Never show the contents of a locked terminal.
+
+**Verification.** Run a command that prints the time every second in terminal A, then switch to B in the same pane. With **Visible** selected, hover over A. The time should advance in the preview while B remains the only recipient in that pane. Lock A, return to B and hover over A again. No terminal output should be visible in the tooltip.
+
+### Keep command recipients in sync with visible terminals
+
+Currently, **Visible** selects terminals only once. In **Recipients**, keep the chosen dynamic button pressed until the user switches modes or selects recipients manually. Keep the checkboxes, tab underlines and actual destinations in sync for both commands and direct input.
+
+| Selection | What happens when tabs or panes change |
+| --- | --- |
+| **Active** (default) | Send only to the active terminal. Follow it as focus moves between tabs and panes. |
+| **Visible** | Include only the terminal currently shown in each visible pane of this window. Update the set as tabs or the layout change. Skip hidden tabs, file tabs, locked and disconnected terminals. Moving focus alone keeps the same set. |
+| Manual selection | Switch to manual selection when the user checks or unchecks a terminal or pane, clicks **Select all** or **Clear all**, or chooses **Send commands here**. Neither dynamic button stays pressed. Keep the chosen recipients, including an empty selection, when switching tabs. |
+
+Clicking **Active** or **Visible** replaces any previous selection immediately and resumes automatic updates, even if the same terminals are already checked.
+
+**Verification.** Open terminals A, B and C in one pane and D in another. With A and D visible, choose **Visible** and send a command. Only A and D should receive it. Switch from A to B and send again. **Visible** should stay pressed and only B and D should receive the command. Click **Clear all**, switch to C and check that no recipients are selected. Choose **Active** and switch to D. Only D should be selected.
 
 ## 0.7.0 - Docker in the file manager
 
