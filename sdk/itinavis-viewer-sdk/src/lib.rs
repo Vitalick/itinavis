@@ -81,12 +81,10 @@ fn request_for(args: &[OsString], protocol: &str) -> io::Result<(Vec<u8>, bool)>
         Some("truncated") => true,
         _ => return Err(invalid()),
     };
-    #[cfg(windows)]
-    if !matches!(
-        path.components().next(),
-        Some(std::path::Component::Prefix(p))
-            if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_))
-    ) {
+    use std::path::{Component, Prefix};
+    if let Some(Component::Prefix(prefix)) = path.components().next()
+        && !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    {
         return Err(invalid());
     }
     let metadata = path.symlink_metadata()?;

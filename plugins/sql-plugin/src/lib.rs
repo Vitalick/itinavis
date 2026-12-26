@@ -8,7 +8,7 @@ mod query;
 mod tests;
 
 use api::{Failure, MAX_REPLY, MAX_SQL, Reply, Request, Response};
-use std::{ffi::c_void, path::Path};
+use std::ffi::c_void;
 
 const _: api::Query = itinavis_sql_query_v1;
 
@@ -51,10 +51,7 @@ unsafe fn execute(request: Request) -> Response {
     let path = unsafe { std::slice::from_raw_parts(request.path, request.path_len) };
     // SAFETY: the same contract covers the SQL buffer.
     let sql = unsafe { std::slice::from_raw_parts(request.sql, request.sql_len) };
-    #[cfg(unix)]
-    let path = Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path));
-    #[cfg(not(unix))]
-    let path = Path::new(std::str::from_utf8(path).map_err(|_| Failure::File)?);
+    let path = api::decode_path(path)?;
     let sql = std::str::from_utf8(sql).map_err(|_| Failure::OneQuery)?;
     let stop = query::Stop {
         context: request.cancel_context,

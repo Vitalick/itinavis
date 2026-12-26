@@ -2,7 +2,32 @@
 //! synchronous call returns. The module owns SQLite handles and the response.
 //! Only the callback may read the response, which is a UTF-8 JSON result.
 
-use std::{ffi::c_void, time::Duration};
+use std::{ffi::c_void, path::Path, time::Duration};
+
+#[cfg(unix)]
+#[path = "sql/unix.rs"]
+mod unix;
+#[cfg(not(unix))]
+#[path = "sql/utf8.rs"]
+mod utf8;
+
+struct NativePath;
+
+trait DatabasePath {
+    fn encode(path: &Path) -> Result<&[u8], Failure>;
+    fn decode(bytes: &[u8]) -> Result<&Path, Failure>;
+}
+
+/// Borrow a path for the synchronous SQL call, preserving native file names.
+pub fn encode_path(path: &Path) -> Result<&[u8], Failure> {
+    let bytes = NativePath::encode(path)?;
+    debug_assert_eq!(decode_path(bytes), Ok(path));
+    Ok(bytes)
+}
+
+pub fn decode_path(bytes: &[u8]) -> Result<&Path, Failure> {
+    NativePath::decode(bytes)
+}
 
 pub const QUERY_SYMBOL: &[u8] = b"itinavis_sql_query_v1\0";
 pub const LIMITS: [usize; 3] = [100, 500, 2000];

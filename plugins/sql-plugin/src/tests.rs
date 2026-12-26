@@ -8,6 +8,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[test]
+fn database_path_round_trip_preserves_native_file_names() {
+    let path = Path::new("Данные.sqlite");
+    let bytes = super::api::encode_path(path).unwrap();
+    assert_eq!(super::api::decode_path(bytes), Ok(path));
+    let invalid_utf8 = b"\xff.sqlite";
+    #[cfg(unix)]
+    assert_eq!(
+        super::api::encode_path(super::api::decode_path(invalid_utf8).unwrap()).unwrap(),
+        invalid_utf8
+    );
+    #[cfg(not(unix))]
+    assert_eq!(super::api::decode_path(invalid_utf8), Err(Failure::File));
+}
+
 fn empty_database() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Данные.sqlite");

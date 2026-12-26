@@ -80,15 +80,12 @@ fn open(path: &Path) -> Result<Connection, Failure> {
     if !path.is_absolute() {
         return Err(Failure::File);
     }
-    #[cfg(windows)]
+    // Only drive prefixes are local. Unix absolute paths start at the root.
+    use std::path::{Component, Prefix};
+    if let Some(Component::Prefix(prefix)) = path.components().next()
+        && !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
     {
-        use std::path::{Component, Prefix};
-        let Some(Component::Prefix(prefix)) = path.components().next() else {
-            return Err(Failure::File);
-        };
-        if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) {
-            return Err(Failure::File);
-        }
+        return Err(Failure::File);
     }
     if !path
         .symlink_metadata()

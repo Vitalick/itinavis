@@ -1,10 +1,10 @@
 //! Network service v1. Slices live only for their enclosing function call.
 //! Handles are opaque and freed by the same module that allocated them.
+mod staged_file;
 use crate::Body;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
-use std::{
-    ffi::c_void, fs::File, io, marker::PhantomData, panic::catch_unwind, ptr, slice, sync::Arc,
-};
+use staged_file::{NativeFile, StagedFile};
+use std::{ffi::c_void, io, marker::PhantomData, panic::catch_unwind, ptr, slice, sync::Arc};
 
 pub type Entry = unsafe extern "C" fn() -> *const Api;
 pub type Handle = *mut c_void;
@@ -211,14 +211,7 @@ impl<'a> Request<'a> {
         match body {
             Body::Bytes(data) => request.payload = (*data).into(),
             Body::Owned(owner) => request.owned = owner,
-            #[cfg(unix)]
-            Body::Staged(file) => request.file = std::os::fd::AsRawFd::as_raw_fd(file) as isize,
-            #[cfg(windows)]
-            Body::Staged(file) => {
-                request.file = std::os::windows::io::AsRawHandle::as_raw_handle(file) as isize
-            }
-            #[cfg(not(any(unix, windows)))]
-            Body::Staged(_) => return Err(io::ErrorKind::Unsupported.into()),
+            Body::Staged(file) => request.file = NativeFile::borrow(file)?,
         }
         Ok(request)
     }
@@ -236,7 +229,10 @@ impl<'a> Request<'a> {
         } else if self.file == -1 {
             Body::Bytes(self.payload.get())
         } else {
-            Body::Staged(self.duplicate_file().map_err(|_| Status::UPLOAD)?)
+            // SAFETY: borrow() retains this file during the synchronous call.
+            // Hyper can finish an upload after returning response headers.
+            let file = unsafe { NativeFile::duplicate(self.file) }.map_err(|_| Status::UPLOAD)?;
+            Body::Staged(file)
         };
         let mut request = http::Request::new(body);
         *request.method_mut() = method;
@@ -244,26 +240,29 @@ impl<'a> Request<'a> {
         *request.headers_mut() = Header::decode(self.headers)?;
         Ok(request)
     }
-
-    // Hyper can finish an upload asynchronously, even after response headers
-    // arrive. Duplicate the native handle before returning to the caller.
-    fn duplicate_file(&self) -> io::Result<File> {
-        #[cfg(unix)]
-        // SAFETY: borrow() retains the staging file for the duration of send.
-        let file = unsafe { std::os::fd::BorrowedFd::borrow_raw(self.file as _) };
-        #[cfg(windows)]
-        // SAFETY: borrow() retains the staging file for the duration of send.
-        let file = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(self.file as _) };
-        #[cfg(any(unix, windows))]
-        return file.try_clone_to_owned().map(File::from);
-        #[cfg(not(any(unix, windows)))]
-        Err(io::ErrorKind::Unsupported.into())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_upload_remains_readable_after_the_caller_closes_its_file() {
+        use std::io::{Read, Seek, Write};
+
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"upload").unwrap();
+        file.rewind().unwrap();
+        let mut caller = Body::Staged(file);
+        let request = Request::borrow(&Method::PUT, "http://localhost/", &[], &mut caller).unwrap();
+        let Body::Staged(mut upload) = request.decode().unwrap().into_body() else {
+            panic!("missing staged file");
+        };
+        drop(caller);
+        let mut data = Vec::new();
+        upload.read_to_end(&mut data).unwrap();
+        assert_eq!(data, b"upload");
+    }
 
     #[test]
     fn signed_headers_keep_their_sensitive_flag() {
