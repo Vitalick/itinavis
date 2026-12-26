@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Tabs and commands across panes | [0.6.3](#063---tabs-and-commands-across-panes) |
+| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -16,7 +16,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 [Possible issues](#possible-issues)
 
-## 0.6.3 - Tabs and commands across panes
+## 0.6.3 - Tabs, commands and search in panes
 
 ### Reduce the height of the tab strip
 
@@ -71,6 +71,34 @@ Currently, **Visible** selects terminals only once. In **Recipients**, keep the 
 Clicking **Active** or **Visible** replaces any previous selection immediately and resumes automatic updates, even if the same terminals are already checked.
 
 **Verification.** Open terminals A, B and C in one pane and D in another. With A and D visible, choose **Visible** and send a command. Only A and D should receive it. Switch from A to B and send again. **Visible** should stay pressed and only B and D should receive the command. Click **Clear all**, switch to C and check that no recipients are selected. Choose **Active** and switch to D. Only D should be selected.
+
+### Use one search field for file names and text
+
+**Filter by name** and **Find files** currently put search options in separate checkboxes. Reuse the search field from the text editor and terminal. Keep the same inline buttons, tooltips and pressed states, showing only the options that apply to each field.
+
+| Field | Inline controls |
+| --- | --- |
+| **Filter by name** (**Ctrl+F12**, **⌘F12** on Mac), **File name** and **Filter results** in **Find files** | **Match case**, **Exact match**, **Regular expression** |
+| **Text or byte pattern** in text mode, text editor and terminal search | **Match case**, **Whole words**, **Regular expression** and **Insert newline** |
+
+Keep the existing shared **Match case** setting for names and text in **Find files**. In plain text, `*`, `?` and `+` are literal characters. Keep **Hex** and its byte syntax, including `??` for any byte. Leave the other search options and **Plugins** unchanged.
+
+Clarify the **Look in** hint. An empty field searches the current folder. Separate file and folder paths with semicolons or enter `@list.txt` for a file with one path per line. Keep paths separate from name masks.
+
+### Match part or all of a file name
+
+Replace **Partial match** with **Exact match**, off by default. With it off, treat each name mask as if it had a `*` on both sides. With it on, the mask must match the entire name including the extension. Explicit wildcards still work. For example, `*.txt` matches both `report.txt` and `report.txt.bak` by default, but only `report.txt` with **Exact match** on.
+
+| Name mask | Meaning | Example with **Exact match** on |
+| --- | --- | --- |
+| `*` | Zero or more characters | `log*.txt` matches `log.txt` and `log12.txt`. |
+| `?` | Exactly one character | `log?.txt` matches `log1.txt` and skips `log12.txt`. |
+| `+` | One or more characters | `log+.txt` matches `log12.txt` and skips `log.txt`. |
+| `\*`, `\?`, `\+` | A literal asterisk, question mark or plus sign | `C\+\+.txt` matches `C++.txt`. |
+
+With **Regular expression** on, disable **Exact match** and use the expression as entered. Only regex rules apply to `*`, `?` and `+`. Keep multiple masks and exclusions working. Map saved filters and search templates with **Partial match** on to **Exact match** off and vice versa.
+
+**Verification.** In **Filter results**, check both uses of the backslash. The name mask `C\+\+.txt` should match `C++.txt`. The Windows path mask `C:\logs\*.txt` should still match `C:\logs\report.txt`.
 
 ## 0.7.0 - Docker in the file manager
 
