@@ -118,6 +118,30 @@ To expose a shared operation, register a native slot, use the `service` type for
 
 Declare each directly used provider in `requires` or `optional` in the consumer's `register.rs`. Include `itinavis_plugins::export_host_bridge!();` once in each native client. For policy checks and dispatch, use `itinavis_plugins::client` to keep registry discovery in the application. After discovery, use the service SDK. Its bindings call `service_symbol` for direct active dependencies or `builtin_service` for host services. These unsafe calls require the exact C signature. Never pass Rust objects across the boundary. Release handles in the allocating module. Missing optional services return no entry point. Missing required services and dependency cycles block only affected modules. In a standalone Rust host, call `itinavis_network_tls::install()` before using these SDKs. For plain HTTP only, `itinavis_plugins::registry()` also suffices.
 
+## Add a native sidebar section
+
+In `register!`, put `sidebar: include_bytes!("sidebar.json"),` immediately before `requires`. Rebuild the module and restart Itinavis. Each section appears after the built-in buttons. The application handles focus, navigation, pinning and visibility. This optional ABI v1 query is independent of `metadata`. Existing modules can omit it.
+
+The following example uses the import plugin's `menu: [Import, ImportXml, Undo]` registration.
+
+```json
+[
+  {
+    "id": "sources",
+    "title": { "en": "Import", "ru": "Импорт" },
+    "icon": "import",
+    "items": [
+      { "id": "servers", "title": { "en": "Servers from XML…", "ru": "Серверы из XML…" }, "menu": "ImportXml" }
+    ]
+  }
+]
+```
+
+- Keep the UTF-8 array within 64 KiB. Use stable IDs of 1-64 ASCII letters, digits, dots, underscores or hyphens. Section IDs are unique per plugin and item IDs per section, across all levels. The layout stores pins by plugin and section ID.
+- Give each title at least one translation. The host tries the locale, base language, English and then the first available translation. Choose `import`, `folder`, `list`, `database`, `terminal` or `bookmark` for the section icon.
+- Give each section a nonempty `items` list. A group has a nonempty `children` list of the same item format, up to eight levels total. A leaf has exactly one of `menu` and `action`. A menu name must be registered by this plugin. Standard command availability checks still apply.
+- For a plugin operation such as `"action": "refresh"`, use the same identifier rules and supply a `handler` in `register!`. The host calls it on a worker with `sdk::SIDEBAR_ACTION` and `sdk::symbol("refresh")`. Return `1` for success. Invalid registrations prevent the module from loading.
+
 ## Update a native module
 
 On macOS and Linux, run `uv run packaging/build.py plugins` before testing. Use `--release` for release builds, `--offline` to use cached dependencies and `--name ssh` for a single plugin. On Windows, use `./packaging/Build-Plugins.ps1` with `-Release`, `-Offline` or `-Name ssh`. The scripts install libraries in the selected Cargo profile's `plugins/` directory. Restart Itinavis to load the new version.

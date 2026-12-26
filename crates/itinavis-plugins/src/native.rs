@@ -10,6 +10,7 @@ pub(super) struct Module {
     query: Query,
     bytes: Option<Bytes>,
     pub(super) metadata: Metadata,
+    pub(super) sidebar: Vec<super::SidebarSection>,
 }
 
 impl Module {
@@ -54,6 +55,7 @@ impl Module {
             query,
             bytes,
             metadata: Metadata::offline(id),
+            sidebar: Vec::new(),
         };
         if module.query(sdk::VERSION, 0) != sdk::ABI
             || module.query(sdk::SLOT, 0) != id.bit()
@@ -73,21 +75,32 @@ impl Module {
             return Err("incompatible");
         }
         super::bridge::bind(&module, id)?;
-        let len = module.query(sdk::METADATA_LEN, 0);
-        if len > 65536 {
-            return Err("invalid");
-        }
-        if len != 0 {
-            let mut bytes = vec![0; len as usize];
-            for (index, chunk) in bytes.chunks_mut(8).enumerate() {
-                let word = module.query(sdk::METADATA_CHUNK, (index * 8) as u64);
-                chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
-            }
+        let bytes = module.registration(sdk::METADATA_LEN, sdk::METADATA_CHUNK)?;
+        if !bytes.is_empty() {
             module.metadata = Metadata::read(&bytes, id.kind())?;
             if !module.metadata.settings.is_empty() {
                 super::settings::bind(&module)?;
             }
         }
+        let sidebar = module.registration(sdk::SIDEBAR_LEN, sdk::SIDEBAR_CHUNK)?;
+        if !sidebar.is_empty() {
+            module.sidebar = super::sidebar::read(&sidebar, |name| {
+                module.query(sdk::MENU, sdk::symbol(name)) == 1
+            })?;
+        }
         Ok(module)
+    }
+
+    fn registration(&self, length: u32, chunk_op: u32) -> Result<Vec<u8>, &'static str> {
+        let len = self.query(length, 0);
+        if len > 65536 {
+            return Err("invalid");
+        }
+        let mut bytes = vec![0; len as usize];
+        for (index, chunk) in bytes.chunks_mut(8).enumerate() {
+            let word = self.query(chunk_op, (index * 8) as u64);
+            chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
+        }
+        Ok(bytes)
     }
 }

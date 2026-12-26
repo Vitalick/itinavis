@@ -21,6 +21,7 @@ mod sudo;
 pub(crate) use attempt::Attempt;
 use itinavis_ssh::{AuthMethod, Stage};
 pub(crate) use sidebar::ServerView;
+pub(crate) use sidebar::plugins::PluginSection;
 pub(super) mod channels;
 mod profiles;
 mod storage;

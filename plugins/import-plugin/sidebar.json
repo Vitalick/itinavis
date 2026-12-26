@@ -1,0 +1,18 @@
+[
+  {
+    "id": "sources",
+    "title": { "en": "Import", "ru": "Импорт" },
+    "icon": "import",
+    "items": [
+      {
+        "id": "sources",
+        "title": { "en": "Import from file", "ru": "Импорт из файла" },
+        "children": [
+          { "id": "settings", "title": { "en": "Settings…", "ru": "Настройки…" }, "menu": "Import" },
+          { "id": "servers", "title": { "en": "Servers from XML…", "ru": "Серверы из XML…" }, "menu": "ImportXml" }
+        ]
+      },
+      { "id": "undo", "title": { "en": "Undo import…", "ru": "Отменить импорт…" }, "menu": "Undo" }
+    ]
+  }
+]

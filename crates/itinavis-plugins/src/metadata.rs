@@ -35,7 +35,7 @@ pub struct Choice {
     name: Translations,
 }
 
-fn local<'a>(map: &'a Translations, lang: &str, fallback: &'a str) -> &'a str {
+pub(super) fn local<'a>(map: &'a Translations, lang: &str, fallback: &'a str) -> &'a str {
     let base = lang.split(['-', '_']).next().unwrap_or(lang);
     map.get(lang)
         .or_else(|| map.get(base))
@@ -48,7 +48,7 @@ fn valid_text(value: &str, limit: usize) -> bool {
     value.len() <= limit && !value.chars().any(char::is_control)
 }
 
-fn valid_translations(map: &Translations, limit: usize) -> bool {
+pub(super) fn valid_translations(map: &Translations, limit: usize) -> bool {
     map.len() <= 32
         && map.iter().all(|(locale, value)| {
             !locale.is_empty()

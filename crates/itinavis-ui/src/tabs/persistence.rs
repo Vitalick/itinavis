@@ -31,6 +31,8 @@ pub(crate) struct SavedLayout {
     servers_pinned: bool,
     #[serde(default)]
     server_view: remote::ServerView,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pinned_plugin_sections: BTreeMap<String, bool>,
     #[serde(default)]
     placement: Option<WindowPlacement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -328,6 +330,7 @@ impl Workspace {
             groups,
             ratios,
             servers_pinned: self.server_view.visible && self.server_view.pinned,
+            pinned_plugin_sections: self.pinned_plugin_sections(),
             server_view: {
                 let mut state = self.server_view;
                 state.visible &= state.pinned;
@@ -612,6 +615,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.files.clear();
+        self.restore_plugin_sections(&saved.pinned_plugin_sections);
         if saved.groups.is_empty() {
             self.reset_empty_window(win, cx);
             self.restore_servers(saved.server_view, saved.servers_pinned, win, cx);

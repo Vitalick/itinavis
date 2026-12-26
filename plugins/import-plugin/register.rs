@@ -12,6 +12,7 @@ use sdk::symbol;
 register! {
     Import, 3,
     metadata: include_bytes!("metadata.json"),
+    sidebar: include_bytes!("sidebar.json"),
     requires: [],
     optional: [Ssh, Sftp, Ftp, S3],
     schemes: [],

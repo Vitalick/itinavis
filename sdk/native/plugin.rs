@@ -14,6 +14,22 @@ pub const PROBE: u32 = 7;
 pub const OPTIONAL: u32 = 8;
 pub const METADATA_LEN: u32 = 9;
 pub const METADATA_CHUNK: u32 = 10;
+pub const SIDEBAR_LEN: u32 = 11;
+pub const SIDEBAR_CHUNK: u32 = 12;
+/// The handler receives symbol(action) and returns 1 for success.
+pub const SIDEBAR_ACTION: u32 = 0x5349_4445;
+
+#[doc(hidden)]
+pub fn registration_chunk(bytes: &[u8], offset: u64) -> u64 {
+    let mut word = [0; 8];
+    if let Ok(offset) = usize::try_from(offset)
+        && let Some(data) = bytes.get(offset..)
+    {
+        let len = data.len().min(8);
+        word[..len].copy_from_slice(&data[..len]);
+    }
+    u64::from_le_bytes(word)
+}
 
 /// Returns the UTF-8 byte count or usize::MAX for unknown or invalid fields.
 pub type SettingsQuery = unsafe extern "C" fn(u64, *const u8, usize, *mut u8, usize) -> usize;
@@ -118,6 +134,7 @@ pub const fn symbol(name: &str) -> u64 {
 macro_rules! register {
     ($name:ident, $revision:literal,
      $(metadata: $metadata:expr,)?
+     $(sidebar: $sidebar:expr,)?
      requires: [$($dependency:ident),* $(,)?],
      optional: [$($optional:ident),* $(,)?],
      schemes: [$($scheme:literal),* $(,)?],
@@ -134,16 +151,11 @@ macro_rules! register {
                 sdk::OPTIONAL => 0 $(| Plugin::$optional.bit())*,
                 $(
                     sdk::METADATA_LEN => $metadata.len() as u64,
-                    sdk::METADATA_CHUNK => {
-                        let mut word = [0_u8; 8];
-                        if let Ok(offset) = usize::try_from(key)
-                            && let Some(data) = $metadata.get(offset..)
-                        {
-                            let len = data.len().min(8);
-                            word[..len].copy_from_slice(&data[..len]);
-                        }
-                        u64::from_le_bytes(word)
-                    }
+                    sdk::METADATA_CHUNK => sdk::registration_chunk($metadata, key),
+                )?
+                $(
+                    sdk::SIDEBAR_LEN => $sidebar.len() as u64,
+                    sdk::SIDEBAR_CHUNK => sdk::registration_chunk($sidebar, key),
                 )?
                 sdk::SCHEME => (false $(|| key == const {symbol($scheme)})*) as u64,
                 sdk::CLI => (false $(|| key == const {symbol($cmd)})*) as u64,

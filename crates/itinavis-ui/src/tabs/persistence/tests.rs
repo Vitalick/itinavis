@@ -4,6 +4,8 @@ use super::{
 use gpui_kit::{AppContext, TestAppContext};
 use itinavis_files_ui::{FileDesign, FileLayout};
 
+mod plugin_sidebar;
+
 // Inspect the saved file itself so legacy-layout recovery cannot mask a bad write.
 fn saved_desktop() -> SavedLayout {
     let path = settings::config_file("workspace.json").unwrap();

@@ -7,6 +7,7 @@ use gpui_kit::component::{
 use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 
+pub(super) mod plugins;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +44,7 @@ impl Default for ServerView {
 
 /// Keep a single readable line on the narrow rail, including at non-integer DPI.
 fn rail_button(
-    id: &'static str,
+    id: impl Into<ElementId>,
     title: String,
     icon: Icon,
     active: bool,
@@ -182,16 +183,21 @@ impl Workspace {
     pub(crate) fn floating_sidebar(&self) -> bool {
         self.floating_servers()
             || (self.server_view.commands_visible && !self.server_view.commands_pinned)
+            || self.visible_plugins().any(|(_, section)| !section.pinned)
     }
 
     fn sidebar_pinned(&self) -> bool {
         (self.servers_visible() && self.server_view.pinned)
             || (self.server_view.commands_visible && self.server_view.commands_pinned)
+            || self.visible_plugins().any(|(_, section)| section.pinned)
     }
 
     fn collapse_floating(&mut self) {
         self.server_view.visible &= self.server_view.pinned;
         self.server_view.commands_visible &= self.server_view.commands_pinned;
+        for section in &mut self.plugin_sections {
+            section.visible &= section.pinned;
+        }
     }
 
     pub(crate) fn dismiss_sidebar(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -230,7 +236,10 @@ impl Workspace {
 
     // Moving focus outside the panel dismisses every unpinned tool on the next frame.
     pub(crate) fn focus_after_tool_closed(&self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.servers_visible() || self.server_view.commands_visible {
+        if self.servers_visible()
+            || self.server_view.commands_visible
+            || self.visible_plugins().next().is_some()
+        {
             win.focus(&self.server_focus, cx);
         } else {
             win.focus(&self.focus, cx);
@@ -415,6 +424,7 @@ impl Workspace {
     ) -> AnyElement {
         let shown = self.servers_visible() && !self.expanded;
         let library = self.server_view.commands_visible && !self.expanded;
+        let plugins = !self.expanded && self.visible_plugins().next().is_some();
         let pinned = !self.expanded && self.sidebar_pinned();
         let side = self.server_view.right;
         let title = label("ssh.sidebar.servers");
@@ -472,6 +482,10 @@ impl Workspace {
                             }),
                     )
                 })
+                .children(
+                    self.visible_plugins()
+                        .map(|(index, section)| self.render_plugin_section(index, section, cx)),
+                )
                 .child(self.server_resize_handle(window, cx))
         };
         div()
@@ -521,7 +535,10 @@ impl Workspace {
                                 cx,
                             )
                             .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
-                        ),
+                        )
+                        .children(self.plugin_sections.iter().enumerate().map(
+                            |(index, section)| self.plugin_rail_button(index, section, window, cx),
+                        )),
                 )
             })
             .child(
@@ -535,7 +552,7 @@ impl Workspace {
                     .when(pinned && !side, |d| d.child(panel(window, cx)))
                     .child(div().min_h_0().min_w_0().flex_1().h_full().child(body))
                     .when(pinned && side, |d| d.child(panel(window, cx)))
-                    .when((shown || library) && !pinned, |d| {
+                    .when((shown || library || plugins) && !pinned, |d| {
                         d.child(
                             panel(window, cx)
                                 .absolute()

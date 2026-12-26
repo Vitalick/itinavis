@@ -13,6 +13,8 @@ pub mod import;
 pub mod ini;
 mod metadata;
 mod native;
+mod sidebar;
+pub use sidebar::{SidebarIcon, SidebarItem, SidebarSection};
 mod services;
 #[doc(hidden)]
 pub use services::{ServiceQuery, install_services};

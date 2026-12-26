@@ -9,6 +9,7 @@ mod guide;
 mod input;
 mod recipients;
 mod search;
+mod sidebar;
 mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};
 use gpui_kit::{
@@ -178,6 +179,7 @@ enum Sample {
     Plugins,
     Editor(&'static str),
     Search(&'static str),
+    Sidebar(&'static str),
     Fonts(&'static str),
     Recipients(&'static str),
     Servers(&'static str),
@@ -250,7 +252,7 @@ fn workspace_snapshots(sample: Sample) {
                 settings.command = true;
                 language
             }
-            Sample::Servers(language) | Sample::SavedCommands(language) => {
+            Sample::Servers(language) | Sample::SavedCommands(language) | Sample::Sidebar(language) => {
                 server_samples(language);
                 settings.command = true;
                 language
@@ -283,7 +285,7 @@ fn workspace_snapshots(sample: Sample) {
             let root = if english {"/Projects/Editor"} else {"/Проекты/Редактор"};
             let w = cx.new(|cx| Workspace::open_workspace(folder(root),true,win,cx));
             w.update(cx, |w, cx| {
-                if matches!(sample, Sample::Search(_)) {return;}
+                if matches!(sample, Sample::Search(_) | Sample::Sidebar(_)) {return;}
                 if matches!(sample, Sample::Recipients(_)) {
                     recipients::populate(w, win, cx);
                     return;
@@ -370,6 +372,9 @@ fn workspace_snapshots(sample: Sample) {
                 }
                 if let Sample::Search(language) = sample {
                     return search::check(cx, window, &workspace, &output.join("debug"), language).await;
+                }
+                if let Sample::Sidebar(language) = sample {
+                    return sidebar::check(cx, window, &output.join("debug"), language).await;
                 }
                 if let Sample::Recipients(language) = sample {
                     return recipients::check(cx, window, &output.join("debug"), language).await;

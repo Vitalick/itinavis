@@ -36,7 +36,7 @@ macro_rules! items {
         impl Item {
             pub(super) const ALL:&[Self]=&[$(Self::$item),+];
             pub(super) fn label(self)->&'static str { match self { $(Self::$item=>$label),+ } }
-            fn plugin_action(self) -> &'static str { match self { $(Self::$item=>stringify!($item)),+ } }
+            pub(super) fn plugin_action(self) -> &'static str { match self { $(Self::$item=>stringify!($item)),+ } }
             fn default_key(self)->&'static str { match self { $(Self::$item=>$key),+ } }
         }
     }

@@ -22,6 +22,7 @@ The file should appear in both panes with the same size. If the destination look
 ## Tasks
 
 - [Find and replace text](#find-and-replace-text) · [Search terminal output](#search-terminal-output)
+- [Pin a plugin section](#pin-a-plugin-section)
 - [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Resize panes](#resize-four-panes) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
 - [Four tabs in four panes](#turn-four-tabs-into-four-panes) · [Move a pane](#move-a-pane-with-all-its-tabs) · [Detach a tab and bring it back](#move-tabs-between-windows)
 - [Copy a file to a server](#copy-a-file-to-a-server) · [Save an SSH profile](#save-an-ssh-profile) · [Open a server](#open-a-server-with-one-click)
@@ -183,7 +184,7 @@ Use **Compare folders** with two open file panes. Review the proposed actions be
 Open an editable text file with **F4**. To try the example, use a draft containing `Smith, Ana`.
 
 1. Select the part to search, or leave the selection empty for the entire file. Choose **Find** (**Ctrl+F**, **⌘F** on Mac). The arrow on the left opens the replacement row in writable documents.
-2. Choose **Filter search results** and enable **Search in selection** to keep the original boundaries while navigating. For recognized languages you can also choose **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** or **Except comments and string literals**.
+2. If you selected text, open **Filter search results** and enable **Search in selection** to keep the original boundaries while navigating. For recognized languages the menu also offers **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** or **Except comments and string literals**.
 3. Use **Match case**, **Whole words** or **Insert newline** as needed. For the example, enable **Regular expression** and enter `(\w+), (\w+)`. **Find regex** and **Replace all by regex** open the same bar with regex enabled.
 4. Enter `$2 $1` in **Replacement text**. Move with **Enter** or **Shift+Enter** in the search field. Choose **Exclude this match** to skip one result or **Include this match** to restore it.
 5. Choose **Replace** or **Replace all**. Check that the name reads `Ana Smith`. Close search with **Esc** and use **Undo** to restore the previous text in one step.
@@ -537,6 +538,19 @@ Window size, position, display and maximized or full-screen state are remembered
 | Names in columns | Move down the list with Up and Down or between columns with Left and Right. |
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
+
+[↑ Tasks](#tasks)
+
+### Pin a plugin section
+
+This example uses **Settings import** from the full package. In **Settings > Plugins**, enable **Load at startup** for this plugin and restart Itinavis if needed.
+
+1. In **Settings > Toolbars**, enable **Show sidebar** and click **OK**.
+2. Open **Server list** and click **Pin the server list**. Open **Import** below **Saved commands** and click **Pin section**.
+3. Use **↑** and **↓** to select a row. **←** and **→** collapse and expand **Import from file**. Select **Settings…** and press **Enter** to see the import options. Close settings without choosing a file.
+4. Click **Hide section** in **Import**. The server list stays open. Click **Import** again and check that its pin is still active.
+
+![Server list and the import plugin tree pinned together](images/plugin-sidebar-en.png)
 
 [↑ Tasks](#tasks)
 
@@ -1304,7 +1318,7 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 ### Create or edit a saved command
 
-1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
+1. In **Settings > Toolbars**, enable **Show sidebar** and click **OK**.
 2. Open **Saved commands** below **Server list** in the sidebar. The list is available even after you close the last tab. In a narrow sidebar the title shortens to **Commands**. You can pin this list, the server list or both.
 3. Click **New** (the plus in the header) or right-click a command and choose **Edit**. In the dialog, enter a **Folder/Name** like `Git/Status`. Use additional slashes for nested folders or just a name to keep the command at the top level.
 4. In **Command**, place the cursor where a value belongs and click **Insert `{{value}}`**. For example, enter `git -C "{{value}}" status` and `git -C "{{value}}" diff --stat` on separate lines. Under **Label above the `{{value}}` field at run time (optional)**, enter `Folder path`. When you run the command, the label reads `Folder path {{value}}`. Leave it blank to use `Value {{value}}`.

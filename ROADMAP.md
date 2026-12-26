@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **IN PROGRESS** · [0.6.2](#062---text-appearance) |
+| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **DONE** · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.1 - Search and navigation
 
-**IN PROGRESS**
+**DONE**
 
 ### A shared search bar for the terminal and text editor
 
@@ -29,6 +29,8 @@ Open a compact bar above the active tab’s content so users can refine a query 
 - Place four controls at the end of the search field in the following order — **Insert newline**, **Match case**, **Whole words** and **Regular expression**. Support multiline queries in both plain text and regex modes. Give the icons tooltips and accessible names.
 - Show the result count, previous and next arrows and a **Filter search results** menu beside the field. Highlight matches, distinguish the current one and scroll it into view. Distinguish an invalid expression from zero matches.
 - Allow users to search within the current selection. Keep the original search range as users move between matches.
+
+- [x] Windows - 0.6.1. Checked multiline input, navigation and invalid patterns. The bar fits narrow windows in both interface languages.
 
 ### Search terminal output
 
@@ -42,6 +44,8 @@ The terminal has no visible search field. **Find in terminal history** opens a d
 
 **Verification.** Print the same message twice in one tab and scroll the first occurrence off screen. Open a second tab with the same message. Search in the first tab and check that navigation reaches both occurrences there and stays in that tab.
 
+- [x] Windows - 0.6.1. Both messages were found in the first tab only. Checked scrollback navigation and focus return in PowerShell and an SSH session with local OpenSSH.
+
 ### Find and replace in the text editor
 
 **DONE**
@@ -54,9 +58,11 @@ The editor currently separates plain text search from regular expressions. **Rep
 
 **Verification.** Select code containing the same text in a comment, a string literal and a variable name. Exclude comments and string literals, replace all and undo. Only the variable name inside the selection should change, and undo should restore the original text.
 
+- [x] Windows - 0.6.1. Only the selected variable changed and undo restored the original text. Also checked capture substitutions and skipping a match.
+
 ### Register sidebar sections through the plugin SDK
 
-**IN PROGRESS**
+**DONE**
 
 The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
 
@@ -64,6 +70,8 @@ The app currently creates the **Server list** and **Saved commands** buttons its
 - Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
 
 **Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
+
+- [x] Windows - 0.6.1. Across three launches with one profile, the server list stayed pinned. The import section disappeared when disabled and returned with one button when enabled.
 
 ## 0.6.2 - Text appearance
 

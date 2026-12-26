@@ -198,6 +198,6 @@ settings:
   toolbars:
     choose_bar: "Choose a toolbar to edit"
     command: "Command input"
-    rail: "Servers and commands sidebar"
+    rail: "Show sidebar"
     top_hint: "The top toolbar is currently unavailable. Main actions are in the window title bar."
     visibility: "Window elements"
