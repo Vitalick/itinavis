@@ -1,4 +1,7 @@
 //! Byte-stream terminals without file channels or inherited login credentials.
+mod pipe;
+pub use pipe::{PIPE_NAME, PIPE_PREFIX, PIPE_TAG};
+
 use crate::telnet::Telnet;
 use async_channel::{Receiver, Sender};
 use itinavis_terminal::{Emulation, Session, SessionEnd};
@@ -156,23 +159,8 @@ async fn open_stream(endpoint: &Endpoint) -> io::Result<Box<dyn Stream>> {
                 .await?;
             Ok(Box::new(tls))
         }
-        #[cfg(windows)]
-        Endpoint::Pipe(path) => {
-            let name = path
-                .to_str()
-                .and_then(|s| s.strip_prefix(r"\\.\pipe\"))
-                .filter(|s| !s.is_empty() && !s.contains(['\\', '/']) && *s != ".." && *s != ".")
-                .ok_or(io::ErrorKind::InvalidInput)?;
-            Ok(Box::new(
-                tokio::net::windows::named_pipe::ClientOptions::new()
-                    .open(format!(r"\\.\pipe\{name}"))?,
-            ))
-        }
-        #[cfg(unix)]
-        Endpoint::Pipe(path) if path.is_absolute() => {
-            Ok(Box::new(tokio::net::UnixStream::connect(path).await?))
-        }
-        _ => Err(io::ErrorKind::InvalidInput.into()),
+        Endpoint::Pipe(path) => pipe::connect(path).await,
+        Endpoint::Serial(_) => Err(io::ErrorKind::InvalidInput.into()),
     }
 }
 

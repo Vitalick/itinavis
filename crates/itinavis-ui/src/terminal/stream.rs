@@ -4,8 +4,8 @@ use gpui_kit::component::{
     select::{SelectEvent, SelectState},
 };
 use itinavis_local::transport::{
-    self, CharSize, Endpoint, FlowControl, LineEnding, Parity, Profile, Protocol, Serial, StopBits,
-    Terminal,
+    self, CharSize, Endpoint, FlowControl, LineEnding, PIPE_NAME as PIPE, PIPE_PREFIX, PIPE_TAG,
+    Parity, Profile, Protocol, Serial, StopBits, Terminal,
 };
 use itinavis_plugins::{Plugin, require};
 use local::{Choices, OptionName};
@@ -14,11 +14,6 @@ const TLS: &str = "Telnet/TLS";
 const TELNET: &str = "Telnet";
 const RAW: &str = "Raw TCP";
 const SERIAL: &str = "Serial";
-const PIPE: &str = if cfg!(windows) {
-    "Named pipe"
-} else {
-    "Unix socket"
-};
 
 const PROTOCOLS: [(&str, Plugin); 5] = [
     (TLS, Plugin::Telnet),
@@ -47,7 +42,7 @@ fn default_port(protocol: Option<&str>) -> &'static str {
     }
 }
 
-struct Form {
+struct StreamForm {
     protocol: Choices,
     host: Entity<InputState>,
     port: Entity<InputState>,
@@ -63,7 +58,7 @@ struct Form {
     error: Option<String>,
 }
 
-impl Form {
+impl StreamForm {
     fn new(ports: Vec<PathBuf>, win: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut choices = |items: Vec<&str>| {
             let selected = (!items.is_empty()).then_some(IndexPath::new(0));
@@ -106,13 +101,7 @@ impl Form {
             ending,
             host: cx.new(|cx| InputState::new(win, cx)),
             port: cx.new(|cx| InputState::new(win, cx).default_value(port)),
-            pipe: cx.new(|cx| {
-                InputState::new(win, cx).default_value(if cfg!(windows) {
-                    r"\\.\pipe\"
-                } else {
-                    "/"
-                })
-            }),
+            pipe: cx.new(|cx| InputState::new(win, cx).default_value(PIPE_PREFIX)),
             speed: cx.new(|cx| InputState::new(win, cx).default_value("115200")),
             error: None,
         }
@@ -197,7 +186,7 @@ impl Form {
     }
 }
 
-impl Render for Form {
+impl Render for StreamForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let row = |key: &'static str, field: AnyElement| {
             div()
@@ -295,8 +284,7 @@ impl Shell {
             TELNET => "TELNET",
             RAW => "TCP",
             SERIAL => "SERIAL",
-            PIPE if cfg!(windows) => "PIPE",
-            PIPE => "UNIX",
+            PIPE => PIPE_TAG,
             _ => "STREAM",
         }
     }
@@ -347,7 +335,7 @@ impl Workspace {
                 ) {
                     return;
                 }
-                let form = cx.new(|cx| Form::new(ports, win, cx));
+                let form = cx.new(|cx| StreamForm::new(ports, win, cx));
                 if let Some(tabs::Resume::Stream {
                     protocol, device, ..
                 }) = w

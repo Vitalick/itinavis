@@ -1,5 +1,6 @@
 //! Interactive local sessions using ConPTY on Windows and a Unix PTY elsewhere.
 
+mod pty;
 mod telnet;
 pub mod transport;
 
@@ -187,14 +188,7 @@ impl Terminal {
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            #[cfg(unix)]
-                            if let Some(pid) = master.process_group_leader().filter(|pid| *pid > 1)
-                            {
-                                // SAFETY: the foreground group belongs to our still-open PTY.
-                                unsafe {
-                                    libc::kill(-pid, libc::SIGHUP);
-                                }
-                            }
+                            pty::hang_up(master.as_ref());
                             let _ = child.kill();
                             break child.wait();
                         }
@@ -256,7 +250,7 @@ impl Session for Terminal {
     }
 
     fn repaints_viewport_on_resize(&self) -> bool {
-        cfg!(windows)
+        pty::REPAINTS_ON_RESIZE
     }
 
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
