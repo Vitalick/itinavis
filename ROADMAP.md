@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) **CHECKING** |
+| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) **DONE** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.2 - Working with text and panes
 
-**CHECKING**
+**DONE**
 
 ### Keep terminal output steady during search
 
@@ -73,19 +73,19 @@ The terminal lets users preview fonts and colors together. The text editor lacks
 
 ### Enable font ligatures
 
-**CHECKING**
+**DONE**
 
 Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature. Disable the checkbox when the selected font does not support operator ligatures. Toggling ligatures must keep the selected font.
 
 **Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
 
 - [x] Windows - 0.6.2, the checkbox was disabled for Consolas and available for Cascadia Code in all three views. Toggling changed the samples and kept the selected font. The next character stayed in column 10. Cursor steps, partial copy and search passed.
-- [ ] macOS - Core Text shapes glyphs. In all three views, switch between fonts with and without operator ligatures. Check checkbox availability, operators and terminal columns.
+- [x] macOS - 0.6.2, Core Text rendered separate operators in Menlo and switched glyphs in Fira Code. The checkbox was disabled for Menlo and available for Fira Code in the editor, viewer and terminal. `X` stayed in column 10.
 - [x] Linux - 0.6.2 under X11 in Docker, the checkbox was disabled for DejaVu Sans Mono and available for Cascadia Code in all three views. The next character stayed in column 10.
 
 ### Show the insertion point when returning a window’s only tab
 
-**CHECKING**
+**DONE**
 
 When dragging the only tab of one window back to another window’s tab strip, the existing tabs stay still. Make them move aside as the pointer moves along the strip, just as they do when reordering tabs within one window. Drop the tab into the indicated gap. If the pointer leaves the strip or the user cancels, close the gap and restore the original order.
 
@@ -93,11 +93,11 @@ When dragging the only tab of one window back to another window’s tab strip, t
 
 - [x] Windows - 0.6.2, captured drag moved the gap from the end to between two tabs. Leaving, cancelling, dropping in the gap and closing the empty source passed.
 - [x] Linux - 0.6.2, the same native pointer capture and placement checks passed on X11 in Docker.
-- [ ] macOS - AppKit uses different client coordinates and window ordering. Return the only tab between two neighbors, cancel once and then check the insertion and source window closure.
+- [x] macOS - 0.6.2, the gap moved from the end of the tab strip into the space between the two tabs. Leaving the strip or pressing `Esc` restored the original order. Dropping inserted the tab in the gap and closed the empty window.
 
 ### Drag a whole pane between windows
 
-**CHECKING**
+**DONE**
 
 Dragging a pane by its numbered handle currently works within one window. Let users drag the entire pane into another open Itinavis window, including an empty one. Keep the tabs in order, retain the active tab and keep terminal sessions connected.
 
@@ -108,7 +108,7 @@ Dragging a pane by its numbered handle currently works within one window. Let us
 
 - [x] Windows - 0.6.2, dragged a folder and an SSH tab across a desktop gap. The miniature followed the pointer. Esc kept both windows intact. After docking at the left edge, the active terminal accepted input and returned a variable set before the move.
 - [x] Linux - 0.6.2 under X11 in Docker, the desktop miniature followed the pointer and cancellation and edge docking passed with two folder tabs.
-- [ ] macOS - check AppKit mouse capture and the floating window between two windows. Drag a folder and SSH pane through the gap, cancel, then dock at an edge and continue typing in the same shell.
+- [x] macOS - 0.6.2, AppKit kept the drag active across the gap and the pane preview followed the pointer. `Esc` left both windows unchanged. After docking on the left, the SSH terminal accepted input and returned the variable set before the move.
 
 ## 0.7.0 - Docker in the file manager
 
