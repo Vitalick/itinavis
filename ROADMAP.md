@@ -24,6 +24,12 @@ When a query has no matches, the **No matches found** row can appear and disappe
 
 **Verification.** In an SSH session with several occurrences of `Ubuntu`, scroll one into history. Search all output for `Ubu`, append `a` and pause, then delete it. Repeat several times. `Ubua` should stay at zero without flickering. Returning to `Ubu` should restore all matches, including the one in scrollback.
 
+### Fix search in selected terminal output
+
+In local and SSH terminals, **Filter search results > Search in selection** can fail to use the selected text. Make the option available whether the user selects text before opening the search bar or while it is open. Count, highlight and navigate only matches fully inside the selection. Keep the selection boundaries when moving between matches.
+
+**Verification.** In a terminal with three occurrences of the same word, select two and search for the word. With **Search in selection** enabled, both arrows should cycle through just those two matches. Switch to **All output** without changing the query. All three matches should be available. Repeat with the search bar open before selecting text.
+
 ### Compact search bar
 
 - In the terminal and text editor, cap the search field’s width and keep it on the left. In the editor, give the replacement field the same width and align it directly below. Let both fields shrink in narrow panes and keep the controls accessible.
