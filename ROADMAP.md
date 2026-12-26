@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) |
+| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) **IN PROGRESS** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.2 - Working with text and panes
 
+**IN PROGRESS**
+
 ### Keep terminal output steady during search
+
+**IN PROGRESS**
 
 When a query has no matches, the **No matches found** row can appear and disappear repeatedly, moving the terminal output up and down. Keep the output in place when the result count changes. As the user edits the query, find and highlight all matches on screen and in the active local or SSH session’s scrollback. Show the count for the latest query.
 
@@ -26,17 +30,23 @@ When a query has no matches, the **No matches found** row can appear and disappe
 
 ### Fix search in selected terminal output
 
+**IN PROGRESS**
+
 In local and SSH terminals, **Filter search results > Search in selection** can fail to use the selected text. Make the option available whether the user selects text before opening the search bar or while it is open. Count, highlight and navigate only matches fully inside the selection. Keep the selection boundaries when moving between matches.
 
 **Verification.** In a terminal with three occurrences of the same word, select two and search for the word. With **Search in selection** enabled, both arrows should cycle through just those two matches. Switch to **All output** without changing the query. All three matches should be available. Repeat with the search bar open before selecting text.
 
 ### Compact search bar
 
+**IN PROGRESS**
+
 - In the terminal and text editor, cap the search field’s width and keep it on the left. In the editor, give the replacement field the same width and align it directly below. Let both fields shrink in narrow panes and keep the controls accessible.
 - Place the count, navigation arrows and filter immediately to the right of the search field. Show the current match and total, for example `1/28`, and distinguish the current highlight from the others.
 - For a nonempty query with no matches, show the query and **0 results** in red on the same line and disable both arrows. Keep an empty query neutral and report invalid regular expressions separately.
 
 ### Navigate matches with F3 and Shift+F3
+
+**IN PROGRESS**
 
 Wherever the shared search bar is active, use ↑ or `Shift+F3` for **Previous match** and ↓ or `F3` for **Next match**. Show the action and shortcut in each button’s tooltip.
 
@@ -45,6 +55,8 @@ Keep the current behavior in the search field. `Enter` moves to the next match a
 Keep the bottom toolbar visible when enabled, with **View** disabled when there is no file to view. While searching text, handle the navigation keys without opening a file or sending keystrokes to the shell. In the file list and file search results, keep `F3` for viewing the selected file.
 
 ### Preview replacements only when they use capture groups
+
+**IN PROGRESS**
 
 In the editor, show a tooltip next to the current match only when the replacement uses a regular expression capture. For example, searching for `(td)` and replacing with `tr$1` should preview `trtd`. Update the preview as the user moves between matches.
 
