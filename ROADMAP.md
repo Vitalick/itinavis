@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **DONE** · [0.6.2](#062---text-appearance) |
+| 0.6.x | Text appearance | [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -15,89 +15,6 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
-
-## 0.6.1 - Search and navigation
-
-**DONE**
-
-### Keyboard search, replacement and navigation
-
-**DONE**
-
-Use **Edit** to find in the active area or replace in writable text. Search files, the text viewer and editor with `Ctrl+F`, and the terminal with `Ctrl+Shift+F`. On Mac use `⌘F` throughout. Open replacement with `Ctrl+R` or `⌘R` only in the editor. Keep file refresh and shell `Ctrl+R` input.
-
-On Windows and Linux start cycling tabs with `Ctrl+Tab` in files or `Ctrl+Shift+Tab` in a terminal. Continue across tab types until Ctrl is released. On Mac support `⌘Tab` when the system delivers the shortcut to the window. Switch panes with `Tab` in files and `Shift+Tab` in a terminal. Use `Ctrl+Shift+H` or `⇧⌘F` for **Show files here**.
-
-- [x] Windows - 0.6.1. Verified Edit menu and keyboard search, editor-only replacement, PowerShell and Docker OpenSSH history, pane focus, mouse selection and Ctrl held across file and terminal tabs. Simulated Linux and Mac shortcuts also reached the correct controls.
-- [x] macOS 26.3.1 (arm64) - 0.6.1. Native **Edit > Find** and `⌘F` opened search in files, text preview, editor and zsh. `⌘R` refreshed the folder and opened replacement in the editor. Both `⌘Tab` delivered directly to the window and `Ctrl+Tab` switched between file and zsh tabs in the same pane.
-
-### Choose permanent deletion before confirming
-
-**DONE**
-
-For local items with trash support, leave **Delete permanently** unchecked on `Delete` or `F8`. Start with it checked on `Shift+Delete` (Windows and Linux) or `⌥⌘⌫` (Mac). Allow changing the choice in either direction and never remember it for the next operation.
-
-- [x] Windows - 0.6.1. Checked the default and alternate choices, cancellation, group deletion, the Mac key event and both languages of the confirmation dialog.
-- [x] macOS 26.3.1 (arm64) - 0.6.1. In AppKit, `⌥⌘⌫` opened one dialog with **Delete permanently** checked. After `Esc`, `F8` opened one with the box unchecked. Cancelling both left the file intact.
-
-### A shared search bar for the terminal and text editor
-
-**DONE**
-
-Open a compact bar above the active tab’s content so users can refine a query while reading the results.
-
-- Place four controls at the end of the search field in the following order — **Insert newline**, **Match case**, **Whole words** and **Regular expression**. Support multiline queries in both plain text and regex modes. Give the icons tooltips and accessible names.
-- Show the result count, previous and next arrows and a **Filter search results** menu beside the field. Highlight matches, distinguish the current one and scroll it into view. Distinguish an invalid expression from zero matches.
-- Allow users to search within the current selection. Keep the original search range as users move between matches.
-- Show active search options and editor toolbar modes as pressed buttons. Center the icons without reserving space for checkmarks.
-
-- [x] Windows - 0.6.1. Checked multiline input, navigation and invalid patterns. The bar fits narrow windows in both interface languages.
-- [x] macOS 26.3.1 (arm64) - 0.6.1. Checked English and Russian editor and terminal layouts at window widths of 740 and 1400 points. Icon buttons have equal sizes and the active options stay highlighted.
-
-### Search terminal output
-
-**DONE**
-
-The terminal has no visible search field. **Find in terminal history** opens a dialog that closes after the first search. To find an earlier error, users need a way to refine the query and move between matches while reading the output.
-
-- Add a visible search button. Open the same bar from the existing context menu command and keyboard shortcut. Preserve the shortcuts for moving between matches.
-- Search the visible screen and the lines still available in scrollback in the active terminal tab, including local and SSH sessions. The filter switches between all output and the selection. Never show replacement controls in the terminal.
-- Keep the search text and navigation keys out of the shell. Closing search returns focus to the terminal and preserves the current input.
-
-**Verification.** Print the same message twice in one tab and scroll the first occurrence off screen. Open a second tab with the same message. Search in the first tab and check that navigation reaches both occurrences there and stays in that tab.
-
-- [x] Windows - 0.6.1. Both messages were found in the first tab only. Checked scrollback navigation and focus return in PowerShell and an SSH session with local OpenSSH.
-
-### Find and replace in the text editor
-
-**DONE**
-
-The editor currently separates plain text search from regular expressions. **Replace all by regex** treats replacement text literally, so users cannot reuse parts of a match.
-
-- Open the shared bar from the editor’s search commands. In addition to **Search in selection**, offer the following scopes for recognized languages — **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** and **Except comments and string literals**.
-- In an editable document, use the disclosure arrow to expand a second row. Place **Insert newline** and **Preserve case** at the end of the replacement field. Let users replace the current match, replace all matches in scope or exclude individual matches.
-- In regex mode, allow references to captured groups in the replacement. For example, replacing `(\w+), (\w+)` with `$2 $1` turns `Smith, Ana` into `Ana Smith`. In plain text mode, keep `$1` literal. Preserve empty replacements and undo.
-- Preview the replacement next to the current match and show the number of changes on **Replace all**. Account for capture groups, case, exclusions and unchanged text.
-
-**Verification.** Select code containing the same text in a comment, a string literal and a variable name. Exclude comments and string literals, replace all and undo. Only the variable name inside the selection should change, and undo should restore the original text.
-
-- [x] Windows - 0.6.1. Only the selected variable changed and undo restored the original text. Also checked capture substitutions and skipping a match.
-- [x] macOS 26.3.1 (arm64) - 0.6.1. The preview showed `Ana Smith` for `Smith, Ana`. Verified the change count during navigation, exclusion, case preservation, empty replacement and a single edit. Replacing within a filtered selection and undoing it preserved the rest of the text.
-
-### Register sidebar sections through the plugin SDK
-
-**DONE**
-
-The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
-
-- Let a native plugin register a button and its panel alongside the two built-in lists. The plugin supplies a stable ID, localized title, icon, list or tree and actions for its items. The app renders the section and handles keyboard navigation, pinning and visibility.
-- Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
-- Keep **Import** in the server list and **Import settings** in the application menus. The bundled import plugin adds no sidebar button.
-
-**Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
-
-- [x] Windows - 0.6.1. Across three launches with one profile, the server list stayed pinned. The sample section disappeared when disabled and returned with one button when enabled.
-- [x] macOS 26.3.1 (arm64) - 0.6.1. With the bundled plugins, only the two built-in lists appeared. **Server list > Import** offered XML and **Itinavis > Import settings** opened the import options. The restart test passed with a test-only section.
 
 ## 0.6.2 - Text appearance
 
