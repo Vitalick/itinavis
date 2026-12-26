@@ -137,7 +137,7 @@ async fn opens_only_the_exact_asset_map_and_selects_it_automatically(cx: &mut Te
             win.render_frame(cx);
             let p = pane.read(cx);
             assert_eq!(p.text.mode, mode, "must not rewrite the saved preference");
-            assert!(p.text.web.selected);
+            assert!(p.text.web.show_mapped_source);
             let Map::Ready {
                 name: file_name,
                 source,
@@ -162,9 +162,9 @@ async fn opens_only_the_exact_asset_map_and_selects_it_automatically(cx: &mut Te
         })
         .unwrap();
         click(window, "viewer.document.rich", cx);
-        cx.update(|cx| assert!(!pane.read(cx).text.web.selected));
+        cx.update(|cx| assert!(!pane.read(cx).text.web.show_mapped_source));
         click(window, "web-source", cx);
-        cx.update(|cx| assert!(pane.read(cx).text.web.selected));
+        cx.update(|cx| assert!(pane.read(cx).text.web.show_mapped_source));
         assert_eq!(*files.probes.lock().unwrap(), [PathBuf::from(&adjacent)]);
         assert_eq!(
             *files.reads.lock().unwrap(),
@@ -198,17 +198,17 @@ async fn remembered_raw_display_keeps_an_adjacent_map_available_without_switchin
     open(cx, "/dist/one.js");
     click(window, "viewer.document.raw", cx);
     open(cx, "/dist/style.css");
-    cx.update(|cx| assert!(pane.read(cx).text.web.selected));
+    cx.update(|cx| assert!(pane.read(cx).text.web.show_mapped_source));
     open(cx, "/dist/two.js");
     cx.update(|cx| {
         let p = pane.read(cx);
         assert_eq!(p.text.mode, Mode::Source);
         assert!(matches!(p.text.web.map, Map::Ready { .. }));
-        assert!(!p.text.web.selected);
+        assert!(!p.text.web.show_mapped_source);
     });
     click(window, "web-source", cx);
     open(cx, "/dist/one.js");
-    cx.update(|cx| assert!(pane.read(cx).text.web.selected));
+    cx.update(|cx| assert!(pane.read(cx).text.web.show_mapped_source));
 }
 
 #[gpui_kit::test]
@@ -239,7 +239,7 @@ async fn missing_map_stays_quiet_until_an_explicit_retry(cx: &mut TestAppContext
     cx.update(|cx| {
         let state = &pane.read(cx).text.web;
         assert!(matches!(state.map, Map::Ready { .. }));
-        assert!(state.selected);
+        assert!(state.show_mapped_source);
     });
     assert_eq!(
         *files.reads.lock().unwrap(),
@@ -311,7 +311,7 @@ async fn reading_the_tail_never_fetches_a_second_map(cx: &mut TestAppContext) {
         cx.update(|cx| {
             let state = &pane.read(cx).text.web;
             assert!(matches!(state.map, Map::Ready { .. }));
-            assert!(state.selected);
+            assert!(state.show_mapped_source);
             assert_eq!(state.editor.as_ref().unwrap().entity_id(), editor);
         });
         assert_eq!(

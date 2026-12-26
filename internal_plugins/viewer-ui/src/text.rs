@@ -143,7 +143,7 @@ pub(super) fn prepare(
 }
 
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct TextPreview {
     pub mode: Mode,
     editor: Option<Entity<EditorState>>,
     syntax: Option<syntax::Language>,
@@ -153,17 +153,17 @@ pub(super) struct State {
     source_anchor: Option<(usize, f64)>,
     search: Option<Entity<InputState>>,
     collapsed: BTreeSet<usize>,
-    selected: Option<usize>,
+    selected_row: Option<usize>,
     scroll: ScrollHandle,
     more: usize,
-    outline: bool,
+    show_outline: bool,
     outline_changed: bool,
     highlight_off: bool,
-    table: table::State,
-    web: web::State,
+    table: table::TablePreview,
+    web: web::WebPreview,
 }
 
-impl State {
+impl TextPreview {
     pub(super) fn new(mode: Mode) -> Self {
         Self {
             mode,
@@ -175,7 +175,7 @@ impl State {
     pub(super) fn reload(&mut self) -> Self {
         Self {
             mode: self.mode,
-            outline: self.outline,
+            show_outline: self.show_outline,
             outline_changed: self.outline_changed,
             highlight_off: self.highlight_off,
             source_anchor: self.source_anchor.or(Some((self.source_top, 0.))),
@@ -208,16 +208,16 @@ impl PreviewPane {
         &self,
         path: &Path,
         rule: Option<&itinavis_viewer::document::Rule>,
-    ) -> State {
+    ) -> TextPreview {
         let key = Rules::mode_key(rule.map(|r| r.kind), path);
         if let Some(mode) = key.as_deref().and_then(|key| self.rules.last_mode(key)) {
-            let mut state = State::new(mode);
+            let mut state = TextPreview::new(mode);
             // Still load the map for the button, but don't replace a remembered
             // source, formatted or split view when the asynchronous read ends.
-            state.web.generated();
+            state.web.select_generated_source();
             state
         } else {
-            State::new(rule.map_or(Mode::Formatted, |r| r.mode))
+            TextPreview::new(rule.map_or(Mode::Formatted, |r| r.mode))
         }
     }
 
@@ -249,7 +249,7 @@ impl PreviewPane {
         let state = self.initial_text(&path, rule.as_ref());
         self.file = file;
         self.size = None;
-        self.approved = false;
+        self.download_approved = false;
         self.name = name.into();
         self.start(
             move |_| Ok(draft(&path, body, rule.map(|r| r.kind))),
@@ -329,7 +329,7 @@ impl PreviewPane {
         let target = visible
             .iter()
             .copied()
-            .filter(|&i| !self.text.outline || matches!(doc.rows[i].style, Style::Heading(_)))
+            .filter(|&i| !self.text.show_outline || matches!(doc.rows[i].style, Style::Heading(_)))
             .enumerate()
             .min_by_key(|&(_, i)| {
                 let row = &doc.rows[i];
@@ -338,12 +338,12 @@ impl PreviewPane {
                 (
                     distance,
                     row.line.abs_diff(line),
-                    self.text.selected != Some(i),
+                    self.text.selected_row != Some(i),
                     std::cmp::Reverse(row.depth),
                 )
             });
         if let Some((position, index)) = target {
-            self.text.selected = Some(index);
+            self.text.selected_row = Some(index);
             let page_size = grid::page_size(doc);
             self.text.more = position / page_size * page_size;
             if doc.table.is_some() {
@@ -390,8 +390,8 @@ impl PreviewPane {
                 ed.cursor()
             });
         }
-        if self.text.outline {
-            self.text.outline = false;
+        if self.text.show_outline {
+            self.text.show_outline = false;
             self.text.outline_changed = true;
             let query = self
                 .text
@@ -405,13 +405,13 @@ impl PreviewPane {
             self.text.more = target / page_size * page_size;
             self.text.scroll.scroll_to_top_of_item(target % page_size);
         }
-        self.text.selected = Some(index);
+        self.text.selected_row = Some(index);
         cx.notify();
     }
 
     fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.remember_mode(Some(mode), cx);
-        if self.text.web.generated() {
+        if self.text.web.select_generated_source() {
             cx.notify();
         }
         if self.text.mode == mode {
@@ -441,7 +441,11 @@ impl PreviewPane {
         cx.notify();
     }
 
-    pub(super) fn text_view(&mut self, win: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_text_preview(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Content::Ready {
             format,
             body,
@@ -455,8 +459,8 @@ impl PreviewPane {
         };
         if self.text.editor.is_none() {
             if let Some(Ok(doc)) = document {
-                self.text.outline = if self.text.outline_changed {
-                    self.text.outline
+                self.text.show_outline = if self.text.outline_changed {
+                    self.text.show_outline
                         && doc
                             .rows
                             .iter()
@@ -537,7 +541,7 @@ impl PreviewPane {
         }
         if let Some(language) = syntax
             && (self.text.mode == Mode::Both
-                || (self.text.mode == Mode::Source && !self.text.web.selected)
+                || (self.text.mode == Mode::Source && !self.text.web.show_mapped_source)
                 || !matches!(document, Some(Ok(_))))
         {
             let enabled = editor.read(cx).language_name().as_ref() == language.token;
@@ -642,12 +646,12 @@ impl PreviewPane {
                     .small()
                     .ghost()
                     .label(label(key))
-                    .selected(!self.text.web.selected && self.text.mode == mode)
+                    .selected(!self.text.web.show_mapped_source && self.text.mode == mode)
                     .on_click(cx.listener(move |p, _, _, cx| p.set_mode(mode, cx))),
             );
         }
         if let Some(web) = &doc.web {
-            let (modes, rendered) = self.text.web.render(
+            let (modes, rendered) = self.text.web.render_web_preview(
                 modes,
                 web,
                 self.file.as_ref().map(|file| file.path.as_path()),
@@ -658,7 +662,7 @@ impl PreviewPane {
             let view = view.child(header).child(modes);
             return match rendered {
                 Some(rendered) => {
-                    self.formatted_view(view, raw.into_any_element(), rendered, win, cx)
+                    self.render_formatted_preview(view, raw.into_any_element(), rendered, win, cx)
                 }
                 None => view
                     .child(div().flex_1().min_h_0().child(raw))
@@ -700,7 +704,7 @@ impl PreviewPane {
             .rows
             .iter()
             .any(|r| matches!(r.style, Style::Heading(_)));
-        if self.text.outline {
+        if self.text.show_outline {
             indices.retain(|i| matches!(doc.rows[*i].style, Style::Heading(_)));
         }
         // Render bounded pages even after jumping to the last heading.
@@ -730,9 +734,9 @@ impl PreviewPane {
                 Button::new("doc-outline")
                     .small()
                     .label(label("viewer.document.outline"))
-                    .selected(self.text.outline)
+                    .selected(self.text.show_outline)
                     .on_click(cx.listener(|p, _, _, cx| {
-                        p.text.outline = !p.text.outline;
+                        p.text.show_outline = !p.text.show_outline;
                         p.text.outline_changed = true;
                         p.text.more = 0;
                         p.text.scroll.set_offset(Point::default());
@@ -812,7 +816,7 @@ impl PreviewPane {
             );
         }
         let rows = if let Some(table) = &doc.table {
-            self.text.table.render(table, &query, cx)
+            self.text.table.render_table_preview(table, &query, cx)
         } else {
             let page = &indices[start..count];
             div()
@@ -823,7 +827,7 @@ impl PreviewPane {
                 .overflow_scroll()
                 .track_scroll(&self.text.scroll)
                 .p_2()
-                .children((0..page.len()).map(|pos| self.document_item(doc, page, pos, cx)))
+                .children((0..page.len()).map(|pos| self.render_document_item(doc, page, pos, cx)))
                 .when(!doc.grid_widths.is_empty(), |d| {
                     d.scrollbar(&self.text.scroll, ScrollbarAxis::Both)
                 })
@@ -837,7 +841,7 @@ impl PreviewPane {
             .min_w_0()
             .child(tools)
             .child(rows);
-        self.formatted_view(
+        self.render_formatted_preview(
             view,
             raw.into_any_element(),
             formatted.into_any_element(),
@@ -846,7 +850,7 @@ impl PreviewPane {
         )
     }
 
-    fn formatted_view(
+    fn render_formatted_preview(
         &mut self,
         view: Div,
         raw: AnyElement,
@@ -877,9 +881,15 @@ impl PreviewPane {
             .into_any_element()
     }
 
-    fn row(&self, i: usize, row: &Row, numbers: bool, cx: &Context<Self>) -> AnyElement {
+    fn render_document_row(
+        &self,
+        i: usize,
+        row: &Row,
+        show_line_numbers: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let t = cx.theme();
-        if self.text.outline
+        if self.text.show_outline
             && let Style::Heading(level) = row.style
         {
             return div()
@@ -890,10 +900,10 @@ impl PreviewPane {
                 .py_1()
                 .pr_1()
                 .rounded_sm()
-                .when(self.text.selected == Some(i), |s| s.bg(t.accent))
+                .when(self.text.selected_row == Some(i), |s| s.bg(t.accent))
                 .map(|d| itinavis_ui_components::motion::hover_fill(d, Some(t.muted)))
                 .cursor_pointer()
-                .when(numbers, |s| {
+                .when(show_line_numbers, |s| {
                     s.child(
                         div()
                             .w(rems(3.5))
@@ -944,7 +954,7 @@ impl PreviewPane {
             .flex()
             .gap_1()
             .items_start()
-            .when(self.text.selected == Some(i), |d| d.bg(t.accent))
+            .when(self.text.selected_row == Some(i), |d| d.bg(t.accent))
             .map(|d| itinavis_ui_components::motion::hover_fill(d, Some(t.muted)))
             .on_click(cx.listener(move |p, _, _, cx| p.jump(i, cx)));
         if row.children > 0 {

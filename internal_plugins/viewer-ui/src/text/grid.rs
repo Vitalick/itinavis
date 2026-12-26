@@ -79,7 +79,7 @@ fn cell_text(row: &Row, cell: &Cell, cx: &App) -> AnyElement {
 }
 
 impl PreviewPane {
-    pub(super) fn document_item(
+    pub(super) fn render_document_item(
         &self,
         doc: &Document,
         page: &[usize],
@@ -89,7 +89,7 @@ impl PreviewPane {
         let index = page[pos];
         let row = &doc.rows[index];
         let Some(grid) = &row.grid else {
-            return self.row(index, row, doc.outline.line_numbers, cx);
+            return self.render_document_row(index, row, doc.outline.line_numbers, cx);
         };
         let widths = &doc.grid_widths[&grid.header];
         let first = pos == 0
@@ -112,18 +112,18 @@ impl PreviewPane {
         if first && grid.header != index {
             let header = &doc.rows[grid.header];
             if let Some(head) = &header.grid {
-                block = block.child(self.grid_row(grid.header, header, head, widths, cx));
+                block = block.child(self.render_grid_row(grid.header, header, head, widths, cx));
             }
         }
         block
             .child(
-                self.grid_row(index, row, grid, widths, cx)
+                self.render_grid_row(index, row, grid, widths, cx)
                     .when(last, |d| d.border_b_1().rounded_b_md().overflow_hidden()),
             )
             .into_any_element()
     }
 
-    fn grid_row(
+    fn render_grid_row(
         &self,
         index: usize,
         row: &Row,
@@ -145,7 +145,7 @@ impl PreviewPane {
             .when(!header && (index - grid.header).is_multiple_of(2), |d| {
                 d.bg(t.muted.opacity(0.35))
             })
-            .when(self.text.selected == Some(index), |d| {
+            .when(self.text.selected_row == Some(index), |d| {
                 d.bg(t.accent).text_color(t.accent_foreground)
             });
         for (column, cell) in grid.cells.iter().enumerate() {
@@ -279,7 +279,7 @@ mod tests {
             })
             .unwrap();
             cx.run_until_parked();
-            cx.update(|cx| assert_eq!(pane.read(cx).text.selected, Some(2)));
+            cx.update(|cx| assert_eq!(pane.read(cx).text.selected_row, Some(2)));
         }
         cx.update_window(window, |_, win, cx| {
             let input = pane.read(cx).text.search.clone().unwrap();
@@ -298,7 +298,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|cx| {
             let state = &pane.read(cx).text;
-            assert_eq!(state.selected, Some(3));
+            assert_eq!(state.selected_row, Some(3));
             assert_eq!(
                 state
                     .editor

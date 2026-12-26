@@ -1,4 +1,4 @@
-use super::{Content, Format, Mode, Previous, State, Syntax, prepare};
+use super::{Content, Format, Mode, Previous, Syntax, TextPreview, prepare};
 use itinavis_viewer::{PREVIEW_LIMIT, Token, TokenKind};
 use std::path::Path;
 
@@ -81,14 +81,14 @@ fn read_more_only_retains_sdk_blocks_attached_to_the_same_source_prefix() {
 
 #[test]
 fn read_more_preserves_explicit_choices_and_prefix_highlights() {
-    let mut state = State::new(Mode::Both);
+    let mut state = TextPreview::new(Mode::Both);
     state.highlight_off = true;
     state.outline_changed = true;
-    state.outline = true;
+    state.show_outline = true;
     state.source_top = 24;
     let next = state.reload();
     assert_eq!(next.mode, Mode::Both);
-    assert!(next.highlight_off && next.outline && next.outline_changed);
+    assert!(next.highlight_off && next.show_outline && next.outline_changed);
     assert_eq!(next.source_anchor, Some((24, 0.)));
     let prefix = "a".repeat(PREVIEW_LIMIT);
     for syntax in [

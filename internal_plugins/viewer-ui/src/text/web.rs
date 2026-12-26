@@ -7,12 +7,12 @@ use itinavis_viewer::document::{
 use std::ffi::{OsStr, OsString};
 
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct WebPreview {
     editor: Option<Entity<EditorState>>,
     task: Option<Task<()>>,
     map: Map,
-    checked: bool,
-    pub(super) selected: bool,
+    checked_source_map: bool,
+    pub(super) show_mapped_source: bool,
     chose_mode: bool,
 }
 
@@ -118,7 +118,7 @@ impl PreviewPane {
             return;
         }
         let state = &mut self.text.web;
-        if state.task.is_some() || (!manual && state.checked) {
+        if state.task.is_some() || (!manual && state.checked_source_map) {
             return;
         }
         let limit = if file.source.is_remote() {
@@ -132,7 +132,7 @@ impl PreviewPane {
             Map::Confirm(name) if manual => Some(name.clone()),
             _ => None,
         };
-        state.checked = true;
+        state.checked_source_map = true;
         if manual {
             state.chose_mode = false;
         }
@@ -163,7 +163,7 @@ impl PreviewPane {
                 state.task = None;
                 state.map = map;
                 if matches!(state.map, Map::Ready { .. }) && !state.chose_mode {
-                    state.select(true);
+                    state.set_mapped_source_visible(true);
                     if manual {
                         pane.remember_mode(None, cx);
                     }
@@ -177,19 +177,19 @@ impl PreviewPane {
     }
 }
 
-impl State {
-    fn select(&mut self, selected: bool) {
-        if self.selected != selected {
+impl WebPreview {
+    fn set_mapped_source_visible(&mut self, show_mapped_source: bool) {
+        if self.show_mapped_source != show_mapped_source {
             self.editor = None;
-            self.selected = selected;
+            self.show_mapped_source = show_mapped_source;
         }
     }
 
     /// Explicit mode changes take precedence over a late remote reply.
-    pub(super) fn generated(&mut self) -> bool {
+    pub(super) fn select_generated_source(&mut self) -> bool {
         self.chose_mode = true;
-        let changed = self.selected;
-        self.select(false);
+        let changed = self.show_mapped_source;
+        self.set_mapped_source_visible(false);
         changed
     }
 
@@ -198,7 +198,7 @@ impl State {
     pub(super) fn reload(&mut self) -> Self {
         // Extending the generated asset does not change the mapped text.
         // Preserve the user's selection, search and scroll position there.
-        if !self.selected {
+        if !self.show_mapped_source {
             self.editor = None;
         }
         std::mem::take(self)
@@ -218,11 +218,11 @@ impl State {
                     Button::new("web-source")
                         .small()
                         .ghost()
-                        .selected(self.selected)
+                        .selected(self.show_mapped_source)
                         .label(brief)
                         .tooltip(format!("{name} · {}", display_name(&source.name)))
                         .on_click(cx.listener(|pane, _, _, cx| {
-                            pane.text.web.select(true);
+                            pane.text.web.set_mapped_source_visible(true);
                             pane.remember_mode(None, cx);
                             cx.notify();
                         })),
@@ -266,7 +266,7 @@ impl State {
         }
     }
 
-    pub(super) fn render(
+    pub(super) fn render_web_preview(
         &mut self,
         mut modes: Div,
         web: &Web,
@@ -278,11 +278,11 @@ impl State {
         if let Some(path) = path {
             modes = self.controls(modes, path, cx);
         }
-        if mode == Mode::Source && !self.selected {
+        if mode == Mode::Source && !self.show_mapped_source {
             return (modes, None);
         }
         if self.editor.is_none() {
-            let (body, language) = match (&self.map, self.selected) {
+            let (body, language) = match (&self.map, self.show_mapped_source) {
                 (Map::Ready { source, .. }, true) => {
                     let name = source.file_name();
                     (

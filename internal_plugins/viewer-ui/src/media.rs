@@ -17,7 +17,7 @@ pub(super) const SOURCE_LIMIT: usize = 4 << 20;
 pub(super) struct Policy {
     pub size: Option<u64>,
     pub threshold: usize,
-    pub approved: bool,
+    pub download_approved: bool,
 }
 
 impl Policy {
@@ -25,7 +25,7 @@ impl Policy {
         Self {
             size,
             threshold: usize::from(mib.clamp(1, 256)) << 20,
-            approved: false,
+            download_approved: false,
         }
     }
 
@@ -180,7 +180,7 @@ pub(super) fn load(
     active: impl Fn() -> bool,
 ) -> io::Result<Content> {
     let remote = file.source.is_remote();
-    let consent = remote && !policy.approved;
+    let consent = remote && !policy.download_approved;
     let prompt = |file, plugin| {
         Content::Request(Pending {
             file,
@@ -272,7 +272,8 @@ pub(super) fn load(
     if preview.format == itinavis_viewer::Format::Text {
         let automatic = remote
             && !fallback
-            && (policy.approved || policy.size.is_some_and(|size| size <= text_limit as u64));
+            && (policy.download_approved
+                || policy.size.is_some_and(|size| size <= text_limit as u64));
         if (mode == ReadMode::Text || automatic) && preview.truncated {
             let limit = text_limit.min(authorized);
             extend(&mut input, &mut bytes, limit + 1, &active)?;
@@ -557,7 +558,7 @@ mod tests {
                     request.plugin,
                     request.mode,
                     Policy {
-                        approved: true,
+                        download_approved: true,
                         ..policy
                     },
                     || true

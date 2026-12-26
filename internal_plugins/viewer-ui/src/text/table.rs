@@ -5,7 +5,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use itinavis_viewer::document::{Column, Table, TableSort};
 
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct TablePreview {
     pub(super) sort: Option<TableSort>,
     pub(super) scroll: UniformListScrollHandle,
     query: Option<SharedString>,
@@ -43,7 +43,7 @@ fn one_line(value: &str) -> String {
         .collect()
 }
 
-impl State {
+impl TablePreview {
     pub(super) fn reload(&self) -> Self {
         Self {
             sort: self.sort,
@@ -59,7 +59,7 @@ impl State {
         &self.indices
     }
 
-    pub(super) fn render(
+    pub(super) fn render_table_preview(
         &mut self,
         table: &Table,
         query: &SharedString,
@@ -143,7 +143,7 @@ impl State {
                             .items_center()
                             .when(index % 2 == 1, |s| s.bg(t.muted.opacity(0.35)))
                             .map(|d| itinavis_ui_components::motion::hover_fill(d, Some(t.muted)))
-                            .when(pane.text.selected == Some(i), |s| s.bg(t.accent))
+                            .when(pane.text.selected_row == Some(i), |s| s.bg(t.accent))
                             .on_click(cx.listener(move |pane, _, _, cx| pane.jump(i, cx)))
                             .child(
                                 div()
