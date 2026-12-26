@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Text appearance | [0.6.2](#062---text-appearance) |
+| 0.6.x | Text search and appearance | [0.6.2](#062---text-search-and-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -16,7 +16,31 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 [Possible issues](#possible-issues)
 
-## 0.6.2 - Text appearance
+## 0.6.2 - Text search and appearance
+
+### Keep terminal output steady during search
+
+When a query has no matches, the **No matches found** row can appear and disappear repeatedly, moving the terminal output up and down. Keep the output in place when the result count changes. As the user edits the query, find and highlight all matches on screen and in the active local or SSH session’s scrollback. Show the count for the latest query.
+
+**Verification.** In an SSH session with several occurrences of `Ubuntu`, scroll one into history. Search all output for `Ubu`, append `a` and pause, then delete it. Repeat several times. `Ubua` should stay at zero without flickering. Returning to `Ubu` should restore all matches, including the one in scrollback.
+
+### Compact search bar
+
+- In the terminal and text editor, cap the search field’s width and keep it on the left. In the editor, give the replacement field the same width and align it directly below. Let both fields shrink in narrow panes and keep the controls accessible.
+- Place the count, navigation arrows and filter immediately to the right of the search field. Show the current match and total, for example `1/28`, and distinguish the current highlight from the others.
+- For a nonempty query with no matches, show the query and **0 results** in red on the same line and disable both arrows. Keep an empty query neutral and report invalid regular expressions separately.
+
+### Navigate matches with F3 and Shift+F3
+
+Wherever the shared search bar is active, use ↑ or `Shift+F3` for **Previous match** and ↓ or `F3` for **Next match**. Show the action and shortcut in each button’s tooltip. Keep `Enter` and `Shift+Enter` in the search field and the existing terminal shortcuts.
+
+Keep the bottom toolbar visible when enabled, with **View** disabled when there is no file to view. While searching text, handle the navigation keys without opening a file or sending keystrokes to the shell. In the file list and file search results, keep `F3` for viewing the selected file.
+
+### Preview replacements only when they use capture groups
+
+In the editor, show a tooltip next to the current match only when the replacement uses a regular expression capture. For example, searching for `(td)` and replacing with `tr$1` should preview `trtd`. Update the preview as the user moves between matches.
+
+Hide the tooltip for a literal replacement such as `tr`, even when the pattern contains groups. In plain text mode, treat `$1` literally. Keep the number of actual changes on **Replace all** in both modes.
 
 ### Configure the text editor’s appearance in Settings
 
