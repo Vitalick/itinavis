@@ -48,11 +48,9 @@ pub(crate) fn ssh_terminal_available(has: impl Fn(Plugin) -> bool) -> bool {
 /// Only canonical POSIX paths belong in session snapshots. In particular a
 /// storage URL or an alternate transport's display string must never be saved.
 pub(crate) fn saved_sftp_path(path: &std::path::Path) -> Option<PathBuf> {
-    let path = path.to_str()?;
     // PathBuf::join on Windows inserts a backslash for each visited child.
     // Use the same POSIX spelling as the SFTP transport.
-    #[cfg(windows)]
-    let path = path.replace('\\', "/");
+    let path = path.to_str()?.replace(std::path::MAIN_SEPARATOR, "/");
     let prefs = Preferences {
         remote_dir: Some(path.to_owned()),
         ..Default::default()

@@ -11,8 +11,44 @@ use ring::{
 };
 use std::{io, num::NonZeroU32, path::Path};
 use zeroize::Zeroizing;
+
+#[cfg(any(test, not(windows)))]
+mod unsupported;
+#[cfg(not(windows))]
+use unsupported::Unsupported as System;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+use windows::CredentialManager as System;
+
+trait SystemVault {
+    const LABEL: Option<&'static str>;
+
+    fn run(action: Action, path: &Path, payload: Secret) -> io::Result<Option<Secret>>;
+
+    /// Forgetting an already absent verified login succeeds. Manual deletion
+    /// still reports the error through the regular vault action.
+    fn forget_login(path: &Path) -> io::Result<()>;
+}
+
+#[test]
+fn unavailable_system_vault_declines_every_action() {
+    use unsupported::Unsupported;
+    let path = Path::new("unused");
+    assert!(Unsupported::LABEL.is_none());
+    for action in [Action::Load, Action::Store, Action::Change, Action::Remove] {
+        assert_eq!(
+            Unsupported::run(action, path, Secret::default())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+    assert_eq!(
+        Unsupported::forget_login(path).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+}
 
 const MAGIC: &[u8; 4] = b"ITV1";
 const MAX: usize = 64 * 1024;
@@ -78,6 +114,12 @@ pub(in crate::remote) enum Lifetime {
     Protected,
 }
 
+impl Lifetime {
+    pub(in crate::remote) fn is_supported(self) -> bool {
+        self != Self::Protected || System::LABEL.is_some()
+    }
+}
+
 use std::{collections::BTreeMap, sync::Mutex};
 static PROCESS: Mutex<BTreeMap<LoginKey, Zeroizing<String>>> = Mutex::new(BTreeMap::new());
 
@@ -109,7 +151,6 @@ impl LoginKey {
         Self(hash.as_ref().iter().map(|b| format!("{b:02x}")).collect())
     }
 
-    #[cfg(windows)]
     fn path(&self) -> io::Result<std::path::PathBuf> {
         settings::config_file(&format!("verified-ssh-{}.vault", self.0))
     }
@@ -122,16 +163,14 @@ impl LoginKey {
         if let Some(value) = PROCESS.lock().ok()?.get(self) {
             return Some((Lifetime::Process, value.clone()));
         }
-        #[cfg(windows)]
-        if let Some(bytes) =
-            windows::run(Action::Load, &self.path().ok()?, Secret::default()).ok()?
-        {
-            return Some((
-                Lifetime::Protected,
-                Zeroizing::new(std::str::from_utf8(&bytes).ok()?.to_owned()),
-            ));
+        if !Lifetime::Protected.is_supported() {
+            return None;
         }
-        None
+        let bytes = System::run(Action::Load, &self.path().ok()?, Secret::default()).ok()??;
+        Some((
+            Lifetime::Protected,
+            Zeroizing::new(std::str::from_utf8(&bytes).ok()?.to_owned()),
+        ))
     }
 
     pub(in crate::remote) fn store(
@@ -143,14 +182,14 @@ impl LoginKey {
             Lifetime::Once => return Ok(()),
             Lifetime::Process => {}
             Lifetime::Protected => {
-                #[cfg(windows)]
-                windows::run(
+                if !scope.is_supported() {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                System::run(
                     Action::Store,
                     &self.path()?,
                     Secret::new(secret.as_bytes().to_vec()),
                 )?;
-                #[cfg(not(windows))]
-                return Err(io::Error::from(io::ErrorKind::Unsupported));
             }
         }
         PROCESS.lock().map_err(|_| denied())?.insert(self, secret);
@@ -159,11 +198,8 @@ impl LoginKey {
 
     pub(in crate::remote) fn forget(&self) -> io::Result<()> {
         PROCESS.lock().map_err(|_| denied())?.remove(self);
-        #[cfg(windows)]
-        if let Err(error) = windows::run(Action::Remove, &self.path()?, Secret::default())
-            && error.raw_os_error() != Some(1168)
-        {
-            return Err(error);
+        if Lifetime::Protected.is_supported() {
+            System::forget_login(&self.path()?)?;
         }
         Ok(())
     }
@@ -430,32 +466,26 @@ impl Manager {
 
     pub(super) fn vault_bar(&self, busy: bool, cx: &Context<Self>) -> Div {
         let mut bar = div().flex().flex_col().gap_1();
-        for system in [false, true] {
-            if system && !cfg!(windows) {
-                continue;
-            }
+        for (use_system_vault, caption) in [(false, Some("vault.master")), (true, System::LABEL)] {
+            let Some(caption) = caption else { continue };
             let mut row = div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap_1()
-                .child(label(if system {
-                    "vault.windows"
-                } else {
-                    "vault.master"
-                }));
+                .child(label(caption));
             for action in [Action::Load, Action::Store, Action::Change, Action::Remove] {
-                if system && action == Action::Change {
+                if use_system_vault && action == Action::Change {
                     continue;
                 }
                 row = row.child(
-                    Button::new((action.title(), system as usize))
+                    Button::new((action.title(), use_system_vault as usize))
                         .xsmall()
                         .ghost()
                         .label(label(action.title()))
                         .disabled(busy)
                         .on_click(cx.listener(move |m, _, win, cx| {
-                            m.vault_prompt(action, system, win, cx)
+                            m.vault_prompt(action, use_system_vault, win, cx)
                         })),
                 );
             }
@@ -473,7 +503,7 @@ impl Manager {
     fn vault_prompt(
         &mut self,
         action: Action,
-        system: bool,
+        use_system_vault: bool,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -497,7 +527,7 @@ impl Manager {
             if action == Action::Store {
                 d = d.child(label("vault.overwrite"))
             }
-            if !system {
+            if !use_system_vault {
                 d = d
                     .child(label("vault.master"))
                     .child(Input::new(&master).aria_label(label("vault.master")));
@@ -543,9 +573,8 @@ impl Manager {
                     let identity = id.clone();
                     let job = cx.background_spawn(async move {
                         let path = settings::config_file(&format!("{identity}.vault"))?;
-                        #[cfg(windows)]
-                        if system {
-                            return windows::run(action, &path, data);
+                        if use_system_vault {
+                            return System::run(action, &path, data);
                         }
                         vault(action, &path, &identity, &password, &new, data)
                     });

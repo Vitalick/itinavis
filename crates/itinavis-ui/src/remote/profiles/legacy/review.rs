@@ -268,7 +268,7 @@ impl Preview {
         ] {
             sources.push((option_label(method), method.to_owned()));
         }
-        if cfg!(windows) {
+        if itinavis_ssh::Agent::Pageant.is_supported() {
             sources.push((
                 label("ssh.authentication.pageant"),
                 "ssh_pageant".to_string(),

@@ -460,7 +460,7 @@ impl Attempt {
                     .children(
                         scopes
                             .into_iter()
-                            .filter(|(scope, _)| *scope != Lifetime::Protected || cfg!(windows))
+                            .filter(|(scope, _)| scope.is_supported())
                             .map(|(_, key)| Radio::new(key).label(label(key))),
                     )
                     .on_change(cx.listener(move |a, i: &usize, win, cx| {
@@ -610,7 +610,7 @@ impl Attempt {
                                     "ssh.authentication.agent",
                                     AuthMethod::Agent(Agent::OpenSsh),
                                 ))
-                                .when(cfg!(windows), |g| {
+                                .when(Agent::Pageant.is_supported(), |g| {
                                     g.child(method(
                                         "ssh_pageant",
                                         "ssh.authentication.pageant",
@@ -619,7 +619,9 @@ impl Attempt {
                                 }),
                         )
                         .child(hint("ssh.hints.agent", cx))
-                        .when(cfg!(windows), |r| r.child(hint("ssh.hints.pageant", cx))),
+                        .when(Agent::Pageant.is_supported(), |r| {
+                            r.child(hint("ssh.hints.pageant", cx))
+                        }),
                 )
             })
             .child(
