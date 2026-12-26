@@ -1087,6 +1087,8 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
         assert!(shell.read(cx).hex.is_none());
         assert!(received.is_empty());
     });
+    incoming.try_send(b"\r\nexample\r\n".to_vec()).unwrap();
+    cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.focus(&shell.read(cx).focus.clone(), cx);
         win.press("cmd-shift-h", cx);
@@ -1097,11 +1099,24 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
         win.render_frame(cx);
         win.click("search-query", cx);
         win.input("example", cx);
+    })
+    .unwrap();
+    // Let the query subscription update the bar before testing its suffix.
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("search-clear").visible());
+        let bar = shell.read(cx).search.bar.as_ref().unwrap().read(cx);
+        assert_eq!(bar.hits().len(), 1);
         win.click("search-clear", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("search-clear").is_none());
+        let bar = shell.read(cx).search.bar.as_ref().unwrap().read(cx);
+        assert!(bar.hits().is_empty());
         assert!(received.is_empty());
     })
     .unwrap();

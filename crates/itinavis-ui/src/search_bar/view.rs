@@ -152,7 +152,7 @@ impl SearchBar {
                     button("search-clear", "common.clear_all", Icon::CircleX).on_click(
                         cx.listener(|bar, _, win, cx| {
                             bar.field.update(cx, |s, cx| {
-                                s.set_value("", win, cx);
+                                s.replace_all("", win, cx);
                                 s.focus(win, cx);
                             });
                         }),
