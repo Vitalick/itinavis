@@ -13,10 +13,54 @@ mod macos;
 #[cfg(test)]
 mod tests;
 
+#[cfg(windows)]
+mod windows;
+
+/// Construct one worker per thread so native resources never cross thread boundaries.
+trait SystemIcons: Sized {
+    const NETWORK_DETAILS: bool = false;
+
+    fn start() -> Self;
+    fn path_key(path: &Path, folder: bool) -> IconKey {
+        IconKey::Local(path.to_owned(), folder)
+    }
+    fn load(&self, key: &IconKey, edge: u32) -> Loaded;
+    fn invalidate() {}
+    fn resize_drag_icon(_icon: &Arc<RenderImage>, _size: u32, _edge: u32) -> Loaded {
+        None
+    }
+    fn stock_drag_icon(_paths: &gpui_kit::FileDragPaths, _edge: u32) -> Loaded {
+        None
+    }
+}
+
+struct NativeIcons {
+    #[cfg(windows)]
+    _shell: drives::shell::Apartment,
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+impl SystemIcons for NativeIcons {
+    fn start() -> Self {
+        Self {}
+    }
+    fn load(&self, _key: &IconKey, _edge: u32) -> Loaded {
+        None
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn render_rgba(mut image: image::RgbaImage) -> Arc<RenderImage> {
+    // GPUI's RenderImage stores BGRA on every supported desktop.
+    for pixel in image.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![image::Frame::new(image)]))
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum IconKey {
     Local(PathBuf, bool),
-    #[cfg(windows)]
     Network(PathBuf),
     Folder,
     File(OsString),
@@ -37,46 +81,7 @@ impl IconKey {
         if !local || !path.is_absolute() {
             return Self::by_type(path, folder);
         }
-        #[cfg(target_os = "linux")]
-        if !folder
-            && !path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("desktop"))
-        {
-            return Self::by_type(path, false);
-        }
-        #[cfg(windows)]
-        {
-            use std::path::{Component, Prefix};
-            // No UNC, device paths or shell namespace lookups for network objects.
-            if !matches!(path.components().next(), Some(Component::Prefix(p))
-                if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
-            {
-                return Self::by_type(path, folder);
-            }
-            // Most Windows types share a single association. Only containers,
-            // programs and shortcuts need to be resolved by their actual path.
-            if !folder
-                && !path.extension().is_some_and(|ext| {
-                    [
-                        "exe",
-                        "lnk",
-                        "url",
-                        "ico",
-                        "cur",
-                        "ani",
-                        "scr",
-                        "msc",
-                        "appref-ms",
-                    ]
-                    .iter()
-                    .any(|suffix| ext.eq_ignore_ascii_case(suffix))
-                })
-            {
-                return Self::by_type(path, false);
-            }
-        }
-        Self::Local(path.to_owned(), folder)
+        NativeIcons::path_key(path, folder)
     }
 
     fn for_drive(
@@ -104,8 +109,8 @@ impl IconKey {
             if !details.allows(is_link) {
                 return Self::by_type(path, folder);
             }
-            #[cfg(windows)]
-            if drive == Some(DriveKind::Network)
+            if NativeIcons::NETWORK_DETAILS
+                && drive == Some(DriveKind::Network)
                 && !folder
                 && (drives::is_share(path)
                     || matches!(Self::from_path(path, false, true), Self::Local(..)))
@@ -121,7 +126,6 @@ impl IconKey {
     fn fallback(&self) -> Option<Self> {
         match self {
             Self::Local(path, folder) => Some(Self::by_type(path, *folder)),
-            #[cfg(windows)]
             Self::Network(path) => Some(Self::by_type(path, false)),
             Self::File(ext) if !ext.is_empty() => Some(Self::File(OsString::new())),
             _ => None,
@@ -139,7 +143,6 @@ pub struct FileIcon {
 
 impl FileIcon {
     /// Use a visible row's Windows image without starting a Shell lookup.
-    #[cfg(windows)]
     pub fn cached_drag_image(
         paths: &gpui_kit::FileDragPaths,
         edge: u32,
@@ -151,16 +154,15 @@ impl FileIcon {
         let icons = cx.try_global::<Icons>()?.state.borrow();
         let key = IconKey::from_path(path, *folder, true);
         let (icon, size) = icons.drag_icon(key)?;
-        drives::shell::resize_icon(icon, size, edge)
+        NativeIcons::resize_drag_icon(icon, size, edge)
     }
 
     /// Windows provides stock images for uncached files, folders and stacks.
-    #[cfg(windows)]
     pub fn stock_drag_image(
         paths: &gpui_kit::FileDragPaths,
         edge: u32,
     ) -> Option<Arc<RenderImage>> {
-        drives::shell::stock_icon(paths, edge)
+        NativeIcons::stock_drag_icon(paths, edge)
     }
 
     pub(crate) fn sized(mut self, size: f32) -> Self {
@@ -192,7 +194,6 @@ impl FilePane {
     pub(crate) fn path_icon(&self, path: &Path, folder: bool, size: f32, link: bool) -> FileIcon {
         let local = self.folder.source.local_staging() && !self.folder.source.is_remote();
         let drive = local.then(|| {
-            #[cfg(windows)]
             if drives::is_share(path) {
                 return DriveKind::Network;
             }
@@ -316,11 +317,7 @@ impl Icons {
                 // thread. Run the same desktop lookup on its simulated executor.
                 cx.background_spawn(async move {
                     while let Ok((key, edge)) = requests.recv().await {
-                        let icon = {
-                            #[cfg(windows)]
-                            let _shell = drives::shell::Apartment::new();
-                            load(&key, edge)
-                        };
+                        let icon = NativeIcons::start().load(&key, edge);
                         if results.send(((key, edge), icon)).await.is_err() {
                             break;
                         }
@@ -331,10 +328,9 @@ impl Icons {
                 let _ = std::thread::Builder::new()
                     .name("system-icons".into())
                     .spawn(move || {
-                        #[cfg(windows)]
-                        let _shell = drives::shell::Apartment::new();
+                        let worker = NativeIcons::start();
                         while let Ok((key, edge)) = requests.recv_blocking() {
-                            let icon = load(&key, edge);
+                            let icon = worker.load(&key, edge);
                             if results.send_blocking(((key, edge), icon)).is_err() {
                                 break;
                             }
@@ -426,7 +422,6 @@ impl Icons {
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
 impl State {
-    #[cfg(windows)]
     fn drag_icon(&self, mut key: IconKey) -> Option<(&Arc<RenderImage>, u32)> {
         loop {
             for size in [96, 48, 32, 16] {
@@ -442,13 +437,10 @@ impl State {
     }
 
     fn invalidate(&mut self, folder: Option<&Path>) {
-        #[cfg(target_os = "linux")]
-        linux::invalidate();
+        NativeIcons::invalidate();
         for ((key, _), cached) in &mut self.ready {
             let item = match key {
-                IconKey::Local(path, _) => Some(path),
-                #[cfg(windows)]
-                IconKey::Network(path) => Some(path),
+                IconKey::Local(path, _) | IconKey::Network(path) => Some(path),
                 _ => None,
             };
             cached.stale |= match (folder, item) {
@@ -463,25 +455,4 @@ pub(super) fn refresh_folder(path: &Path, cx: &App) {
     if let Some(icons) = cx.try_global::<Icons>() {
         icons.state.borrow_mut().invalidate(Some(path));
     }
-}
-
-#[cfg(windows)]
-use drives::shell::load;
-
-#[cfg(not(windows))]
-fn load(key: &IconKey, edge: u32) -> Loaded {
-    #[cfg(target_os = "macos")]
-    let mut image = macos::load(key, edge)?;
-    #[cfg(target_os = "linux")]
-    let mut image = linux::load(key, edge)?;
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    let mut image = {
-        let _ = (key, edge);
-        None::<image::RgbaImage>?
-    };
-    // GPUI's RenderImage stores BGRA on every supported desktop.
-    for pixel in image.pixels_mut() {
-        pixel.0.swap(0, 2);
-    }
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
 }

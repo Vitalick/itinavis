@@ -13,6 +13,8 @@ mod linux;
 mod macos;
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 mod popup;
+#[cfg(windows)]
+mod windows;
 pub use computer::{DriveStyle, system_places};
 #[cfg(windows)]
 mod pinned;
@@ -26,12 +28,66 @@ mod tests;
 use catalog::Catalog;
 pub(super) use status::MarkedSize;
 
+trait DriveDesktop: Sized + 'static {
+    const TRASH_TITLE: &'static str = "drives.trash";
+    const SELECTOR_WIDTH: f32 = 8.;
+    const PLACES_WIDTH: f32 = 12.5;
+    const SPECIAL_MENUS: bool = false;
+    const HAS_DRIVE_FALLBACK: bool = false;
+    const PINNED_FOLDERS: Option<fn() -> Vec<PathBuf>> = None;
+
+    fn disk_id(_device: Option<&Path>) -> Option<&str> {
+        None
+    }
+    fn is_share(_root: &Path) -> bool {
+        false
+    }
+    fn probe_volume(_drive: &mut Drive) -> computer::Volume {
+        computer::Volume::default()
+    }
+    fn available_drive(_path: &Path) -> Option<(PathBuf, Vec<Entry>)> {
+        None
+    }
+
+    fn show_drive_context(
+        &mut self,
+        target: &DriveTarget,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    );
+
+    fn eject_volume(_drive: &Drive) -> Result<(), String> {
+        Err(label("drives.disconnected"))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+impl DriveDesktop for FilePane {
+    fn show_drive_context(&mut self, _: &DriveTarget, _: &mut Window, _: &mut Context<Self>) {}
+}
+
 fn trash_title() -> String {
-    label(if cfg!(windows) {
-        "drives.recycle_bin"
-    } else {
-        "drives.trash"
-    })
+    label(FilePane::TRASH_TITLE)
+}
+
+pub(super) fn is_share(root: &Path) -> bool {
+    FilePane::is_share(root)
+}
+
+pub(super) async fn available_drive(
+    location: &Location,
+    cx: &mut AsyncApp,
+) -> Option<(PathBuf, Vec<Entry>)> {
+    if FilePane::HAS_DRIVE_FALLBACK
+        && (location.source.as_ref() as &dyn std::any::Any).is::<itinavis_files::LocalFiles>()
+    {
+        let path = location.path.clone();
+        return cx
+            .background_executor()
+            .spawn(async move { FilePane::available_drive(&path) })
+            .await;
+    }
+    None
 }
 
 #[derive(Clone)]
@@ -39,23 +95,6 @@ pub(super) enum DriveTarget {
     Volume(PathBuf),
     Computer,
     Trash,
-}
-
-// macOS exposes a short BSD identifier even for the startup volume, whose
-// mount point is just "/". Keep the mount path for all file operations.
-fn mac_disk_id(device: Option<&Path>) -> Option<&str> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    let id = device?.file_name()?.to_str()?;
-    id.starts_with("disk").then_some(id)
-}
-
-#[cfg(windows)]
-pub(super) fn is_share(root: &Path) -> bool {
-    use std::path::{Component, Prefix};
-    matches!(root.components().next(), Some(Component::Prefix(prefix))
-        if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
 }
 
 pub(super) struct Drives {
@@ -66,7 +105,6 @@ pub(super) struct Drives {
     popup: Option<DriveMenu>,
     #[cfg(any(target_os = "linux", target_os = "macos", test))]
     desktop: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
-    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     removing: HashSet<PathBuf>,
     removal_error: Option<(Drive, String)>,
     actions: Option<(HeaderMenu, Entity<PopupMenu>, Subscription)>,
@@ -98,7 +136,6 @@ impl Drives {
             popup: None,
             #[cfg(any(target_os = "linux", target_os = "macos", test))]
             desktop: None,
-            #[cfg(any(target_os = "macos", target_os = "linux", test))]
             removing: HashSet::new(),
             removal_error: None,
             actions: None,
@@ -154,7 +191,6 @@ impl Drives {
         Some(format!("{message} · {}", drive.root.display()))
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     fn finish_removal(&mut self, drive: Drive, result: Result<(), String>) {
         self.removing.remove(&drive.root);
         if let Err(message) = result {
@@ -204,6 +240,12 @@ pub(crate) enum HeaderMenu {
 }
 
 impl FilePane {
+    pub(super) fn render_drive_popup(&self, body: Div, _cx: &App) -> Div {
+        #[cfg(any(target_os = "linux", target_os = "macos", test))]
+        let body = self.desktop_drive_popup(body, _cx);
+        body
+    }
+
     pub fn show_favorites(
         &mut self,
         menu: Entity<PopupMenu>,
@@ -244,15 +286,12 @@ impl FilePane {
             return;
         }
         let path = &self.folder.path;
-        #[cfg(windows)]
         if let Some((catalog, _)) = &self.drives.monitor
             && let Some(root) = path.ancestors().last()
             && is_share(root)
         {
             catalog.update(cx, |catalog, cx| catalog.add_share(root, cx));
         }
-        #[cfg(not(windows))]
-        let _ = cx;
         self.drives.remember(path);
     }
 
@@ -279,7 +318,7 @@ impl FilePane {
         owner: WeakEntity<Self>,
         target: DriveTarget,
     ) -> T {
-        if !cfg!(windows) && !matches!(target, DriveTarget::Volume(_)) {
+        if !Self::SPECIAL_MENUS && !matches!(target, DriveTarget::Volume(_)) {
             return row;
         }
         // Wait for a complete secondary click on the same element. Opening
@@ -300,12 +339,7 @@ impl FilePane {
         {
             return;
         }
-        #[cfg(windows)]
         self.show_drive_context(target, win, cx);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if let DriveTarget::Volume(root) = target {
-            self.show_drive_context(root, win, cx);
-        }
     }
 
     // A native command may finish after another picker has opened.
@@ -317,7 +351,6 @@ impl FilePane {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     fn remove_volume(
         &mut self,
         drive: Drive,
@@ -359,36 +392,6 @@ impl FilePane {
         })
         .detach();
         cx.notify();
-    }
-
-    #[cfg(windows)]
-    fn show_drive_context(&mut self, target: &DriveTarget, win: &Window, cx: &mut Context<Self>) {
-        let Some((catalog, _)) = &self.drives.monitor else {
-            return;
-        };
-        let Some(show) = context::windows::prepare_drive(target, win, cx.theme().is_dark()) else {
-            let title = match target {
-                DriveTarget::Volume(root) => root.display().to_string(),
-                DriveTarget::Computer => label("drives.all"),
-                DriveTarget::Trash => trash_title(),
-            };
-            self.error = Some(format!("{} · {title}", label("drives.menu_error")));
-            cx.notify();
-            return;
-        };
-        // Keep the picker and its focus alive underneath the Shell. Esc only
-        // cancels the native menu. A command closes the originating picker.
-        let picker = self.drives.picker_id();
-        let catalog = catalog.downgrade();
-        cx.spawn(async move |owner, cx| {
-            if show.await {
-                let _ = catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
-                let _ = owner.update(cx, |pane, cx| {
-                    pane.close_drive_picker(picker, cx);
-                });
-            }
-        })
-        .detach();
     }
 
     fn drive_item(

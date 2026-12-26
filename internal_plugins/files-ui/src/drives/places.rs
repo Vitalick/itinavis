@@ -81,7 +81,7 @@ impl FilePane {
             .aria_label(label("places.locations"))
             .relative()
             .h_full()
-            .w(rems(if cfg!(target_os = "macos") { 15. } else { 12.5 }))
+            .w(rems(FilePane::PLACES_WIDTH))
             .flex_shrink_0()
             .overflow_hidden()
             .border_r_1()
@@ -255,7 +255,6 @@ impl FilePane {
                     pane.show_computer(cx);
                 }
             }));
-        #[cfg(any(target_os = "macos", test))]
         let eject = match place {
             Place::Volume(drive) if self.can_eject_here(drive, cx) => {
                 let drive = drive.clone();
@@ -274,20 +273,12 @@ impl FilePane {
                         .tooltip(title)
                         .disabled(self.drives.removing.contains(&drive.root))
                         .on_click(cx.listener(move |pane, _, _, cx| {
-                            #[cfg(target_os = "macos")]
-                            pane.remove_volume(drive.clone(), super::macos::eject, cx);
-                            #[cfg(all(test, not(target_os = "macos")))]
-                            pane.remove_volume(
-                                drive.clone(),
-                                |_| panic!("unexpected real mount"),
-                                cx,
-                            );
+                            pane.remove_volume(drive.clone(), FilePane::eject_volume, cx);
                         })),
                 )
             }
             _ => None,
         };
-        #[cfg(any(target_os = "macos", test))]
         let button = if let Some(eject) = eject {
             div()
                 .flex()
@@ -317,7 +308,6 @@ impl FilePane {
             .into_any_element()
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn can_eject_here(&self, drive: &Drive, cx: &App) -> bool {
         matches!(self.design(), FileDesign::Finder | FileDesign::Places)
             && self.drives.server.is_none()

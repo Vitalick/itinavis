@@ -37,25 +37,6 @@ impl DriveImage {
 }
 
 impl Volume {
-    pub fn probe(drive: &Drive) -> Self {
-        #[cfg(windows)]
-        {
-            super::shell::probe(drive)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Self {
-                ejectable: super::macos::ejectable(drive),
-                ..Self::default()
-            }
-        }
-        #[cfg(not(any(windows, target_os = "macos")))]
-        {
-            let _ = drive;
-            Self::default()
-        }
-    }
-
     pub fn matches(&self, other: &Self) -> bool {
         self.id == other.id
             && self.ejectable == other.ejectable
@@ -263,7 +244,7 @@ impl FilePane {
         }
         // macOS previously stored personal names and icons with an empty
         // volume label. Keep the same key before and after the async probe.
-        let label = if mac_disk_id(drive.device.as_deref()).is_some() {
+        let label = if FilePane::disk_id(drive.device.as_deref()).is_some() {
             ""
         } else {
             &drive.label
@@ -279,7 +260,7 @@ impl FilePane {
             .map(|s| s.name.as_str())
             .filter(|s| !s.is_empty())
             .unwrap_or(&drive.label);
-        if name.is_empty() && mac_disk_id(drive.device.as_deref()).is_some() {
+        if name.is_empty() && FilePane::disk_id(drive.device.as_deref()).is_some() {
             return drive
                 .root
                 .file_name()
@@ -302,7 +283,7 @@ impl FilePane {
         if self.folder.source.is_remote() {
             return self.short_root(&drive.root);
         }
-        let root = mac_disk_id(drive.device.as_deref())
+        let root = FilePane::disk_id(drive.device.as_deref())
             .map_or_else(|| self.short_root(&drive.root), |id| id.to_owned().into());
         if style == DriveLabels::Letter {
             return root;

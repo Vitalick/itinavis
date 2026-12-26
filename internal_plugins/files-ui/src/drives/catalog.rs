@@ -36,24 +36,6 @@ pub(super) fn same_mount(a: &Drive, b: &Drive) -> bool {
     a.root == b.root && a.device == b.device
 }
 
-#[cfg(target_os = "macos")]
-fn volume_name(root: &Path) -> Option<String> {
-    use objc2::rc::autoreleasepool;
-    use objc2_foundation::{NSString, NSURL, NSURLVolumeLocalizedNameKey};
-
-    autoreleasepool(|_| {
-        let url = NSURL::from_directory_path(root)?;
-        let mut value = None;
-        // SAFETY: Foundation writes an optional object for this read-only
-        // resource key. Check that it is an NSString before reading it.
-        unsafe {
-            url.getResourceValue_forKey_error(&mut value, NSURLVolumeLocalizedNameKey)
-                .ok()?;
-        }
-        Some(value?.downcast::<NSString>().ok()?.to_string())
-    })
-}
-
 pub(super) struct Catalog {
     pub drives: Vec<Drive>,
     pub places: Vec<(&'static str, PathBuf)>,
@@ -67,7 +49,6 @@ pub(super) struct Catalog {
 impl Catalog {
     // GetLogicalDrives includes network mappings with drive letters only.
     // Keep shares reached by a UNC path available for this local session too.
-    #[cfg(windows)]
     pub fn add_share(&mut self, root: &Path, cx: &mut Context<Self>) {
         if !self.drives.iter().any(|d| d.root == root) {
             let mut drives = self.drives.clone();
@@ -91,9 +72,8 @@ impl Catalog {
                     catalog.places = places;
                     cx.notify();
                 });
-                #[cfg(windows)]
-                {
-                    let mut pinned = cx.background_spawn(async { super::pinned::load() }).await;
+                if let Some(load) = FilePane::PINNED_FOLDERS {
+                    let mut pinned = cx.background_spawn(async move { load() }).await;
                     let _ = owner.update(cx, |catalog, cx| {
                         pinned.retain(|p| !catalog.places.iter().any(|(_, system)| system == p));
                         catalog.pinned = pinned;
@@ -148,7 +128,6 @@ impl Catalog {
             let _ = owner.update(cx, |catalog, cx| {
                 catalog.discovery = None;
                 if let Ok(drives) = result {
-                    #[cfg(windows)]
                     let drives = {
                         let mut drives = drives;
                         drives.extend(
@@ -191,13 +170,7 @@ impl Catalog {
                 let mut sample = drive.clone();
                 let job = cx.background_spawn(async move {
                     sample.probe();
-                    #[cfg(target_os = "macos")]
-                    if mac_disk_id(sample.device.as_deref()).is_some()
-                        && let Some(name) = volume_name(&sample.root)
-                    {
-                        sample.label = name;
-                    }
-                    let volume = super::computer::Volume::probe(&sample);
+                    let volume = FilePane::probe_volume(&mut sample);
                     (sample, volume)
                 });
                 let task = cx.spawn(async move |owner, cx| {
@@ -242,12 +215,6 @@ impl Catalog {
 mod tests {
     use super::{Catalog, Drive, DriveKind, HashMap};
     use gpui_kit::{AppContext, Entity, Task, TestAppContext};
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn startup_volume_has_a_display_name_even_without_a_mount_basename() {
-        assert!(super::volume_name(std::path::Path::new("/")).is_some_and(|name| !name.is_empty()));
-    }
 
     fn pending(cx: &mut TestAppContext, drive: Drive) -> Entity<Catalog> {
         cx.new(|cx| Catalog {

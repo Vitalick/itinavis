@@ -3,13 +3,17 @@ use url::Url;
 
 mod gio;
 
-impl FilePane {
-    pub(super) fn show_drive_context(
+impl DriveDesktop for FilePane {
+    fn show_drive_context(
         &mut self,
-        root: &Path,
+        target: &DriveTarget,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let DriveTarget::Volume(root) = target else {
+            return;
+        };
+        let root = root.as_path();
         let Some(drive) = self.drives.items.iter().find(|d| d.root == root).cloned() else {
             return;
         };
@@ -67,7 +71,8 @@ impl FilePane {
         })
         .detach();
     }
-
+}
+impl FilePane {
     fn run_drive_action(&mut self, drive: &Drive, action: gio::Action, cx: &mut Context<Self>) {
         if !self
             .drives

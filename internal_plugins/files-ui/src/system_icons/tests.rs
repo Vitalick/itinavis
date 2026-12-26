@@ -1,6 +1,6 @@
 use super::{Cached, IconKey, Icons, MAX_PENDING, MAX_READY};
 #[cfg(windows)]
-use super::{drives, load};
+use super::{NativeIcons, SystemIcons};
 use std::{cell::RefCell, ffi::OsString, path::Path};
 
 #[test]
@@ -101,7 +101,7 @@ fn drag_icon_skips_stale_entries_and_keeps_transparent_edges_bright() {
         .insert((key.clone(), 16), Cached::new(Some(icon)));
     let (cached, size) = icons.drag_icon(key).unwrap();
     assert_eq!(size, 16);
-    let large = drives::shell::resize_icon(cached, size, 64).unwrap();
+    let large = NativeIcons::resize_drag_icon(cached, size, 64).unwrap();
     let rgba = large.as_bytes(0).unwrap().as_chunks::<4>().0;
     assert!(rgba.iter().any(|p| p[3] > 0 && p[3] < 255));
     assert!(rgba.iter().filter(|p| p[3] > 0).all(|p| p[..3] == [255; 3]));
@@ -110,12 +110,14 @@ fn drag_icon_skips_stale_entries_and_keeps_transparent_edges_bright() {
 #[cfg(windows)]
 #[test]
 fn shell_returns_visible_folder_document_and_program_images_at_each_scale() {
-    let _apartment = drives::shell::Apartment::new();
+    let worker = NativeIcons::start();
     let directory = tempfile::tempdir().unwrap();
     let app = std::env::current_exe().unwrap();
     for edge in [16, 32, 48, 96] {
         let read = |key| {
-            let image = load(&key, edge).unwrap_or_else(|| panic!("missing {key:?} at {edge}"));
+            let image = worker
+                .load(&key, edge)
+                .unwrap_or_else(|| panic!("missing {key:?} at {edge}"));
             let bytes = image.as_bytes(0).unwrap();
             assert_eq!(bytes.len(), (edge * edge * 4) as usize);
             assert!(bytes.as_chunks::<4>().0.iter().any(|p| p[3] > 128));

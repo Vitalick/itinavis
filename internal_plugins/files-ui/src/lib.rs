@@ -1,7 +1,5 @@
 mod activity;
 pub use activity::{Activities, ActivityKind};
-#[cfg(windows)]
-mod access;
 mod address;
 mod appearance;
 mod icon_options;
@@ -889,7 +887,7 @@ impl FilePane {
         &mut self,
         target: Visit,
         history_ix: Option<usize>,
-        _explicit: bool,
+        explicit_navigation: bool,
         branch: bool,
         cx: &mut Context<Self>,
     ) {
@@ -923,8 +921,6 @@ impl FilePane {
         let options = self.options;
         let remote = (switching || source.is_remote() || branch || self.branch_view())
             .then(|| target.clone());
-        #[cfg(windows)]
-        let local = target.folder.clone();
         let lifetime = Arc::new(());
         let check = listing_probe(&lifetime);
         let owner = Arc::downgrade(&lifetime);
@@ -941,15 +937,8 @@ impl FilePane {
         // Replacing this foreground task cancels delivery even if LIST is still running.
         let task = cx.spawn(async move |pane, cx| {
             let (target, result) = job.await;
-            #[cfg(windows)]
-            let denied = _explicit && result.as_ref().is_err_and(|e| local.local_access_denied(e));
-            #[cfg(windows)]
-            let fallback = if result.is_err()
-                && (local.source.as_ref() as &dyn std::any::Any).is::<itinavis_files::LocalFiles>()
-            {
-                cx.background_executor()
-                    .spawn(async move { access::available_drive(&local.path) })
-                    .await
+            let fallback = if result.is_err() {
+                drives::available_drive(&target.folder, cx).await
             } else {
                 None
             };
@@ -976,11 +965,9 @@ impl FilePane {
                         }
                     }
                     Err(error) => {
-                        #[cfg(windows)]
-                        if denied {
+                        if explicit_navigation && target.folder.local_access_denied(&error) {
                             cx.emit(PaneEvent::AccessDenied(target.folder.path.clone()));
                         }
-                        #[cfg(windows)]
                         if let Some((path, entries)) = fallback {
                             let failed = target.folder.navigation_label();
                             pane.accept_listing(
@@ -1162,9 +1149,9 @@ impl FilePane {
         }
     }
 
-    fn parent_row(&self, folder: &Path, listing: bool, cx: &Context<Self>) -> AnyElement {
-        let enabled = folder.parent().is_some() || (listing && self.can_parent());
-        let selected = listing && self.on_parent();
+    fn parent_row(&self, folder: &Path, in_main_listing: bool, cx: &Context<Self>) -> AnyElement {
+        let enabled = folder.parent().is_some() || (in_main_listing && self.can_parent());
+        let selected = in_main_listing && self.on_parent();
         let help = label(
             if enabled && folder.parent().is_none() && self.folder.source.archive_file().is_none() {
                 "drives.all"
@@ -1176,11 +1163,13 @@ impl FilePane {
         );
         let hover = cx.theme().list_hover;
         let style = self.options.selection;
-        let tile = listing && self.layout() != FileLayout::List;
+        let tile = in_main_listing && self.layout() != FileLayout::List;
         let folder = folder.to_owned();
         self.file_style(0, selected, false, cx)
             .id("parent-row")
-            .when(listing, |row| self.measure_selection_item(row, None))
+            .when(in_main_listing, |row| {
+                self.measure_selection_item(row, None)
+            })
             .test_support()
             .role(Role::ListBoxOption)
             .aria_selected(false)
@@ -1191,7 +1180,7 @@ impl FilePane {
             })
             .h_8()
             .when(self.options.compact, |d| d.h_6())
-            .when(listing, |d| d.min_h(self.min_row_height()))
+            .when(in_main_listing, |d| d.min_h(self.min_row_height()))
             .w_full()
             .flex()
             .items_center()
@@ -1234,7 +1223,7 @@ impl FilePane {
             .when(enabled, |d| {
                 d.on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
                     cx.emit(PaneEvent::Activate);
-                    if listing && pane.folder.path == folder {
+                    if in_main_listing && pane.folder.path == folder {
                         if event.modifiers().shift {
                             pane.extend_to(Row::Parent, cx);
                             return;
@@ -1244,7 +1233,7 @@ impl FilePane {
                         if event.click_count() == 2 {
                             pane.parent(cx);
                         }
-                    } else if !listing
+                    } else if !in_main_listing
                         && event.click_count() == 2
                         && let Some(parent) = folder.parent()
                     {
@@ -1445,7 +1434,7 @@ impl FilePane {
 }
 
 impl FilePane {
-    fn body(&self, size: Size<Pixels>, window: &Window, cx: &Context<Self>) -> Div {
+    fn render_file_pane(&self, size: Size<Pixels>, window: &Window, cx: &Context<Self>) -> Div {
         if let Some(view) = self.activity_body(cx) {
             return view;
         }
@@ -1687,9 +1676,7 @@ impl FilePane {
         } else {
             panel
         };
-        #[cfg(any(target_os = "linux", target_os = "macos", test))]
-        let body = self.desktop_drive_popup(body, cx);
-        body
+        self.render_drive_popup(body, cx)
     }
 }
 
@@ -1700,6 +1687,8 @@ impl Render for FilePane {
         if !self.mask.is_empty() && self.filter_bar.is_none() && !self.is_computer() {
             self.init_filter(window, cx);
         }
-        container_query(cx.processor(|pane, size, window, cx| pane.body(size, window, cx)))
+        container_query(
+            cx.processor(|pane, size, window, cx| pane.render_file_pane(size, window, cx)),
+        )
     }
 }

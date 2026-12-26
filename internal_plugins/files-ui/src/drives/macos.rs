@@ -8,7 +8,7 @@ use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSNumber, NSURL, NSURLVolumeIsEjectableKey};
 
 pub(super) fn ejectable(drive: &Drive) -> bool {
-    if drive.root.parent().is_none() || mac_disk_id(drive.device.as_deref()).is_none() {
+    if drive.root.parent().is_none() || FilePane::disk_id(drive.device.as_deref()).is_none() {
         return false;
     }
     autoreleasepool(|_| {
@@ -169,13 +169,60 @@ impl FilePane {
         })
         .detach();
     }
+}
 
-    pub(super) fn show_drive_context(
+fn volume_name(root: &Path) -> Option<String> {
+    use objc2::rc::autoreleasepool;
+    use objc2_foundation::{NSString, NSURL, NSURLVolumeLocalizedNameKey};
+
+    autoreleasepool(|_| {
+        let url = NSURL::from_directory_path(root)?;
+        let mut value = None;
+        // SAFETY: Foundation writes an optional object for this read-only
+        // resource key. Check that it is an NSString before reading it.
+        unsafe {
+            url.getResourceValue_forKey_error(&mut value, NSURLVolumeLocalizedNameKey)
+                .ok()?;
+        }
+        Some(value?.downcast::<NSString>().ok()?.to_string())
+    })
+}
+
+impl DriveDesktop for FilePane {
+    const PLACES_WIDTH: f32 = 15.;
+
+    // The startup volume also has a BSD identifier despite being mounted at "/".
+    fn disk_id(device: Option<&Path>) -> Option<&str> {
+        let id = device?.file_name()?.to_str()?;
+        id.starts_with("disk").then_some(id)
+    }
+
+    fn probe_volume(drive: &mut Drive) -> computer::Volume {
+        if Self::disk_id(drive.device.as_deref()).is_some()
+            && let Some(name) = volume_name(&drive.root)
+        {
+            drive.label = name;
+        }
+        computer::Volume {
+            ejectable: ejectable(drive),
+            ..Default::default()
+        }
+    }
+
+    fn eject_volume(drive: &Drive) -> Result<(), String> {
+        eject(drive)
+    }
+
+    fn show_drive_context(
         &mut self,
-        root: &Path,
+        target: &DriveTarget,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let DriveTarget::Volume(root) = target else {
+            return;
+        };
+        let root = root.as_path();
         let Some(drive) = self.drives.items.iter().find(|d| d.root == root).cloned() else {
             return;
         };
@@ -306,4 +353,9 @@ mod tests {
         assert!(!busy("NSCocoaErrorDomain", -47));
         assert!(!busy("NSPOSIXErrorDomain", 13));
     }
+}
+
+#[::core::prelude::v1::test]
+fn startup_volume_has_a_display_name_even_without_a_mount_basename() {
+    assert!(volume_name(Path::new("/")).is_some_and(|name| !name.is_empty()));
 }

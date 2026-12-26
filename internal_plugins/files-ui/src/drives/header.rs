@@ -34,7 +34,7 @@ pub(super) fn drive_icon(kind: DriveKind) -> assets::IconName {
 pub(super) fn selector_id(root: &Path, device: Option<&Path>) -> SharedString {
     use std::path::{Component, Prefix};
 
-    if let Some(id) = mac_disk_id(device) {
+    if let Some(id) = FilePane::disk_id(device) {
         return id.to_owned().into();
     }
     if let Some(Component::Prefix(prefix)) = root.components().next() {
@@ -101,7 +101,7 @@ impl FilePane {
             return format!("{server} · {}", self.path_label(&drive.root));
         }
         let mut parts = Vec::new();
-        let name = if mac_disk_id(drive.device.as_deref()).is_some() {
+        let name = if FilePane::disk_id(drive.device.as_deref()).is_some() {
             parts.push(
                 self.drive_caption_for(drive, DriveLabels::LetterName, cx)
                     .to_string(),
@@ -171,7 +171,7 @@ impl FilePane {
                             };
                             let choose = label("drives.choose");
                             let hint = match device {
-                                Some(path) if mac_disk_id(device).is_none() => {
+                                Some(path) if FilePane::disk_id(device).is_none() => {
                                     format!("{choose} · {} · {title}", path.display())
                                 }
                                 _ => format!("{choose} · {title}"),
@@ -194,7 +194,7 @@ impl FilePane {
                                                 DriveTarget::Volume(root.to_owned()),
                                             )
                                         })
-                                        .w(rems(if cfg!(windows) || remote { 5. } else { 8. }))
+                                        .w(rems(if remote { 5. } else { FilePane::SELECTOR_WIDTH }))
                                         .dropdown_caret(true)
                                         .child(
                                             div()
@@ -249,14 +249,15 @@ impl FilePane {
                                                 |(i, drive)| {
                                                     let path = drive.root.clone();
                                                     let title = self.drive_title(drive, cx);
-                                                    let width =
-                                                        if mac_disk_id(drive.device.as_deref())
-                                                            .is_some()
-                                                        {
-                                                            rems(12.)
-                                                        } else {
-                                                            rems(5.)
-                                                        };
+                                                    let width = if FilePane::disk_id(
+                                                        drive.device.as_deref(),
+                                                    )
+                                                    .is_some()
+                                                    {
+                                                        rems(12.)
+                                                    } else {
+                                                        rems(5.)
+                                                    };
                                                     drive_button(
                                                         ("drive", i),
                                                         current == Some(drive),

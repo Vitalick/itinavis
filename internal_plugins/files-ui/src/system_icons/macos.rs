@@ -8,6 +8,15 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
+impl super::SystemIcons for super::NativeIcons {
+    fn start() -> Self {
+        Self {}
+    }
+    fn load(&self, key: &IconKey, edge: u32) -> super::Loaded {
+        load(key, edge).map(super::render_rgba)
+    }
+}
+
 pub(super) fn load(key: &IconKey, edge: u32) -> Option<RgbaImage> {
     if !(1..=1024).contains(&edge) {
         return None;
@@ -21,6 +30,7 @@ pub(super) fn load(key: &IconKey, edge: u32) -> Option<RgbaImage> {
         let for_type = |kind: &str| workspace.iconForFileType(&NSString::from_str(kind));
         let icon = match key {
             IconKey::Local(path, _) => workspace.iconForFile(&NSString::from_str(path.to_str()?)),
+            IconKey::Network(_) => return None,
             IconKey::Folder => for_type("public.folder"),
             IconKey::File(ext) if ext.is_empty() => for_type("public.data"),
             IconKey::File(ext) => for_type(ext.to_str()?),

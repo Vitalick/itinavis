@@ -16,8 +16,27 @@ use std::{
 
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
 
-pub(super) fn invalidate() {
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+impl super::SystemIcons for super::NativeIcons {
+    fn start() -> Self {
+        Self {}
+    }
+    fn path_key(path: &Path, folder: bool) -> IconKey {
+        if folder
+            || path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("desktop"))
+        {
+            IconKey::Local(path.to_owned(), folder)
+        } else {
+            IconKey::by_type(path, false)
+        }
+    }
+    fn load(&self, key: &IconKey, edge: u32) -> super::Loaded {
+        load(key, edge).map(super::render_rgba)
+    }
+    fn invalidate() {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 pub(super) fn load(key: &IconKey, edge: u32) -> Option<RgbaImage> {
@@ -313,6 +332,7 @@ impl Desktop {
                 }
                 path.extension().unwrap_or_default()
             }
+            IconKey::Network(_) => return None,
             IconKey::File(ext) => ext.as_os_str(),
             IconKey::Local(path, true) => return lookup(self.folders.get(path)?),
             IconKey::Folder => return lookup("folder").or_else(|| lookup("inode-directory")),
