@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) **CHECKING** |
+| 0.6.x | Tabs, commands and search in panes | [0.6.3](#063---tabs-commands-and-search-in-panes) **DONE** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.3 - Tabs, commands and search in panes
 
-**CHECKING**
+**DONE**
 
 ### Reduce the height of the tab strip
 
@@ -49,20 +49,20 @@ Show an open hand (`grab`) when hovering over the number or grip. Switch to a cl
 
 ### Drag a whole pane into a new window
 
-**CHECKING**
+**DONE**
 
 Dragging a pane by its numbered handle currently shows the same miniature even outside the window. Use the same behavior as when dragging a tab out of a window.
 
 - Inside the source window or over any other Itinavis window, keep the pane number, miniature tabs and drop highlight. Preserve the existing rules for swapping panes at the center and docking at an edge.
 - As soon as the pointer leaves all Itinavis windows, show a full Itinavis window that follows the pointer while the mouse button is still down. Show one pane with all its tabs in their original order and the contents of the active tab.
 - When the pointer returns to any Itinavis window, hide the moving window and show the miniature again. Allow repeated transitions during the same drag.
-- Release outside to keep the new window with the entire pane. Preserve the active tab, tab selection and running sessions. Press **Esc** to cancel and leave the original layout intact.
+- Release outside to keep the new window with the entire pane. When the mouse button is released, fit the window within the display’s work area. Preserve the active tab, tab selection and running sessions. Press **Esc** to cancel and leave the original layout intact.
 
 **Verification.** Open two windows. In the first, set up two panes, open three tabs in one pane and activate the middle tab. Drag that pane outside, over the second window and back out. The full window should give way to the miniature and then reappear. Release outside. Only one new window should remain, with all three tabs in one pane and the middle tab active.
 
 - [x] Windows - 0.6.3, `detach_pane_after_crossing_another_window` preserved all three tabs, the middle active tab and the selection after returning over a second window. Escape and edge docking passed. After both detaching and docking, the original SSH shell in a local Docker container accepted a command and returned the variable set before the move.
 - [x] Linux - 0.6.3, `detach_pane_after_crossing_another_window` passed under X11 in Docker. The preview followed the pointer, returned to a miniature and reopened. Escape and release both passed.
-- [ ] macOS - in 0.6.3, check that AppKit keeps mouse capture during the two-window drag above. Cancel with **Esc**, repeat and release outside. Check the middle tab, selection and live terminal.
+- [x] macOS - 0.6.3, AppKit captured the release outside the source window. Replaying the drag across the second window in GPUI switched the preview to a miniature and back. **Esc** restored the layout. Releasing near the lower-right corner kept the new window on screen. All three tabs, the active middle tab, the selection and the same local `sh` process survived detaching and docking.
 
 ### Place the file preview across the entire opposite side
 

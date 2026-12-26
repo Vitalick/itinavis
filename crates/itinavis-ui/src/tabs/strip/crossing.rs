@@ -187,11 +187,11 @@ impl Workspace {
         } else {
             Release::Here
         };
-        let preview = if here && matches!(drop, Release::Outside(_)) {
+        let preview = if here && let Release::Outside(position) = drop {
             cx.global::<DockDrag>()
                 .badge
                 .upgrade()
-                .and_then(|badge| badge.update(cx, |b, _| b.detach.take()?.handle()))
+                .and_then(|badge| badge.update(cx, |b, cx| b.detach.take()?.release(position, cx)))
         } else {
             None
         };
@@ -206,7 +206,9 @@ impl Workspace {
                         self.drop_into_preview(source, handle, win, cx);
                     } else {
                         let position = pos.map(|pos| {
-                            pos.at(pos.initial_grab(win.rem_size(), self.settings.tab_bar.bottom))
+                            pos.released_at(
+                                pos.initial_grab(win.rem_size(), self.settings.tab_bar.bottom),
+                            )
                         });
                         self.new_window_at(Some(source), position, win, cx);
                     }

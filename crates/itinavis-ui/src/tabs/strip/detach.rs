@@ -14,6 +14,25 @@ impl Detach {
         self.handle.get()
     }
 
+    pub(super) fn release(
+        &self,
+        position: Option<windows::DesktopDrop>,
+        cx: &mut App,
+    ) -> Option<AnyWindowHandle> {
+        let window = self.handle()?;
+        if let Some(position) = position {
+            window
+                .update(cx, |_, win, _| {
+                    self.motion.place(
+                        win,
+                        position.released_origin(self.grab.get(), win.bounds().size),
+                    );
+                })
+                .ok()?;
+        }
+        Some(window)
+    }
+
     fn follow(&self, cx: &mut App) {
         if let Some(window) = self.handle.get() {
             let _ = window.update(cx, |_, win, _| {
@@ -69,7 +88,7 @@ impl Badge {
         };
         let grab =
             position.initial_grab(win.rem_size(), workspace.read(cx).settings.tab_bar.bottom);
-        let (bounds, display) = position.at(grab);
+        let (bounds, display) = position.preview_at(grab);
         let state = Rc::new(Detach {
             handle: Cell::new(None),
             pointer: Cell::new(position.pointer),

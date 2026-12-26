@@ -192,21 +192,24 @@ impl Target {
 #[derive(Clone, Copy)]
 pub(in crate::tabs) struct DesktopDrop {
     pub(in crate::tabs) pointer: Point<Pixels>,
-    size: Size<Pixels>,
+    area: Bounds<Pixels>,
     display: DisplayId,
 }
 
 impl DesktopDrop {
     fn new(screen: &dyn PlatformDisplay, pointer: Point<Pixels>) -> Self {
-        let area = screen.visible_bounds();
         Self {
             pointer,
-            size: size(
-                px(1060.).min(area.size.width),
-                px(700.).min(area.size.height),
-            ),
+            area: screen.visible_bounds(),
             display: screen.id(),
         }
+    }
+
+    fn window_size(self) -> Size<Pixels> {
+        size(
+            px(1060.).min(self.area.size.width),
+            px(700.).min(self.area.size.height),
+        )
     }
 
     // The preview refines this estimate using the actual tab after its first layout.
@@ -214,17 +217,34 @@ impl DesktopDrop {
         point(
             rem * 10.,
             if bottom {
-                self.size.height - rem * 6.
+                self.window_size().height - rem * 6.
             } else {
                 rem * 3.5
             },
         )
     }
 
-    pub(in crate::tabs) fn at(self, grab: Point<Pixels>) -> (WindowBounds, DisplayId) {
-        // Clamping the whole frame to the screen pulls the tab away from
-        // the pointer near the right and bottom edges.
-        let bounds = Bounds::new(self.pointer - grab, self.size);
+    pub(in crate::tabs) fn preview_at(self, grab: Point<Pixels>) -> (WindowBounds, DisplayId) {
+        // Keep the grip under the pointer until the button is released.
+        let bounds = Bounds::new(self.pointer - grab, self.window_size());
+        (WindowBounds::Windowed(bounds), self.display)
+    }
+
+    pub(in crate::tabs) fn released_origin(
+        self,
+        grab: Point<Pixels>,
+        frame: Size<Pixels>,
+    ) -> Point<Pixels> {
+        let last = point(
+            (self.area.right() - frame.width).max(self.area.left()),
+            (self.area.bottom() - frame.height).max(self.area.top()),
+        );
+        (self.pointer - grab).clamp(&self.area.origin, &last)
+    }
+
+    pub(in crate::tabs) fn released_at(self, grab: Point<Pixels>) -> (WindowBounds, DisplayId) {
+        let size = self.window_size();
+        let bounds = Bounds::new(self.released_origin(grab, size), size);
         (WindowBounds::Windowed(bounds), self.display)
     }
 }
@@ -299,5 +319,49 @@ impl Release {
                 .or_else(|| win.display(cx))
                 .map(|d| DesktopDrop::new(d.as_ref(), cursor)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bounds, DesktopDrop, DisplayId, point, px, size};
+
+    #[test]
+    fn only_the_released_window_stays_within_the_work_area() {
+        let drop = DesktopDrop {
+            pointer: point(px(-8.), px(910.)),
+            area: Bounds::new(point(px(-1600.), px(32.)), size(px(1600.), px(900.))),
+            display: DisplayId::new(1),
+        };
+        let grab = point(px(48.), px(52.));
+        let preview = drop.preview_at(grab).0.get_bounds();
+        assert_eq!(preview.origin + grab, drop.pointer);
+        assert_eq!(
+            drop.released_at(grab).0.get_bounds().bottom_right(),
+            drop.area.bottom_right()
+        );
+        assert_eq!(
+            drop.released_origin(grab, size(px(760.), px(480.))),
+            point(px(-760.), px(452.))
+        );
+    }
+
+    #[test]
+    fn releasing_a_bottom_strip_near_the_top_keeps_the_title_bar_visible() {
+        let mut drop = DesktopDrop {
+            pointer: point(px(50.), px(72.)),
+            area: Bounds::new(point(px(24.), px(40.)), size(px(1440.), px(860.))),
+            display: DisplayId::new(1),
+        };
+        let grab = drop.initial_grab(px(16.), true);
+        assert_eq!(
+            drop.released_at(grab).0.get_bounds().origin,
+            drop.area.origin
+        );
+        drop.pointer = point(px(300.), px(750.));
+        assert_eq!(
+            drop.released_at(grab).0.get_bounds(),
+            drop.preview_at(grab).0.get_bounds()
+        );
     }
 }
