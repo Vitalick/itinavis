@@ -4,7 +4,7 @@ use crate::controls::{Checkbox, Radio, RadioGroup};
 use gpui_kit::component::tooltip::Tooltip;
 use itinavis_cli::{Change, Mode, Plan, Reason, Side, SyncOptions};
 
-struct Form {
+struct SyncForm {
     owner: WeakEntity<Workspace>,
     roots: [Location; 2],
     titles: [String; 2],
@@ -17,7 +17,7 @@ struct Form {
     error: Option<String>,
     confirmed: bool,
 }
-impl Drop for Form {
+impl Drop for SyncForm {
     fn drop(&mut self) {
         self.progress.cancel();
     }
@@ -47,7 +47,7 @@ impl Workspace {
         };
         let titles = roots.each_ref().map(|root| self.describe(root, cx));
         let owner = cx.weak_entity();
-        let form = cx.new(|cx: &mut Context<Form>| {
+        let form = cx.new(|cx: &mut Context<SyncForm>| {
             let include =
                 cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.include")));
             let exclude =
@@ -60,7 +60,7 @@ impl Workspace {
                 })
                 .detach();
             }
-            Form {
+            SyncForm {
                 owner,
                 roots,
                 titles,
@@ -142,7 +142,7 @@ fn reason_label(reason: Reason) -> String {
     })
 }
 
-impl Form {
+impl SyncForm {
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.progress.cancel();
         self.busy = false;
@@ -304,7 +304,7 @@ fn dangerous(plan: &Plan) -> bool {
         .any(|r| r.action.deletes() || r.action.replaces())
 }
 
-impl Render for Form {
+impl Render for SyncForm {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let modes = [
             Mode::Push,

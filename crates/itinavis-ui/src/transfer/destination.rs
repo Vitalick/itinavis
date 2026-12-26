@@ -177,7 +177,7 @@ impl Workspace {
         self.transfers.highlight = Some(choices[0].target.tab);
         let owner = cx.weak_entity();
         let focus = cx.focus_handle();
-        let view = cx.new(|_| Picker {
+        let view = cx.new(|_| DestinationPicker {
             choices,
             owner: owner.clone(),
             source: self.active,
@@ -213,7 +213,7 @@ struct Choice {
     title: String,
 }
 
-struct Picker {
+struct DestinationPicker {
     choices: Vec<Choice>,
     owner: WeakEntity<Workspace>,
     source: TabId,
@@ -223,7 +223,7 @@ struct Picker {
     scroll: ScrollHandle,
 }
 
-impl Picker {
+impl DestinationPicker {
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
         self.selected = index;
         self.scroll.scroll_to_item(index);
@@ -319,7 +319,7 @@ impl Picker {
     }
 }
 
-impl Render for Picker {
+impl Render for DestinationPicker {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("transfer-target-picker")

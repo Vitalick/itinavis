@@ -9,6 +9,7 @@ mod dialog;
 mod exit;
 mod recovery;
 mod scheduling;
+mod sound;
 mod sync;
 use gpui_kit::component::{
     notification::{Notification, NotificationType},
@@ -20,6 +21,9 @@ use itinavis_files::{
 };
 use itinavis_files_ui::format_size;
 use scheduling::Priority;
+#[cfg(test)]
+pub(crate) use sound::SIGNAL_COUNT;
+pub(crate) use sound::{signal, terminal_bell};
 use std::{
     io,
     sync::Weak,
@@ -50,7 +54,7 @@ pub(super) struct Transfers {
     recovery: recovery::Recovery,
     next_id: usize,
     jobs: Vec<Operation>,
-    open: bool,
+    show_operations_panel: bool,
     selected: Option<usize>,
     scroll: ScrollHandle,
     ticker: Option<Task<()>>,
@@ -380,31 +384,6 @@ impl Operation {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    pub(crate) static SIGNAL_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-pub(super) fn signal(enabled: bool) {
-    if !enabled {
-        return;
-    }
-    #[cfg(test)]
-    SIGNAL_COUNT.set(SIGNAL_COUNT.get() + 1);
-    #[cfg(all(windows, not(test)))]
-    // SAFETY: this asks Windows to play a standard system notification sound.
-    unsafe {
-        windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(0);
-    }
-    #[cfg(all(not(windows), not(test)))]
-    {
-        use std::io::IsTerminal;
-        if std::io::stderr().is_terminal() {
-            eprint!("\x07");
-        }
-    }
-}
-
 impl Drop for Transfers {
     fn drop(&mut self) {
         for job in &self.jobs {
@@ -448,7 +427,7 @@ impl Transfers {
 
     fn reveal(&mut self, id: usize) {
         if let Some(index) = self.ordered().iter().position(|job| job.id == id) {
-            self.open = true;
+            self.show_operations_panel = true;
             self.selected = Some(id);
             self.scroll
                 .scroll_to_top_of_item(index + self.recovery.row_count());
@@ -778,7 +757,7 @@ impl Workspace {
     }
 
     pub(super) fn toggle_transfers(&mut self, cx: &mut Context<Self>) {
-        self.transfers.open = !self.transfers.open;
+        self.transfers.show_operations_panel = !self.transfers.show_operations_panel;
         self.transfers.selected = None;
         cx.notify();
     }
@@ -798,8 +777,8 @@ impl Workspace {
             .size_6()
             .p_0()
             .ghost()
-            .selected(self.transfers.open)
-            .toggled(self.transfers.open)
+            .selected(self.transfers.show_operations_panel)
+            .toggled(self.transfers.show_operations_panel)
             .accessibility_label(label("transfer.title"))
             .tooltip(format!(
                 "{}  {}",
@@ -886,7 +865,7 @@ impl Workspace {
     }
 
     pub(super) fn operations_panel(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        if !self.transfers.open {
+        if !self.transfers.show_operations_panel {
             return None;
         }
         let jobs = &self.transfers.jobs;
@@ -1172,7 +1151,7 @@ impl Workspace {
 
     pub(super) fn dismiss_operations(&mut self) -> bool {
         self.transfers.selected = None;
-        std::mem::take(&mut self.transfers.open)
+        std::mem::take(&mut self.transfers.show_operations_panel)
     }
 }
 
@@ -1181,11 +1160,11 @@ fn same_folder(a: &Location, b: &Location) -> bool {
         return false;
     }
     let (a_path, b_path) = (a.storage_path(), b.storage_path());
-    a_path == b_path
-        || (cfg!(windows)
-            && !a.source.is_remote()
-            && !b.source.is_remote()
-            && a_path.as_os_str().eq_ignore_ascii_case(b_path.as_os_str()))
+    if a.source.is_remote() || b.source.is_remote() {
+        a_path == b_path
+    } else {
+        itinavis_files::same_local_path(&a_path, &b_path)
+    }
 }
 
 #[cfg(test)]

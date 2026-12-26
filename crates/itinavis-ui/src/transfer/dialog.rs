@@ -16,7 +16,7 @@ struct Destination {
     label: String,
 }
 
-struct Form {
+struct TransferForm {
     owner: WeakEntity<Workspace>,
     source: Location,
     source_name: String,
@@ -43,7 +43,7 @@ struct Form {
     error: Option<String>,
 }
 
-impl Drop for Form {
+impl Drop for TransferForm {
     fn drop(&mut self) {
         self.scan.cancel();
     }
@@ -72,7 +72,7 @@ fn detail(id: &'static str, text: String) -> impl IntoElement {
         .tooltip(move |win, cx| Tooltip::new(text.clone()).build(win, cx))
 }
 
-impl Form {
+impl TransferForm {
     fn scan(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
         let progress = self.scan.clone();
@@ -498,7 +498,7 @@ impl Form {
     }
 }
 
-impl Render for Form {
+impl Render for TransferForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entries = self
             .plan
@@ -665,16 +665,12 @@ impl Workspace {
         self.transfer_dialog(TaskAction::Copy, win, cx);
     }
 
-    pub(crate) fn confirm_file(&mut self, delete: bool, win: &mut Window, cx: &mut Context<Self>) {
-        self.transfer_dialog(
-            if delete {
-                TaskAction::Delete
-            } else {
-                TaskAction::Move
-            },
-            win,
-            cx,
-        );
+    pub(crate) fn confirm_move(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.transfer_dialog(TaskAction::Move, win, cx);
+    }
+
+    pub(crate) fn confirm_delete(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.transfer_dialog(TaskAction::Delete, win, cx);
     }
 
     pub(crate) fn transfer_source_name(
@@ -941,7 +937,7 @@ impl Workspace {
         let owner = cx.weak_entity();
         let confirm_focus = matches!(action, TaskAction::Copy | TaskAction::Delete)
             .then(|| cx.focus_handle().tab_stop(true));
-        let form = cx.new(|cx: &mut Context<Form>| {
+        let form = cx.new(|cx: &mut Context<TransferForm>| {
             for input in [&path, &name] {
                 cx.subscribe(input, |form, _, event, cx| {
                     if matches!(event, InputEvent::Change) {
@@ -953,7 +949,7 @@ impl Workspace {
                 })
                 .detach();
             }
-            Form {
+            TransferForm {
                 owner,
                 recycle: source.source.can_recycle(),
                 source,

@@ -194,10 +194,10 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
             job.summary()
                 .contains(&format!("{} 1 ", label("transfer.actions.copied")))
         );
-        assert!(!view.transfers.open);
+        assert!(!view.transfers.show_operations_panel);
         win.click(("transfer-details", 0usize), cx);
         let transfers = &workspace.read(cx).transfers;
-        assert!(transfers.open);
+        assert!(transfers.show_operations_panel);
         assert_eq!(transfers.selected, Some(0));
         win.render_frame(cx);
         assert!(win.find("tx-log-title").visible());
@@ -287,7 +287,7 @@ async fn nested_copy_shows_batch_and_current_file_before_opening_transfers(
     });
     cx.update_window(window, |_, win, cx| {
         let state = workspace.read(cx);
-        assert!(!state.transfers.open);
+        assert!(!state.transfers.show_operations_panel);
         let progress = &state.transfers.jobs[0].progress;
         assert_eq!(progress.bytes(), (3, Some(6)));
         let name = progress.stats().current;
@@ -563,7 +563,7 @@ async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered
     });
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(w.read(cx).transfers.open);
+        assert!(w.read(cx).transfers.show_operations_panel);
         win.press("ctrl-j", cx);
         win.press("ctrl-t", cx);
     })
@@ -602,7 +602,7 @@ async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_ne!(w.read(cx).active, 0);
-        if !w.read(cx).transfers.open {
+        if !w.read(cx).transfers.show_operations_panel {
             win.press("ctrl-j", cx);
         }
         win.render_frame(cx);
@@ -676,7 +676,7 @@ async fn three_panes_skip_terminals_and_pick_a_destination_before_review(cx: &mu
             w.files.get_mut(&right_id).unwrap().terminal_tab = true;
             assert_eq!(w.destination(cx).unwrap().path, left.path);
             assert_eq!(w.transfer_direction(cx), Some("←"));
-            w.confirm_file(false, win, cx);
+            w.confirm_move(win, cx);
             w.files.get_mut(&right_id).unwrap().terminal_tab = false;
         });
         win.render_frame(cx);
@@ -1201,7 +1201,7 @@ async fn exit_keeps_question_on_cancel_and_waits_for_workers(cx: &mut TestAppCon
                 assert!(transfers.jobs[0].progress.waiting());
                 assert!(transfers.jobs[1].progress.paused());
                 if choice == "exit-review" {
-                    assert!(transfers.open && transfers.selected == Some(0));
+                    assert!(transfers.show_operations_panel && transfers.selected == Some(0));
                     assert!(!win.has_active_dialog(cx));
                 } else {
                     assert!(win.find("transfer.conflict.replace").visible());

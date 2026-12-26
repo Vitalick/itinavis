@@ -378,7 +378,7 @@ impl Workspace {
         if let Some(dialog) = self.transfers.decision.take() {
             win.close_dialog_by_id(dialog, cx);
         }
-        self.transfers.open = true;
+        self.transfers.show_operations_panel = true;
         if let Some(job) = self
             .transfers
             .jobs

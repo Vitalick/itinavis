@@ -22,7 +22,7 @@ fn version(entry: &Entry) -> String {
     format!("{size} · {time}")
 }
 
-struct Prompt {
+struct TransferDecisionPrompt {
     route: String,
     remote: bool,
     owner: WeakEntity<Workspace>,
@@ -34,7 +34,7 @@ struct Prompt {
     invalid: bool,
 }
 
-impl Prompt {
+impl TransferDecisionPrompt {
     fn choose(&mut self, choice: Decision, win: &mut Window, cx: &mut Context<Self>) {
         let choice = match choice {
             Decision::Rename(_) => {
@@ -80,7 +80,7 @@ impl Prompt {
     }
 }
 
-impl Render for Prompt {
+impl Render for TransferDecisionPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let q = &self.question;
         let reason = match q.issue {
@@ -219,7 +219,7 @@ impl Workspace {
         let folder = cx.new(|cx| {
             InputState::new(win, cx).placeholder(label("transfer.conflict.other_folder"))
         });
-        let prompt = cx.new(|_| Prompt {
+        let prompt = cx.new(|_| TransferDecisionPrompt {
             remote: job
                 .endpoints
                 .last()

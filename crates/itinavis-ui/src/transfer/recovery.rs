@@ -63,7 +63,7 @@ impl Workspace {
                         for ticket in list {
                             tx.recovery.waiting.insert(tx.next_id, ticket);
                             tx.next_id += 1;
-                            tx.open = true;
+                            tx.show_operations_panel = true;
                         }
                         if invalid > 0 {
                             tx.recovery.error = Some(format!(
