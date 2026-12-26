@@ -3,10 +3,10 @@
 mod addon;
 mod bridge;
 pub mod client;
-#[cfg(windows)]
 pub mod compat;
 #[doc(hidden)]
 pub use bridge::{HostQuery, install_bridge};
+use compat::{Host, PluginHost};
 #[path = "../../../sdk/native/import.rs"]
 pub mod import;
 #[path = "../../../sdk/native/ini.rs"]
@@ -66,7 +66,7 @@ impl Plugin {
     }
 
     fn supported(self) -> bool {
-        !matches!(self, Self::Pdf | Self::Compat) || cfg!(windows)
+        !matches!(self, Self::Pdf | Self::Compat) || compat::supported()
     }
 
     fn routes(self, op: u32, route: &str) -> bool {
@@ -413,12 +413,7 @@ impl Registry {
         let Ok(relative) = path.strip_prefix(&self.directory) else {
             return true;
         };
-        #[cfg(windows)]
-        if path
-            .extension()
-            .and_then(|v| v.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("wlx") || s.eq_ignore_ascii_case("wlx64"))
-        {
+        if Host::is_legacy_viewer(path) {
             return self
                 .addons
                 .iter()

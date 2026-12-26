@@ -1,5 +1,6 @@
 //! Executable providers use versioned JSON requests. Discovery reads manifests
 //! only. Installing a provider is a trust decision, not a sandbox boundary.
+use super::compat::{Host, PluginHost};
 use super::{Entry, Metadata, Plugin, Setting, metadata::Translations};
 #[path = "../../../sdk/itinavis-viewer-sdk/src/languages.rs"]
 mod languages;
@@ -48,7 +49,7 @@ fn identifier(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn regular(path: &Path) -> bool {
+pub(super) fn regular(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
 
@@ -125,7 +126,7 @@ impl Addon {
             addon.title = addon.name.get("en").unwrap_or(&addon.id).clone();
         }
         if !name.is_empty() {
-            addon.resolve_program(path)?;
+            Host::resolve_program(path, &mut addon.program)?;
         }
         // Legacy viewer IDs are reserved even when the previous flat binary
         // has been removed. An unrelated manifest must not claim their state.
@@ -155,35 +156,6 @@ impl Addon {
         Ok((addon, kind))
     }
 
-    fn resolve_program(&mut self, path: &Path) -> Result<(), &'static str> {
-        if cfg!(windows) {
-            if self.program.extension().is_none() {
-                self.program.set_extension("exe");
-            }
-            if self.program.extension() != Some(std::ffi::OsStr::new("exe")) {
-                return Err("invalid");
-            }
-        }
-        self.program = path.join(&self.program);
-        if !regular(&self.program) {
-            return Err("missing");
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if fs::metadata(&self.program)
-                .map_err(|_| "invalid")?
-                .permissions()
-                .mode()
-                & 0o111
-                == 0
-            {
-                return Err("invalid");
-            }
-        }
-        Ok(())
-    }
-
     /// Static aliases and providers embedded in another tool have no menu command.
     pub fn can_launch(&self) -> bool {
         !self.program.as_os_str().is_empty() && self.adapter.as_deref() != Some("size-map")
@@ -208,14 +180,7 @@ impl Addon {
         input.write_all(&bytes)?;
         input.rewind()?;
         let mut output = tempfile::tempfile()?;
-        #[cfg(windows)]
-        let mut command = super::compat::command(self)?;
-        #[cfg(not(windows))]
-        let mut command = {
-            let mut command = super::helper_command(&self.program);
-            command.arg("itinavis-plugin-v1");
-            command
-        };
+        let mut command = Host::command(self)?;
         let mut child = command
             .current_dir(self.program.parent().unwrap())
             .stdin(input)
@@ -334,8 +299,7 @@ pub(super) fn discover(
         }
         entries.push(entry);
     }
-    #[cfg(windows)]
-    super::compat::discover(directory, disabled, entries, &mut addons);
+    Host::discover(directory, disabled, entries, &mut addons);
     let mut ready: BTreeSet<_> = entries
         .iter()
         .filter(|e| e.enabled)
