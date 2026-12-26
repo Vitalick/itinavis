@@ -52,37 +52,6 @@ impl Launch {
     }
 }
 
-pub(in crate::terminal) fn powershell_path(path: &str) -> Option<PathBuf> {
-    #[cfg(windows)]
-    if path.starts_with(r"\\") && !path.contains(char::is_control) {
-        use std::path::{Component, Prefix};
-        let mut parts = Path::new(path).components();
-        if let Some(Component::Prefix(prefix)) = parts.next()
-            && let Prefix::UNC(server, share) = prefix.kind()
-            && !server.is_empty()
-            && !share.is_empty()
-            && !path.split(['/', '\\']).any(|s| matches!(s, "." | ".."))
-        {
-            // Only used after an explicit confirmation, never for auto-follow.
-            return Some(path.into());
-        }
-        return None;
-    }
-    reported_path(path)
-}
-
-pub(in crate::terminal) fn wsl_path(path: &str) -> Option<PathBuf> {
-    // Map only explicit Windows drive mounts. Never treat a Linux root as a
-    // path on the current Windows drive or guess a distribution/network share.
-    let path = path.strip_prefix("/mnt/")?;
-    let (drive, tail) = path.split_once('/').unwrap_or((path, ""));
-    if drive.len() != 1 || !drive.as_bytes()[0].is_ascii_alphabetic() || tail.contains(['\\', ':'])
-    {
-        return None;
-    }
-    reported_path(&format!("{}:/{tail}", drive.to_ascii_uppercase()))
-}
-
 #[cfg(all(test, windows))]
 mod tests {
     use super::{

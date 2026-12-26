@@ -15,7 +15,7 @@ pub(crate) use dispatch::{Dispatch, Library};
 mod font_size;
 mod frame;
 pub(crate) use font_size::FontSize;
-use font_size::Zoom;
+use font_size::{FONT, Zoom};
 mod output;
 mod paste;
 pub(super) use colors::scheme_label;
@@ -66,13 +66,6 @@ pub(super) fn bind_input_keys(cx: &mut App) {
     }
 }
 
-const FONT: &str = if cfg!(windows) {
-    "Consolas"
-} else if cfg!(target_os = "macos") {
-    "Menlo"
-} else {
-    "monospace"
-};
 const FONT_SAMPLE: &str = "0O 1Il Aa {} ->";
 
 #[derive(Clone, Default)]
@@ -1289,17 +1282,11 @@ impl Render for Shell {
                         )
                     })
                     .item(
-                        shortcut_item(
-                            "common.copy",
-                            if cfg!(target_os = "macos") {
-                                "Ctrl+C"
-                            } else {
-                                "Ctrl+Shift+C"
+                        shortcut_item("common.copy", clipboard::COPY_SHORTCUT).on_click(
+                            move |_, _, cx| {
+                                let _ = copy.update(cx, |s, cx| s.copy(CopyMode::Normal, cx));
                             },
-                        )
-                        .on_click(move |_, _, cx| {
-                            let _ = copy.update(cx, |s, cx| s.copy(CopyMode::Normal, cx));
-                        }),
+                        ),
                     )
                     .item(
                         shortcut_item("terminal.history.block_copy", "Ctrl+Shift+B")
@@ -1327,21 +1314,15 @@ impl Render for Shell {
                         }))
                     })
                     .item(
-                        shortcut_item(
-                            "terminal.paste.title",
-                            if cfg!(target_os = "macos") {
-                                "Ctrl+V"
-                            } else {
-                                "Ctrl+Shift+V"
+                        shortcut_item("terminal.paste.title", clipboard::PASTE_SHORTCUT).on_click(
+                            move |_, win, cx| {
+                                // Dismiss the popup before recording the dialog's return focus.
+                                let paste = paste.clone();
+                                win.defer(cx, move |win, cx| {
+                                    let _ = paste.update(cx, |s, cx| s.paste(win, cx));
+                                });
                             },
-                        )
-                        .on_click(move |_, win, cx| {
-                            // Dismiss the popup before recording the dialog's return focus.
-                            let paste = paste.clone();
-                            win.defer(cx, move |win, cx| {
-                                let _ = paste.update(cx, |s, cx| s.paste(win, cx));
-                            });
-                        }),
+                        ),
                     );
                 let shell = menu_owner.clone();
                 let encodings = workspace

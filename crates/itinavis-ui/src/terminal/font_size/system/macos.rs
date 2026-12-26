@@ -7,6 +7,8 @@ use objc2_foundation::{
 pub(super) struct Platform;
 
 impl super::TerminalFont for Platform {
+    const FAMILY: &'static str = "Menlo";
+
     fn default_size(&self) -> Option<f64> {
         let domain = NSUserDefaults::standardUserDefaults()
             .persistentDomainForName(ns_string!("com.apple.Terminal"))?;

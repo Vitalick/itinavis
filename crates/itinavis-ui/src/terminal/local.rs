@@ -11,7 +11,10 @@ use itinavis_ui_components::Textarea;
 use std::{cell::OnceCell, io, rc::Rc};
 
 mod integration;
-pub(super) use integration::{is_powershell, powershell_path, wsl_path};
+pub(super) use integration::is_powershell;
+mod paths;
+pub(crate) use paths::network_path;
+pub(super) use paths::{powershell_path, query_path, reported_path, wsl_path};
 mod shells;
 use shells::programs;
 
@@ -67,42 +70,9 @@ impl Launch {
             {
                 Some(format!("cd /d \"{path}\"\r").into_bytes())
             }
-            "bash" | "sh" | "zsh" if cfg!(unix) => change_dir(Path::new(path)),
+            "bash" | "sh" | "zsh" => paths::posix_change_dir(Path::new(path)),
             _ => None,
         }
-    }
-}
-
-/// Never turn terminal output into a request to an arbitrary network share.
-pub(super) fn reported_path(path: &str) -> Option<PathBuf> {
-    if path.chars().any(char::is_control)
-        || path.split(['/', '\\']).any(|s| matches!(s, "." | ".."))
-    {
-        return None;
-    }
-    #[cfg(windows)]
-    {
-        let path = path.strip_prefix('/').unwrap_or(path);
-        if !matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
-        {
-            return None;
-        }
-        Some(PathBuf::from(path.replace('/', "\\")))
-    }
-    #[cfg(not(windows))]
-    absolute(path)
-}
-
-pub(crate) fn network_path(path: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        !matches!(path.components().next(), Some(Component::Prefix(prefix))
-            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
-    }
-    #[cfg(not(windows))]
-    {
-        path.as_os_str().as_encoded_bytes().starts_with(b"//")
     }
 }
 
@@ -184,7 +154,7 @@ impl SelectItem for OptionName {
 }
 pub(super) type Choices = Entity<SelectState<Vec<OptionName>>>;
 
-struct Form {
+struct LocalTerminalForm {
     programs: Vec<(String, PathBuf)>,
     shell: Choices,
     emulation: Choices,
@@ -196,7 +166,7 @@ struct Form {
     invalid: bool,
 }
 
-impl Form {
+impl LocalTerminalForm {
     fn new(
         programs: Vec<(String, PathBuf)>,
         defaults: Defaults,
@@ -283,7 +253,7 @@ impl Form {
     }
 }
 
-impl Render for Form {
+impl Render for LocalTerminalForm {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::scroll::ScrollableElement;
         let row = |key: &'static str, field: AnyElement| {
@@ -766,7 +736,7 @@ impl Workspace {
                     };
                     defaults.emulation = *emulation;
                 }
-                let form = cx.new(|cx| Form::new(items, defaults, &cwd, win, cx));
+                let form = cx.new(|cx| LocalTerminalForm::new(items, defaults, &cwd, win, cx));
                 let owner = cx.weak_entity();
                 win.open_alert_dialog(cx, move |dialog, win, _| {
                     let owner = owner.clone();
@@ -956,7 +926,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Defaults, PathBuf, reported_path};
+    use super::{Defaults, PathBuf};
 
     #[test]
     fn quick_launch_prefers_the_saved_shell_then_an_available_default() {
@@ -1005,24 +975,5 @@ mod tests {
                 .title(),
             title
         );
-    }
-    #[test]
-    fn rejects_network_or_relative_reports() {
-        for path in [
-            "../fake",
-            "//server/share",
-            r"\\server\share",
-            "C:/../etc",
-            "/tmp/file\r",
-        ] {
-            assert!(reported_path(path).is_none());
-        }
-        #[cfg(windows)]
-        assert_eq!(
-            reported_path("/C:/work/a b"),
-            Some(PathBuf::from(r"C:\work\a b"))
-        );
-        #[cfg(unix)]
-        assert_eq!(reported_path("/work/a b"), Some(PathBuf::from("/work/a b")));
     }
 }

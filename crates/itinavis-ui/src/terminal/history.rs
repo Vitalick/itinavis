@@ -9,13 +9,13 @@ pub(super) struct Search {
     task: Option<Task<()>>,
 }
 
-struct Form {
+struct HistorySearchForm {
     input: Entity<InputState>,
     pattern: bool,
     case_sensitive: bool,
 }
 
-impl Render for Form {
+impl Render for HistorySearchForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
@@ -57,7 +57,7 @@ impl Shell {
         }
         let query = &self.search.query;
         let input = cx.new(|cx| InputState::new(win, cx).default_value(query.text.clone()));
-        let form = cx.new(|_| Form {
+        let form = cx.new(|_| HistorySearchForm {
             input: input.clone(),
             pattern: query.pattern,
             case_sensitive: query.case_sensitive,

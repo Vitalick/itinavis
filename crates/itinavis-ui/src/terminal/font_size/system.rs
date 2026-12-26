@@ -2,16 +2,26 @@ use super::FontSize;
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(target_os = "macos"))]
-mod unsupported;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod unix;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "macos")]
 use macos::Platform;
-#[cfg(not(target_os = "macos"))]
-use unsupported::Platform;
+#[cfg(not(any(windows, target_os = "macos")))]
+use unix::Platform;
+#[cfg(windows)]
+use windows::Platform;
+
+pub(in crate::terminal) const FONT: &str = Platform::FAMILY;
 
 trait TerminalFont {
-    fn default_size(&self) -> Option<f64>;
+    const FAMILY: &'static str;
+
+    fn default_size(&self) -> Option<f64> {
+        None
+    }
 }
 
 fn resolve(source: &impl TerminalFont) -> u16 {
@@ -33,6 +43,8 @@ mod tests {
     use super::*;
     struct Source(Option<f64>);
     impl TerminalFont for Source {
+        const FAMILY: &'static str = "monospace";
+
         fn default_size(&self) -> Option<f64> {
             self.0
         }

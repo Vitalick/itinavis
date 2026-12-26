@@ -44,12 +44,7 @@ impl Query {
         } else if dir.wsl {
             local::wsl_path(raw)
         } else if dir.local {
-            // MSYS and Git Bash use /c/path, WSL uses /mnt/c/path.
-            #[cfg(windows)]
-            if raw.starts_with('/') && !raw.starts_with("//") {
-                return local::wsl_path(&format!("/mnt{raw}"));
-            }
-            local::reported_path(raw)
+            local::query_path(raw)
         } else {
             absolute(raw)
         }

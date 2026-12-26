@@ -1,6 +1,7 @@
 mod system;
 use super::*;
 use gpui_kit::component::menu::PopupMenu;
+pub(super) use system::FONT;
 
 /// Keep the tab override separate so Reset always sees the latest settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

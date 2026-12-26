@@ -5,6 +5,15 @@ use gpui_kit::component::menu::PopupMenu;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+trait JournalPermissions {
+    fn journal_permissions(&mut self);
+}
+
 const PART_BYTES: usize = 8 * 1024 * 1024;
 const PARTS: u8 = 5;
 
@@ -19,11 +28,7 @@ enum Mode {
 fn create(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
+    options.journal_permissions();
     options.open(path)
 }
 

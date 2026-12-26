@@ -4,6 +4,8 @@ pub(super) struct Platform;
 
 impl super::StyledClipboard for Platform {
     const AVAILABLE: bool = true;
+    const COPY_SHORTCUT: &'static str = "Ctrl+C";
+    const PASTE_SHORTCUT: &'static str = "Ctrl+V";
     fn write(text: &str, html: &str) -> bool {
         write(&NSPasteboard::generalPasteboard(), text, html)
     }

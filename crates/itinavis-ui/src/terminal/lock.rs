@@ -47,7 +47,7 @@ struct Target {
     guard: Option<Arc<Guard>>,
 }
 
-struct Form {
+struct TerminalLockForm {
     password: Entity<InputState>,
     repeat: Entity<InputState>,
     targets: Vec<Target>,
@@ -57,7 +57,7 @@ struct Form {
     failed: bool,
 }
 
-impl Form {
+impl TerminalLockForm {
     fn submit(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -145,7 +145,7 @@ impl Form {
     }
 }
 
-impl Render for Form {
+impl Render for TerminalLockForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let locking = self.targets[0].guard.is_none();
         div()
@@ -237,7 +237,7 @@ impl Workspace {
             return;
         }
         let owner = cx.weak_entity();
-        let form = cx.new(|cx| Form {
+        let form = cx.new(|cx| TerminalLockForm {
             owner,
             targets,
             dialog: None,

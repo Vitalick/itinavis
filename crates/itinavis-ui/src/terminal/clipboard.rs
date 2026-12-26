@@ -14,8 +14,13 @@ use unsupported::Platform;
 
 trait StyledClipboard {
     const AVAILABLE: bool;
+    const COPY_SHORTCUT: &'static str;
+    const PASTE_SHORTCUT: &'static str;
     fn write(text: &str, html: &str) -> bool;
 }
+
+pub(super) const COPY_SHORTCUT: &str = Platform::COPY_SHORTCUT;
+pub(super) const PASTE_SHORTCUT: &str = Platform::PASTE_SHORTCUT;
 
 pub(super) fn supported() -> bool {
     Platform::AVAILABLE
