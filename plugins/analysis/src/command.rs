@@ -3,11 +3,9 @@
 use crate::map::export::{self, Bytes, Event, Export, Request, Source, Status, Summary};
 use crate::{Analyzer, FolderSize, Progress, Report, Scan};
 use itinavis_files::{Entry, Kind, Location};
-#[cfg(windows)]
-use itinavis_files::{FileSource, LocalFiles};
+
 use itinavis_plugins::{Plugin, native_symbol};
 use std::{
-    borrow::Cow,
     ffi::c_void,
     io,
     path::{Component, Path, PathBuf},
@@ -61,7 +59,7 @@ impl SizeCommand {
             .iter()
             .find(|a| a.program == program && a.adapter.as_deref() == Some("size-map"))
             .and_then(itinavis_plugins::Addon::settings_json);
-        let program = encoded(&program);
+        let program = export::encode_path(&program);
         let mut report = Report::default();
         let exported = receive(
             Source::Program(program.as_ref().into()),
@@ -73,21 +71,6 @@ impl SizeCommand {
         )?;
         Ok(exported.then_some(report))
     }
-}
-
-fn encoded(path: &Path) -> Cow<'_, [u8]> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        Cow::Owned(
-            path.as_os_str()
-                .encode_wide()
-                .flat_map(u16::to_le_bytes)
-                .collect(),
-        )
-    }
-    #[cfg(not(windows))]
-    Cow::Borrowed(path.as_os_str().as_encoded_bytes())
 }
 
 fn receive(
@@ -102,8 +85,8 @@ fn receive(
     // retains the module for the duration of this call.
     let run = unsafe { native_symbol::<Export>(Plugin::Analysis, export::EXPORT_SYMBOL) }
         .ok_or(io::ErrorKind::Unsupported)?;
-    let canonical = encoded(root);
-    let requested = encoded(requested);
+    let canonical = export::encode_path(root);
+    let requested = export::encode_path(requested);
     let mut sink = Snapshot {
         root,
         report,
@@ -280,11 +263,23 @@ impl Snapshot<'_> {
     }
 }
 
+#[cfg(not(windows))]
+mod portable;
+#[cfg(windows)]
+mod windows;
+#[cfg(not(windows))]
+use portable::Attributes;
+#[cfg(windows)]
+use windows::Attributes;
+
+trait ExportAttributes {
+    fn entry(&mut self, parent: &Path, path: PathBuf, kind: Kind, bytes: u64) -> Entry;
+}
+
 struct Parent {
     path: PathBuf,
     id: usize,
-    #[cfg(windows)]
-    attributes: Option<std::collections::HashMap<PathBuf, (bool, bool)>>,
+    attributes: Attributes,
 }
 
 impl Parent {
@@ -292,41 +287,12 @@ impl Parent {
         Self {
             path,
             id,
-            #[cfg(windows)]
-            attributes: None,
+            attributes: Default::default(),
         }
     }
 
     fn entry(&mut self, path: PathBuf, kind: Kind, bytes: u64) -> Entry {
-        #[cfg(not(windows))]
-        {
-            Entry::from_scan(path, kind, bytes)
-        }
-        #[cfg(windows)]
-        {
-            // Windows provides both visibility bits in a directory listing. Avoid
-            // opening a separate metadata handle for every row in the export.
-            let attributes = self.attributes.get_or_insert_with(|| {
-                if !matches!(LocalFiles.is_link(&self.path), Ok(false)) {
-                    return Default::default();
-                }
-                LocalFiles
-                    .list_tree(&self.path)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|entry| (entry.path, (entry.hidden, entry.system)))
-                    .collect()
-            });
-            let (hidden, system) = attributes.remove(&path).unwrap_or_default();
-            Entry {
-                path,
-                kind,
-                size: Some(bytes),
-                metadata: Default::default(),
-                hidden,
-                system,
-            }
-        }
+        self.attributes.entry(&self.path, path, kind, bytes)
     }
 }
 
@@ -481,7 +447,7 @@ mod tests {
         report: &mut Report,
         scan: &Scan,
     ) -> io::Result<()> {
-        let csv = encoded(path);
+        let csv = export::encode_path(path);
         let Progress {
             bytes,
             files,

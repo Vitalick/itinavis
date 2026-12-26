@@ -1,7 +1,41 @@
 //! Synchronous directory inventory ABI. The module either runs a configured
 //! helper or imports its existing CSV. The host builds the only snapshot
 //! directly from the ordered stream of rows.
-use std::ffi::c_void;
+use std::{
+    borrow::Cow,
+    ffi::c_void,
+    io,
+    path::{Path, PathBuf},
+};
+
+#[cfg(not(windows))]
+#[path = "analysis_export/portable.rs"]
+mod portable;
+#[cfg(windows)]
+#[path = "analysis_export/windows.rs"]
+mod windows;
+
+struct NativePath;
+
+trait ExportPath {
+    fn encode(path: &Path) -> Cow<'_, [u8]>;
+    fn decode(bytes: &[u8]) -> io::Result<PathBuf>;
+}
+
+/// Encode native file names for the synchronous inventory request.
+pub fn encode_path(path: &Path) -> Cow<'_, [u8]> {
+    NativePath::encode(path)
+}
+
+pub fn decode_path(bytes: &[u8]) -> io::Result<PathBuf> {
+    NativePath::decode(bytes)
+}
+
+#[test]
+fn export_path_preserves_names_outside_ascii() {
+    let path = Path::new("Данные/資料 𐐀.csv");
+    assert_eq!(decode_path(&encode_path(path)).unwrap(), path);
+}
 
 pub const EXPORT_SYMBOL: &[u8] = b"itinavis_analysis_export_v1\0";
 

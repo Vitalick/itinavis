@@ -113,44 +113,22 @@ fn path(input: Bytes) -> io::Result<PathBuf> {
     }
     // SAFETY: only called on the request's borrowed path buffers.
     let bytes = unsafe { std::slice::from_raw_parts(input.data, input.len) };
-    #[cfg(windows)]
-    {
-        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-        let (units, rest) = bytes.as_chunks::<2>();
-        if !rest.is_empty() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let wide = units
-            .iter()
-            .map(|&pair| u16::from_le_bytes(pair))
-            .collect::<Vec<_>>();
-        Ok(OsString::from_wide(&wide).into())
-    }
-    #[cfg(unix)]
-    {
-        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-        Ok(OsStr::from_bytes(bytes).into())
-    }
-    #[cfg(not(any(windows, unix)))]
-    Ok(std::str::from_utf8(bytes)
-        .map_err(|_| io::ErrorKind::InvalidInput)?
-        .into())
+    crate::export::decode_path(bytes)
+}
+
+#[cfg(not(windows))]
+mod portable;
+#[cfg(windows)]
+mod windows;
+
+struct Analyzer;
+
+trait AnalyzerCommand {
+    fn prepare(program: &Path) -> io::Result<Command>;
 }
 
 fn command(program: &Path, requested: &Path) -> io::Result<Command> {
-    let mut command = itinavis_plugins::client::helper_command(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        if !program
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    let mut command = Analyzer::prepare(program)?;
     command
         .args(["--no-gui", "--max-depth", "0", "--scan"])
         .arg(requested);
