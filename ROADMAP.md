@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project structure, terminal search and plugin SDK | [0.6.0](#060---project-refactoring) **CHECKING** · [0.6.1](#061---terminal-and-sidebar-navigation) |
+| 0.6.x | Project structure, search and plugin SDK | [0.6.0](#060---project-refactoring) **CHECKING** · [0.6.1](#061---search-and-navigation) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -41,18 +41,35 @@ Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspac
 - [ ] macOS - On 0.6.0, use an ejectable volume and disposable files. Check volume labels, icons, ejection, moving to Trash without overwriting an existing file, opening Trash and exchanging files with Finder. Check that AppKit menu states follow focus, the fullscreen shortcut works and a tab dropped into a second window lands at the pointer.
 - [ ] macOS - On 0.6.0, open a local terminal and a Unix socket, check input and shutdown, and verify the Menlo fallback, Terminal font size and system bell. These checks use macOS terminal services and AppKit.
 
-## 0.6.1 - Terminal and sidebar navigation
+## 0.6.1 - Search and navigation
+
+### A shared search bar for the terminal and text editor
+
+Open a compact bar above the active tab’s content so users can refine a query while reading the results.
+
+- Place four controls at the end of the search field in the following order — **Insert newline**, **Match case**, **Whole words** and **Regular expression**. Support multiline queries in both plain text and regex modes. Give the icons tooltips and accessible names.
+- Show the result count, previous and next arrows and a **Filter search results** menu beside the field. Highlight matches, distinguish the current one and scroll it into view. Distinguish an invalid expression from zero matches.
+- Allow users to search within the current selection. Keep the original search range as users move between matches.
 
 ### Search terminal output
 
 The terminal has no visible search field. **Find in terminal history** opens a dialog that closes after the first search. To find an earlier error, users need a way to refine the query and move between matches while reading the output.
 
-- Add a search button that opens a search bar in the active terminal tab. Search the visible screen and the lines still available in scrollback, including in local and SSH sessions.
-- Keep the query visible, highlight the current match and provide buttons for the previous and next matches. Show when there are no matches.
-- Preserve the context menu command, keyboard shortcuts, **Match case** and **Regular expression**.
+- Add a visible search button. Open the same bar from the existing context menu command and keyboard shortcut. Preserve the shortcuts for moving between matches.
+- Search the visible screen and the lines still available in scrollback in the active terminal tab, including local and SSH sessions. The filter switches between all output and the selection. Never show replacement controls in the terminal.
 - Keep the search text and navigation keys out of the shell. Closing search returns focus to the terminal and preserves the current input.
 
 **Verification.** Print the same message twice in one tab and scroll the first occurrence off screen. Open a second tab with the same message. Search in the first tab and check that navigation reaches both occurrences there and stays in that tab.
+
+### Find and replace in the text editor
+
+The editor currently separates plain text search from regular expressions. **Replace all by regex** treats replacement text literally, so users cannot reuse parts of a match.
+
+- Open the shared bar from the editor’s search commands. In addition to **Search in selection**, offer the following scopes for recognized languages — **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** and **Except comments and string literals**.
+- In an editable document, use the disclosure arrow to expand a second row. Place **Insert newline** and **Preserve case** at the end of the replacement field. Let users replace the current match, replace all matches in scope or exclude individual matches.
+- In regex mode, allow references to captured groups in the replacement. For example, replacing `(\w+), (\w+)` with `$2 $1` turns `Smith, Ana` into `Ana Smith`. In plain text mode, keep `$1` literal. Preserve empty replacements and undo.
+
+**Verification.** Select code containing the same text in a comment, a string literal and a variable name. Exclude comments and string literals, replace all and undo. Only the variable name inside the selection should change, and undo should restore the original text.
 
 ### Register sidebar sections through the plugin SDK
 
