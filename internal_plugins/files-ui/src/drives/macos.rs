@@ -324,7 +324,13 @@ impl DriveDesktop for FilePane {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drive, DriveKind, VolumeAction, busy, volume_actions};
+    use super::{Drive, DriveKind, VolumeAction, busy, volume_actions, volume_name};
+    use std::path::Path;
+
+    #[test]
+    fn startup_volume_has_a_display_name_even_without_a_mount_basename() {
+        assert!(volume_name(Path::new("/")).is_some_and(|name| !name.is_empty()));
+    }
 
     #[test]
     fn volume_commands_depend_on_the_actual_mount() {
@@ -353,9 +359,4 @@ mod tests {
         assert!(!busy("NSCocoaErrorDomain", -47));
         assert!(!busy("NSPOSIXErrorDomain", 13));
     }
-}
-
-#[::core::prelude::v1::test]
-fn startup_volume_has_a_display_name_even_without_a_mount_basename() {
-    assert!(volume_name(Path::new("/")).is_some_and(|name| !name.is_empty()));
 }
