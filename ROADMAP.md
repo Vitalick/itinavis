@@ -79,7 +79,7 @@ Clicking **Active** or **Visible** replaces any previous selection immediately a
 | Field | Inline controls |
 | --- | --- |
 | **Filter by name** (**Ctrl+F12**, **⌘F12** on Mac), **File name** and **Filter results** in **Find files** | **Match case**, **Exact match**, **Regular expression** |
-| **Text or byte pattern** in text mode, text editor and terminal search | **Match case**, **Whole words**, **Regular expression** and **Insert newline** |
+| **Text or byte pattern** in text mode, text preview, editor and terminal search | **Match case**, **Whole words**, **Regular expression** and **Insert newline** |
 
 Keep the existing shared **Match case** setting for names and text in **Find files**. In plain text, `*`, `?` and `+` are literal characters. Keep **Hex** and its byte syntax, including `??` for any byte. Leave the other search options and **Plugins** unchanged.
 
@@ -99,6 +99,33 @@ Replace **Partial match** with **Exact match**, off by default. With it off, tre
 With **Regular expression** on, disable **Exact match** and use the expression as entered. Only regex rules apply to `*`, `?` and `+`. Keep multiple masks and exclusions working. Map saved filters and search templates with **Partial match** on to **Exact match** off and vice versa.
 
 **Verification.** In **Filter results**, check both uses of the backslash. The name mask `C\+\+.txt` should match `C++.txt`. The Windows path mask `C:\logs\*.txt` should still match `C:\logs\report.txt`.
+
+### Make the top-right Find button follow the active pane
+
+The magnifying glass in the top-right corner currently opens **Find files** even while viewing or editing a document and is disabled in terminals. Give it the same search target as **Edit > Find**. Update the action, tooltip, shortcut and pressed state when the active pane, tab or document mode changes.
+
+| Active view | What **Find** opens |
+| --- | --- |
+| File list | **Find files** in the current folder |
+| Unlocked terminal | Search in that terminal’s output and scrollback |
+| **Preview** of a text file | Search in the text currently displayed, including a preview of an unsaved draft |
+| **Edit** | Search in the current document, including unsaved edits |
+
+For text searches, keep the top-right button and the local **Find** button in sync. Both stay pressed while Find is open and either can close it. Keep the dedicated **Find files** command and **Alt+F7** available wherever they work today. Preserve terminal shortcuts and keep locked output private.
+
+### Use the full search bar in text preview
+
+Add **Find** to the **Preview** toolbar. This button, the top-right magnifying glass and **Ctrl+F** (**⌘F** on Mac) should all open the same search bar used in the editor and terminal. Replace the limited preview search with the shared text controls, including **Regular expression**. Highlight matches, show the current match and total count, enable navigation in both directions and report invalid expressions. Keep preview read-only.
+
+### Toggle Find and Replace in the editor
+
+Keep **Find** and **Replace** on the editor toolbar and in **More** when space is tight. Remove the separate **Find regex** and **Replace all by regex** actions. Use **Regular expression** inside the search field for both modes. Keep **Replace** and **Replace all** inside the bar for applying changes to editable text.
+
+- Click **Find** to open just the search row or **Replace** to open both rows. Only the button for the current mode stays pressed. Opening replacement leaves the document unchanged.
+- Click the other button to switch modes without losing the query or its options. Clicking the pressed button again closes the entire bar.
+- Update the buttons when the user changes modes through menus, shortcuts or the arrow that expands or collapses the replacement row. Keep **×** and **Esc** available to close the bar and release both buttons.
+
+**Verification.** Add `item42` to an unsaved draft and switch to **Preview**. Open search with the top-right button, enable **Regular expression** and find `item[0-9]+`. The match should be highlighted in the preview without opening a file search tab. Close search using the preview toolbar. Return to **Edit** and click **Find**, **Replace**, then **Replace** again. The pressed state should move from **Find** to **Replace**, then clear as the entire bar closes. The draft should remain unchanged.
 
 ## 0.7.0 - Docker in the file manager
 
