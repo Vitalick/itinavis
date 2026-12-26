@@ -131,7 +131,7 @@ async fn terminal_search_selection_before_and_after_open(cx: &mut TestAppContext
             cx.update_window(t.window, |_, win, cx| {
                 win.render_frame(cx);
                 let bar = t.shell.read(cx).search.bar.as_ref().unwrap().read(cx);
-                assert_eq!(bar.source().selection, [0..16]);
+                assert_eq!(bar.source().selection, std::slice::from_ref(&(0..16)));
                 win.click("search-filter", cx);
                 win.render_frame(cx);
                 let mut menu = win.within("popup-menu");
@@ -159,7 +159,10 @@ async fn terminal_search_selection_before_and_after_open(cx: &mut TestAppContext
                             action == next,
                             "{action}"
                         );
-                        assert_eq!(bar.read(cx).source().selection, [0..16]);
+                        assert_eq!(
+                            bar.read(cx).source().selection,
+                            std::slice::from_ref(&(0..16))
+                        );
                     }
                 }
             })

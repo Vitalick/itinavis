@@ -1389,23 +1389,34 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
         .unwrap();
         cx.run_until_parked();
     };
-    // The F-key toolbar can disappear but the command strip stays anchored.
+    // The command strip stays above the enabled toolbar even when expanded.
     let mut baseline = None;
-    for (id, expanded) in [(0, false), (1, false), (1, true), (0, false)] {
+    for (id, expanded, buttons) in [
+        (0, false, true),
+        (1, false, true),
+        (1, true, true),
+        (1, true, false),
+        (0, false, true),
+    ] {
         cx.update_window(window, |_, win, cx| {
             workspace.update(cx, |w, cx| {
                 w.select_tab(id, win, cx);
                 w.expanded = expanded;
+                w.settings.buttons = buttons;
                 cx.notify();
             });
             win.render_frame(cx);
             let bounds = win.find("command-footer").bounds();
-            if expanded {
+            if buttons {
+                assert_eq!(bounds.bottom(), win.find("function-keys").bounds().top());
+            } else {
+                assert!(win.try_find("function-keys").is_none());
                 assert_eq!(bounds.bottom(), win.viewport_size().height);
+            }
+            if expanded {
                 assert_eq!(bounds.left(), gpui_kit::px(0.));
             } else {
                 assert_eq!(bounds.left(), win.find("workspace-rail").bounds().right());
-                assert_eq!(bounds.bottom(), win.find("function-keys").bounds().top());
                 assert_eq!(*baseline.get_or_insert(bounds), bounds);
             }
         })

@@ -1016,7 +1016,10 @@ mod tests {
             let cell = screen.cell(3 + i / 8, 6 + 4 * (i % 8)).unwrap();
             assert_eq!(cell.bgcolor(), Color::Idx(i as u8));
         }
-        assert!(screen.cell(2, 4).unwrap().bold());
+        let row = screen.rows(0, 64).nth(2).unwrap();
+        assert!(row.contains("-> != ==="));
+        let bold = row.find("Bold").unwrap() as u16;
+        assert!(screen.cell(2, bold).unwrap().bold());
         assert_eq!(screen.cursor_position().0, 5);
     }
 
