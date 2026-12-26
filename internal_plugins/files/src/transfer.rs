@@ -7,12 +7,10 @@ mod progress;
 mod rate;
 pub use rate::TransferRate;
 mod resume;
-pub use resume::{LocalJournal, PartialCopy};
-#[cfg(windows)]
-mod recycle_guard;
 pub use engine::{Action, Collision, Manifest, Options};
 use progress::Control;
 pub use progress::{Answer, Decision, Issue, LogItem, Outcome, Question, Stats};
+pub use resume::{LocalJournal, PartialCopy};
 #[cfg(test)]
 use std::sync::Arc;
 use std::{

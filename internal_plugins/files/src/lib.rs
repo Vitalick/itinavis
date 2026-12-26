@@ -5,6 +5,8 @@ pub use scan::ScanFailure;
 pub mod addon;
 pub mod document;
 pub mod drives;
+mod recycle;
+use recycle::{RecycleBin, SystemTrash};
 pub mod transfer;
 pub mod versions;
 use std::{
@@ -694,14 +696,14 @@ impl FileSource for LocalFiles {
     fn replace_file(&self, staged: &Path, target: &Path) -> io::Result<()> {
         fs::rename(staged, target)
     }
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn can_recycle(&self) -> bool {
-        true
+        SystemTrash::SUPPORTED
     }
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+
     fn recycle(&self, path: &Path) -> io::Result<()> {
-        transfer::local::recycle(path)
+        SystemTrash::recycle(path)
     }
+
     fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         fs::read_dir(folder)?
             .map(|item| item.map(|item| Entry::local(item, false)))
