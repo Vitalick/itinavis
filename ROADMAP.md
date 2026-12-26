@@ -39,6 +39,17 @@ Fit the pane number and grip into the shorter strip. Keep the number readable an
 
 Show an open hand (`grab`) when hovering over the number or grip. Switch to a closed hand (`grabbing`) only while dragging the pane. On release or cancellation with **Esc**, restore the cursor for whatever is under the pointer.
 
+### Drag a whole pane into a new window
+
+Dragging a pane by its numbered handle currently shows the same miniature even outside the window. Use the same behavior as when dragging a tab out of a window.
+
+- Inside the source window or over any other Itinavis window, keep the pane number, miniature tabs and drop highlight. Preserve the existing rules for swapping panes at the center and docking at an edge.
+- As soon as the pointer leaves all Itinavis windows, show a full Itinavis window that follows the pointer while the mouse button is still down. Show one pane with all its tabs in their original order and the contents of the active tab.
+- When the pointer returns to any Itinavis window, hide the moving window and show the miniature again. Allow repeated transitions during the same drag.
+- Release outside to keep the new window with the entire pane. Preserve the active tab, tab selection and running sessions. Press **Esc** to cancel and leave the original layout intact.
+
+**Verification.** Open two windows. In the first, set up two panes, open three tabs in one pane and activate the middle tab. Drag that pane outside, over the second window and back out. The full window should give way to the miniature and then reappear. Release outside. Only one new window should remain, with all three tabs in one pane and the middle tab active.
+
 ### Preview a terminal by hovering over its tab
 
 Add a small live preview of the terminal screen to the existing tab tooltip. Update it as new output arrives, even for a background tab. Hide the preview when the pointer leaves the tab. Keep the existing text hints and leave all other tab types unchanged.
