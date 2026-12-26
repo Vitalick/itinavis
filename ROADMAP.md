@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project structure and plugin SDK | [0.6.0](#060---project-refactoring) **IN PROGRESS** · [0.6.1](#061---plugin-sections-in-the-sidebar) |
+| 0.6.x | Project structure and plugin SDK | [0.6.0](#060---project-refactoring) **CHECKING** · [0.6.1](#061---plugin-sections-in-the-sidebar) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,17 +18,28 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.0 - Project refactoring
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Review existing code against the project rules
 
-**IN PROGRESS**
+**CHECKING**
 
 Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspace against [the project rules](AGENTS.md). Refactor existing code in small, testable changes that preserve behavior, settings and public contracts.
 
 - Group each feature's OS implementations in sibling modules behind one shared Rust trait. Keep platform selection inside the feature and test the shared contract once. On Windows, macOS and Linux, repeat only checks that depend on the respective OS APIs, services or dependencies.
 - Make the implementation of each UI element easy to find by name. Check that a search for the tab view leads to its renderer and that the close button's visibility flag is clearly distinct from the close action.
 - Run the affected tests and compare behavior before and after each change. Record any platform checks that still need to run.
+
+**Verification.**
+
+- [x] Windows - On 0.6.0, all 80 automated tab tests from 0.5.5 still pass. The pinned tab has no close button. The adjacent unpinned tab can close the selection. The strip, drag preview and detached tab all use `TabView` and `render_tab`.
+- [x] Windows - On 0.6.0, native tests transferred a tab between two windows with captured and forwarded input, detached and returned a tab, and restored a maximized window after restart. Explorer menus, Shell file drops, transfer notifications, ConPTY and a disposable Credential Manager entry passed their checks.
+- [x] Windows - On 0.6.0, all 1,145 regular workspace tests passed with all features enabled. Formatting, strict Clippy, the plugin SDK examples and the plugin installation matrix passed. The optimized build detected all 20 external and 11 built-in plugins. With a local OpenSSH server, SSH sessions, terminal scrollback and SFTP copy and deletion passed.
+- [x] Windows - On 0.6.0 Preview, verified the MSI payload, portable ZIP contents, plugin loading and both SHA-256 checksums. The staging tests passed for installation, plugin migration, rollback, update and removal.
+- [x] Linux - On 0.6.0 in Docker, filesystem metadata, mount discovery, trash, AppImage access, PTY, Unix sockets and an isolated OpenSSH agent passed. Under X11 with Xvfb a tab detached, returned and moved to another window. One close confirmation check failed once, then passed with the full UI suite and in five individual runs.
+- [ ] macOS - On 0.6.0, stage native plugins with `uv run packaging/build.py plugins` and run `cargo test --locked --workspace --all-features -- macos::` for macOS implementations. Run `uv run packaging/test_packages.py -k applications_alias` to check the Applications alias and icon with Foundation and AppKit. Verify that starting through a symlink and the app bundle opens the same portable profile. With `cargo test --locked -p itinavis-analysis rescan_folders_recognizes_the_same_directory_through_apfs_firmlinks -- --ignored`, a rescan must count the folder only once.
+- [ ] macOS - On 0.6.0, use an ejectable volume and disposable files. Check volume labels, icons, ejection, moving to Trash without overwriting an existing file, opening Trash and exchanging files with Finder. Check that AppKit menu states follow focus, the fullscreen shortcut works and a tab dropped into a second window lands at the pointer.
+- [ ] macOS - On 0.6.0, open a local terminal and a Unix socket, check input and shutdown, and verify the Menlo fallback, Terminal font size and system bell. These checks use macOS terminal services and AppKit.
 
 ## 0.6.1 - Plugin sections in the sidebar
 
