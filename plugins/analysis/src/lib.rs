@@ -12,6 +12,8 @@ use std::{
 };
 
 mod command;
+mod directories;
+use directories::{Directories, DirectoryId, DirectoryScan};
 mod listings;
 mod live;
 pub mod map;
@@ -127,14 +129,7 @@ pub struct Report {
     omitted: HashMap<usize, usize>,
     /// Direct listing errors, separate from errors inherited from descendants.
     skipped: HashMap<usize, u64>,
-    #[cfg(unix)]
-    directory_ids: HashMap<usize, (u64, u64)>,
-    /// The directory at the scan root when this snapshot was taken.
-    #[cfg(unix)]
-    directory_root: Option<(u64, u64)>,
-    /// Physical directories in a local tree, including any reused branches.
-    #[cfg(unix)]
-    directories: std::collections::HashSet<(u64, u64)>,
+    directories: Directories,
     /// A bounded sample. Check progress.skipped for the full count.
     pub issues: Vec<Issue>,
 }
@@ -343,30 +338,16 @@ impl Analyzer for FolderSize {
     }
 }
 
-#[cfg(unix)]
-fn directory_id(path: &Path) -> io::Result<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_dir() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    Ok((meta.dev(), meta.ino()))
-}
-
 /// Consume the OS directory iterator in place. Even a directory containing
 /// millions of files retains no per-file state.
 fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
     let mut report = Report::default();
     let mut pending = vec![root.path.clone()];
-    #[cfg(unix)]
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = Directories::default();
     while let Some(folder) = pending.pop() {
         scan.check()?;
         // A queued directory may have been replaced by a link since listing.
-        #[cfg(unix)]
-        let visit = directory_id(&folder).map(|id| visited.insert(id));
-        #[cfg(not(unix))]
-        let visit = listings::check_folder(root.source.as_ref(), &folder).map(|()| true);
+        let visit = visited.visit_summary(root, &folder);
         let listing = match visit {
             Ok(true) => std::fs::read_dir(&folder),
             Ok(false) => continue,
@@ -397,13 +378,8 @@ fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
                     continue;
                 }
             };
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                // Skip every reparse point, including junctions.
-                if meta.file_attributes() & 0x400 != 0 {
-                    continue;
-                }
+            if Directories::skip_entry(&meta) {
+                continue;
             }
             if meta.is_file() {
                 report.count_file(meta.len(), scan)?;
@@ -421,8 +397,7 @@ fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
 
 struct Pending {
     directory: Entry,
-    #[cfg(unix)]
-    physical: Option<(u64, u64)>,
+    physical: Option<DirectoryId>,
     parent: Option<usize>,
     /// Immediate child of the scan root, shared by all its descendants.
     row: Option<usize>,
@@ -446,25 +421,25 @@ fn walk<const DETAILS: bool>(
 fn walk_into<const DETAILS: bool>(
     root: &Location,
     scan: &Scan,
-    cached: HashMap<&Path, &Report>,
+    mut cached: HashMap<&Path, &Report>,
     report: &mut Report,
     start: Entry,
     parent: Option<usize>,
 ) -> io::Result<()> {
     scan.check()?;
-    #[cfg(unix)]
     let local = (root.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>();
-    #[cfg(unix)]
     let physical = if local {
-        let id = directory_id(&root.path)?;
-        if !report.directories.insert(id) {
+        let Some(id) = report
+            .directories
+            .visit_directory(&root.path, &mut HashMap::new())?
+        else {
             if let Some(parent) = parent {
                 *report.omitted.entry(parent).or_default() += 1;
             }
             return Ok(());
-        }
+        };
         if parent.is_none() {
-            report.directory_root = Some(id);
+            report.directories.set_root(id);
         }
         Some(id)
     } else {
@@ -475,17 +450,13 @@ fn walk_into<const DETAILS: bool>(
     report.notes = scan.notes();
     let mut pending = vec![Pending {
         directory: start,
-        #[cfg(unix)]
         physical,
         parent,
         row: None,
     }];
-    #[cfg(unix)]
-    let mut cached = cached;
     while let Some((
         Pending {
             directory,
-            #[cfg(unix)]
             physical,
             parent,
             row,
@@ -517,9 +488,8 @@ fn walk_into<const DETAILS: bool>(
         };
         report.progress.folders += 1;
         let id = DETAILS.then(|| report.add_node(parent, &directory));
-        #[cfg(unix)]
         if let (Some(id), Some(physical)) = (id, physical) {
-            report.directory_ids.insert(id, physical);
+            report.directories.record(id, physical);
         }
         let skipped = report.progress.skipped;
         let queued = pending.len();
@@ -533,9 +503,8 @@ fn walk_into<const DETAILS: bool>(
                 (Kind::Folder, _) => {
                     // Claim before queuing so parallel readers never walk two
                     // aliases of the same directory (e.g. APFS firmlinks).
-                    #[cfg(unix)]
                     let physical = if local {
-                        match report.visit_directory(&entry.path, &mut cached) {
+                        match report.directories.visit_directory(&entry.path, &mut cached) {
                             Ok(Some(physical)) => Some(physical),
                             Ok(None) => {
                                 if let Some(id) = id {
@@ -552,7 +521,6 @@ fn walk_into<const DETAILS: bool>(
                         None
                     };
                     pending.push(Pending {
-                        #[cfg(unix)]
                         physical,
                         directory: Entry {
                             size: None,

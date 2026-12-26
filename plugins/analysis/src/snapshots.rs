@@ -1,6 +1,7 @@
 //! Recent scans for one pane. A subtree view shares the original node array.
 use super::{
-    Analyzer, Entry, FolderSize, Kind, Location, Report, Scan, command::SizeCommand, walk,
+    Analyzer, DirectoryScan, Entry, FolderSize, Kind, Location, Report, Scan, command::SizeCommand,
+    walk,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -174,31 +175,6 @@ impl Snapshots {
 }
 
 impl Report {
-    #[cfg(unix)]
-    pub(super) fn visit_directory(
-        &mut self,
-        path: &std::path::Path,
-        cached: &mut HashMap<&std::path::Path, &Report>,
-    ) -> io::Result<Option<(u64, u64)>> {
-        let id = super::directory_id(path)?;
-        if self.directories.contains(&id) {
-            return Ok(None);
-        }
-        if let Some(branch) = cached.get(path) {
-            // A cached total is indivisible. If only part overlaps, descend
-            // normally so directories unique to this path are still counted.
-            if branch.directory_root == Some(id)
-                && self.directories.is_disjoint(&branch.directories)
-            {
-                self.directories.extend(&branch.directories);
-                return Ok(Some(id));
-            }
-            cached.remove(path);
-        }
-        self.directories.insert(id);
-        Ok(Some(id))
-    }
-
     // Rebase the indices once when a larger scan absorbs a previously measured directory.
     pub(super) fn attach(
         &mut self,
@@ -228,13 +204,7 @@ impl Report {
                 .iter()
                 .map(|(id, count)| (id + offset, *count)),
         );
-        #[cfg(unix)]
-        self.directory_ids.extend(
-            branch
-                .directory_ids
-                .iter()
-                .map(|(id, physical)| (id + offset, *physical)),
-        );
+        self.directories.attach(&branch.directories, offset);
         self.omitted.extend(
             branch
                 .omitted

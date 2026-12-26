@@ -215,8 +215,8 @@ fn rescan_folders_recognizes_the_same_directory_through_apfs_firmlinks() {
     fs::create_dir_all(&shared).unwrap();
     fs::create_dir(root.path.join("right")).unwrap();
     assert_eq!(
-        directory_id(&shared).unwrap(),
-        directory_id(&alias).unwrap()
+        directories::directory_id(&shared).unwrap(),
+        directories::directory_id(&alias).unwrap()
     );
     std::os::unix::fs::symlink(&alias, root.path.join("right/shared")).unwrap();
     fs::write(shared.join("one"), b"a").unwrap();
@@ -237,6 +237,7 @@ fn rescan_folders_recognizes_the_same_directory_through_apfs_firmlinks() {
     // recognize the directory already indexed through the Data volume.
     assert!(
         updated
+            .directories
             .visit_directory(&shared, &mut HashMap::new())
             .unwrap()
             .is_none()
@@ -694,24 +695,28 @@ fn local_directory_aliases_and_overlapping_cached_branches() {
     let mut report = Report::default();
     assert!(
         report
+            .directories
             .visit_directory(&users, &mut cached)
             .unwrap()
             .is_some()
     );
     assert!(
         report
+            .directories
             .visit_directory(&users.join("../Users"), &mut cached)
             .unwrap()
             .is_none()
     );
     assert!(
         report
+            .directories
             .visit_directory(&other, &mut cached)
             .unwrap()
             .is_some()
     );
     assert!(
         report
+            .directories
             .visit_directory(&data.path, &mut cached)
             .unwrap()
             .is_some()
@@ -725,6 +730,7 @@ fn local_directory_aliases_and_overlapping_cached_branches() {
     let mut report = Report::default();
     assert!(
         report
+            .directories
             .visit_directory(&data.path, &mut cached)
             .unwrap()
             .is_some()
@@ -732,6 +738,7 @@ fn local_directory_aliases_and_overlapping_cached_branches() {
     assert!(!cached.is_empty());
     assert!(
         report
+            .directories
             .visit_directory(&users, &mut cached)
             .unwrap()
             .is_none()

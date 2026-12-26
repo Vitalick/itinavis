@@ -47,14 +47,7 @@ impl Report {
                     next.skipped.insert(new, skipped);
                     next.progress.skipped += skipped;
                 }
-                #[cfg(unix)]
-                if let Some(&physical) = self.directory_ids.get(&id) {
-                    next.directory_ids.insert(new, physical);
-                    next.directories.insert(physical);
-                    if new == 0 {
-                        next.directory_root = Some(physical);
-                    }
-                }
+                self.directories.restore(id, &mut next.directories, new);
                 // Imported trees can contain a size without itemized files.
                 if !old.complete {
                     let known: u64 = old.children.iter().map(|&i| self.nodes[i].bytes).sum();
