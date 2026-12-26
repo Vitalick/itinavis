@@ -4,6 +4,7 @@ use itinavis_plugins::ini as itinavis_import;
 use serde::{Deserialize, Serialize};
 use settings::config_file;
 use std::{fs, io};
+mod paths;
 mod plan;
 mod reader;
 mod tabs;

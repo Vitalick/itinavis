@@ -1,8 +1,10 @@
 mod palette;
+mod paths;
 use crate::view::{Environment, WorkMode};
 use itinavis::PaneId;
 use itinavis_files_ui::{Navigation, PaneOptions};
 use itinavis_terminal::Scheme;
+pub(crate) use paths::{bookmark_key, saved_local_path, valid_program_path};
 
 use gpui_kit::{
     App, Window,
@@ -21,25 +23,6 @@ pub(super) fn config_file(name: &str) -> io::Result<std::path::PathBuf> {
         static ROOT: tempfile::TempDir = tempfile::tempdir().unwrap();
     }
     Ok(ROOT.with(|dir| dir.path().join(name)))
-}
-
-/// Paths in saved layouts and transfer jobs must round-trip through JSON.
-/// On Windows, only restore drive paths, excluding network shares and devices.
-pub(super) fn saved_local_path(path: &Path) -> Option<&str> {
-    if !path.is_absolute() {
-        return None;
-    }
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        let Component::Prefix(prefix) = path.components().next()? else {
-            return None;
-        };
-        if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) {
-            return None;
-        }
-    }
-    path.to_str()
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

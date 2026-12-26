@@ -1,5 +1,4 @@
 use crate::{Settings, Workspace, settings::config_file, view::WorkMode};
-use itinavis_files_ui::FileDesign;
 use serde::{Deserialize, Serialize};
 use std::{ffi::OsString, io, path::PathBuf, sync::OnceLock};
 
@@ -55,13 +54,7 @@ pub(crate) fn initialize_profile() -> io::Result<()> {
         }
     }
     let mut initial = Settings::default();
-    initial.options.design = if cfg!(target_os = "macos") {
-        FileDesign::Finder
-    } else if cfg!(windows) {
-        FileDesign::Explorer
-    } else {
-        FileDesign::Places
-    };
+    initial.options.design = crate::preferences::initial_design();
     initial.configured = true;
     initial.save()
 }

@@ -1,3 +1,4 @@
+use super::file_options::{FileOptions, Native};
 use super::*;
 use crate::controls::Checkbox;
 use crate::startup::FolderMode;
@@ -293,21 +294,6 @@ impl Preferences {
                         }),
                 ),
         )
-    }
-
-    #[cfg(target_os = "macos")]
-    fn mac_context_menu(&self, cx: &Context<Self>) -> Field {
-        self.choice(
-            "settings.context_menu.mac_title",
-            [
-                ("settings.context_menu.app", false),
-                ("settings.context_menu.macos", true),
-            ],
-            self.options().system_context_menu,
-            |p, v| p.edit(|o| o.system_context_menu = v),
-            cx,
-        )
-        .hint("settings.context_menu.mac_hint", cx)
     }
 
     pub(super) fn check(
@@ -701,7 +687,7 @@ impl Preferences {
                         cx,
                     ),
                 ];
-                if cfg!(windows) {
+                if Native::SHOW_ATTRIBUTE_FILTERS {
                     fields.push(self.pane_check("files.dot_files", |o| &mut o.show_dots, cx));
                     fields.push(self.pane_check(
                         "settings.list.show_system",
@@ -773,27 +759,14 @@ impl Preferences {
                     cx,
                 )
                 .hint("selection.right_marks_hint", cx),
-                #[cfg(target_os = "macos")]
-                self.mac_context_menu(cx),
-                #[cfg(any(windows, target_os = "linux"))]
                 self.choice(
-                    "settings.context_menu.title",
-                    [
-                        ("settings.context_menu.shell", true),
-                        ("settings.context_menu.app", false),
-                    ],
+                    Native::MENU_TITLE,
+                    Native::MENU_CHOICES,
                     self.options().system_context_menu,
                     |p, v| p.edit(|o| o.system_context_menu = v),
                     cx,
                 )
-                .hint(
-                    if cfg!(target_os = "linux") {
-                        "settings.context_menu.linux_hint"
-                    } else {
-                        "settings.context_menu.hint"
-                    },
-                    cx,
-                ),
+                .hint(Native::MENU_HINT, cx),
                 self.choice(
                     "usage.folder.space",
                     [
@@ -859,22 +832,8 @@ impl Preferences {
                 self.choice(
                     "drives.labels",
                     [
-                        (
-                            if cfg!(target_os = "macos") {
-                                "drives.format.id"
-                            } else {
-                                "drives.format.let"
-                            },
-                            DriveLabels::Letter,
-                        ),
-                        (
-                            if cfg!(target_os = "macos") {
-                                "drives.format.id_name"
-                            } else {
-                                "drives.format.let_name"
-                            },
-                            DriveLabels::LetterName,
-                        ),
+                        (Native::DRIVE_ID, DriveLabels::Letter),
+                        (Native::DRIVE_ID_NAME, DriveLabels::LetterName),
                         ("drives.format.icon_name", DriveLabels::IconName),
                     ],
                     self.options().drive_labels,

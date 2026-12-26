@@ -76,12 +76,7 @@ impl Rule {
         {
             return Err("associations.bad_extensions");
         }
-        let program = Path::new(&self.program);
-        if program.file_name().is_none()
-            || self.program.contains(char::is_control)
-            || self.program.trim() != self.program
-            || (cfg!(windows) && self.program.contains(['"', '|', '?', '*', '<', '>']))
-        {
+        if !crate::settings::valid_program_path(&self.program) {
             return Err("associations.bad_path");
         }
         // Reuse the dispatcher's platform and SDK checks, even for a rule

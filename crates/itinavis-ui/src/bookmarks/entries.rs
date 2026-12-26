@@ -24,11 +24,17 @@ impl Entries {
             && matches!(list.scope, Scope::Saved(Owner::Local))
         {
             let pane = owner.read(cx);
-            let mut seen: HashSet<_> = list.paths.iter().map(|b| key(&b.path)).collect();
+            let mut seen: HashSet<_> = list
+                .paths
+                .iter()
+                .map(|b| crate::settings::bookmark_key(&b.path))
+                .collect();
             let mut add = |name, rows: Vec<Row>| {
                 let rows = rows
                     .into_iter()
-                    .filter(|row| seen.insert(key(&row.path.to_string_lossy())))
+                    .filter(|row| {
+                        seen.insert(crate::settings::bookmark_key(&row.path.to_string_lossy()))
+                    })
                     .collect::<Vec<_>>();
                 if !rows.is_empty() {
                     entries.sections.push(Section {
@@ -120,14 +126,6 @@ impl Entries {
         let mut ix = self.position(id)?;
         ix.row = ix.row.checked_add_signed(if up { -1 } else { 1 })?;
         self.favorite(ix)
-    }
-}
-
-fn key(path: &str) -> String {
-    if cfg!(windows) {
-        path.replace('/', "\\").to_lowercase()
-    } else {
-        path.to_owned()
     }
 }
 

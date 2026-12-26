@@ -6,35 +6,6 @@ use plan::Preview;
 use std::collections::{BTreeSet, HashSet};
 mod render;
 
-#[cfg(all(windows, not(test)))]
-fn suggested() -> String {
-    use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
-    for root in [CURRENT_USER, LOCAL_MACHINE] {
-        if let Ok(value) = root
-            .open(r"Software\Ghisler\Total Commander")
-            .and_then(|k| k.get_string("IniFileName"))
-            && !value.is_empty()
-        {
-            let path = reader::expand(&value);
-            if path.is_file() {
-                return path.display().to_string();
-            }
-        }
-    }
-    std::env::var_os("APPDATA")
-        .map(|p| {
-            PathBuf::from(p)
-                .join(r"GHISLER\wincmd.ini")
-                .display()
-                .to_string()
-        })
-        .unwrap_or_default()
-}
-#[cfg(any(not(windows), test))]
-fn suggested() -> String {
-    String::new()
-}
-
 const ENCODINGS: [(&str, Charset); 6] = [
     ("Auto", Charset::Auto),
     ("UTF-8", Charset::Utf8),
@@ -88,7 +59,7 @@ impl Workspace {
         let input = cx.new(|cx| {
             InputState::new(win, cx)
                 .placeholder("wincmd.ini")
-                .default_value(suggested())
+                .default_value(paths::suggested())
         });
         let form = cx.new(|cx: &mut Context<Wizard>| {
             cx.subscribe(&input, |s, _, event, cx| {

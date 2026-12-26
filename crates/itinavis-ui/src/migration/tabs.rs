@@ -1,50 +1,7 @@
 use super::*;
 use itinavis_import::Tab;
-use std::path::{Component, Path};
-
-// Imported locations are data only. Even explicit batch opening excludes mapped
-// drives, junctions and symlinks, including those in intermediate directories.
-fn available(path: &Path) -> bool {
-    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use std::{os::windows::fs::MetadataExt, path::Prefix};
-        let Some(Component::Prefix(prefix)) = path.components().next() else {
-            return false;
-        };
-        let Prefix::Disk(letter) = prefix.kind() else {
-            return false;
-        };
-        let root = [letter as u16, 58, 92, 0];
-        // SAFETY: root is a NUL-terminated drive root, valid for this call.
-        if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) } != 3 {
-            return false;
-        }
-        if path.to_string_lossy()[2..].contains(':') {
-            return false;
-        }
-        path.ancestors()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .all(|p| {
-                fs::symlink_metadata(p)
-                    .is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x400 == 0)
-            })
-    }
-    #[cfg(not(windows))]
-    {
-        !path.to_string_lossy().starts_with("//")
-            && path
-                .ancestors()
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
-    }
-}
+use paths::available;
+use std::path::Path;
 
 impl Workspace {
     pub(super) fn import_groups(&self) -> [PaneId; 2] {
@@ -172,20 +129,4 @@ impl Workspace {
             p.set_path_locked(tab.locked, cx);
         });
     }
-}
-#[cfg(test)]
-#[::core::prelude::v1::test]
-fn explicit_open_never_uses_network_or_relative_paths() {
-    for s in [
-        r"\\example\files",
-        r"\\?\C:\",
-        r"..\here",
-        "sftp://host/files",
-        "",
-    ] {
-        assert!(!available(Path::new(s)));
-    }
-    let dir = crate::tests::unlinked_tempdir();
-    assert!(available(dir.path()));
-    assert!(!available(&dir.path().join("missing")));
 }

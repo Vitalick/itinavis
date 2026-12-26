@@ -1,6 +1,7 @@
-use super::{FileDesign, FolderMode, Settings, Workspace, config_file, initialize_profile};
+use super::{FolderMode, Settings, Workspace, config_file, initialize_profile};
 use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
+use itinavis_files_ui::FileDesign;
 use std::{fs, path::Path, sync::Arc};
 
 #[test]

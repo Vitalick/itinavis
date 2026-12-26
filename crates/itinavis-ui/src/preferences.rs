@@ -2,7 +2,9 @@
 mod associations;
 mod encodings;
 mod extras;
+mod file_options;
 use encodings::TerminalPage;
+pub(crate) use file_options::initial_design;
 mod icons;
 mod pages;
 mod plugins;
