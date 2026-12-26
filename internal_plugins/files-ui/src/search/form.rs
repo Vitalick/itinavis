@@ -326,7 +326,6 @@ impl Search {
                             .child(div().w(rems(8.)).child(self.input(5))),
                     ),
             );
-        #[cfg(windows)]
         let page = page.when(
             self.location(cx).as_ref().is_some_and(index::available),
             |d| {
@@ -667,7 +666,6 @@ impl Search {
     }
 
     pub(crate) fn blank(&self, cx: &App) -> bool {
-        #[cfg(windows)]
         if self.index.enabled {
             return false;
         }

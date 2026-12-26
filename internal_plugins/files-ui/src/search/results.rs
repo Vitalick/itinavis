@@ -4,6 +4,8 @@ use super::masks::Masks;
 use super::*;
 use gpui_kit::component::{input::InputEvent, menu::PopupMenu, tooltip::Tooltip};
 
+const CLIPBOARD_NEWLINE: &str = if cfg!(windows) { "\r\n" } else { "\n" };
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
     Name,
@@ -32,7 +34,9 @@ fn rows(
             if needle.is_empty() {
                 return true;
             }
-            if mode.regex && !cfg!(windows) && path.as_os_str().as_encoded_bytes().contains(&b'\\')
+            if mode.regex
+                && !std::path::is_separator('\\')
+                && path.as_os_str().as_encoded_bytes().contains(&b'\\')
             {
                 return masks.matches(Path::new(&path.to_string_lossy().replace('\\', "/")));
             }
@@ -206,7 +210,7 @@ impl Search {
                 .visible_hits()
                 .map(|hit| s.full_path(hit))
                 .collect::<Vec<_>>()
-                .join(if cfg!(windows) { "\r\n" } else { "\n" });
+                .join(CLIPBOARD_NEWLINE);
             cx.write_to_clipboard(ClipboardItem::new_string(paths));
         }))
         .separator()

@@ -9,7 +9,6 @@ use itinavis_ui_components::Input;
 mod archives;
 mod content;
 mod form;
-#[cfg(windows)]
 mod index;
 pub(super) mod masks;
 mod panel;
@@ -98,7 +97,6 @@ pub(crate) struct Search {
     pub(crate) host: Option<WeakEntity<FilePane>>,
     collapsed: bool,
     help_open: bool,
-    #[cfg(windows)]
     index_open: bool,
     pub(crate) pane: WeakEntity<FilePane>,
     root: Scope,
@@ -114,7 +112,6 @@ pub(crate) struct Search {
     plugins: plugins::Editor,
     section: form::Section,
     presets: presets::Presets,
-    #[cfg(windows)]
     index: index::Selection,
     results: Batch,
     result_view: Option<results::View>,
@@ -212,7 +209,6 @@ impl FilePane {
                 host: None,
                 collapsed: false,
                 help_open: false,
-                #[cfg(windows)]
                 index_open: false,
                 pane,
                 root: Scope {
@@ -237,7 +233,6 @@ impl FilePane {
                 plugins: plugins::Editor::new(Default::default(), win, cx),
                 section: form::Section::default(),
                 presets: presets::Presets::new(win, cx),
-                #[cfg(windows)]
                 index: Default::default(),
                 results: Batch::default(),
                 result_view: None,

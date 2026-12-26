@@ -28,25 +28,6 @@ use windows_sys::Win32::Storage::FileSystem::{
     GetShortPathNameW,
 };
 
-pub(super) const NAMES: &[(&str, &str)] = &[
-    ("short_name", "search.plugin.fields.short"),
-    ("name_sensitive", "search.plugin.fields.case_name"),
-    ("folder_sensitive", "search.plugin.fields.case_folder"),
-    ("zone", "search.plugin.fields.zone"),
-    ("download_url", "search.plugin.fields.download"),
-    ("referrer_url", "search.plugin.fields.referrer"),
-    ("comment", "search.plugin.fields.comment"),
-    ("version", "search.plugin.fields.version"),
-    ("file_type", "search.plugin.fields.type"),
-    ("title", "search.plugin.fields.title"),
-    ("artist", "search.plugin.fields.artist"),
-    ("album", "search.plugin.fields.album"),
-    ("year", "search.plugin.fields.year"),
-    ("description", "search.plugin.fields.description"),
-    ("track", "search.plugin.fields.track"),
-    ("genre", "search.plugin.fields.genre"),
-];
-
 fn sensitive(directory: &File) -> Option<String> {
     let mut info = FILE_CASE_SENSITIVE_INFO { Flags: 0 };
     // SAFETY: the live directory handle and output buffer match FileCaseSensitiveInfo.
@@ -117,61 +98,90 @@ impl Drop for Apartment {
     }
 }
 
-pub(super) fn value(path: &Path, key: &str) -> Option<String> {
-    let (parents, file, entry) = crate::search::index::pin_property(path).ok()?;
-    if entry.metadata.attributes? & FILE_ATTRIBUTE_OFFLINE != 0 {
-        return None;
+impl super::SearchProperties for super::NativeProperties {
+    const NAMES: &'static [(&'static str, &'static str)] = &[
+        ("short_name", "search.plugin.fields.short"),
+        ("name_sensitive", "search.plugin.fields.case_name"),
+        ("folder_sensitive", "search.plugin.fields.case_folder"),
+        ("zone", "search.plugin.fields.zone"),
+        ("download_url", "search.plugin.fields.download"),
+        ("referrer_url", "search.plugin.fields.referrer"),
+        ("comment", "search.plugin.fields.comment"),
+        ("version", "search.plugin.fields.version"),
+        ("file_type", "search.plugin.fields.type"),
+        ("title", "search.plugin.fields.title"),
+        ("artist", "search.plugin.fields.artist"),
+        ("album", "search.plugin.fields.album"),
+        ("year", "search.plugin.fields.year"),
+        ("description", "search.plugin.fields.description"),
+        ("track", "search.plugin.fields.track"),
+        ("genre", "search.plugin.fields.genre"),
+    ];
+
+    fn paired(path: &Path, other: &Path) -> Option<bool> {
+        let _guards = crate::search::index::pin_property(path).ok()?;
+        super::paired_file(other, |meta| {
+            meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+        })
     }
-    let regular = entry.kind == super::Kind::File;
-    match key {
-        "name_sensitive" => return sensitive(parents.last()?),
-        "folder_sensitive" if !regular => return sensitive(&file),
-        "zone" if regular => return zone_property(path, "ZoneId"),
-        "download_url" if regular => return zone_property(path, "HostUrl"),
-        "referrer_url" if regular => return zone_property(path, "ReferrerUrl"),
-        _ => {}
-    }
-    let input: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    if key == "short_name" {
-        let mut output = vec![0u16; 32768];
-        // SAFETY: input is NUL terminated, output holds the specified number of wide chars.
-        let len =
-            unsafe { GetShortPathNameW(input.as_ptr(), output.as_mut_ptr(), output.len() as u32) }
-                as usize;
-        if !(1..output.len()).contains(&len) {
+
+    fn value(path: &Path, key: &str) -> Option<String> {
+        let (parents, file, entry) = crate::search::index::pin_property(path).ok()?;
+        if entry.metadata.attributes? & FILE_ATTRIBUTE_OFFLINE != 0 {
             return None;
         }
-        let name = OsString::from_wide(&output[..len]);
-        return Some(Path::new(&name).file_name()?.to_string_lossy().into_owned());
-    }
-    let prop = match key {
-        "comment" => PKEY_Comment,
-        "version" => PKEY_FileVersion,
-        "file_type" => PKEY_ItemTypeText,
-        "title" => PKEY_Title,
-        "artist" => PKEY_Music_Artist,
-        "album" => PKEY_Music_AlbumTitle,
-        "year" => PKEY_Media_Year,
-        "description" => PKEY_FileDescription,
-        "track" => PKEY_Music_TrackNumber,
-        "genre" => PKEY_Music_Genre,
-        _ => return None,
-    };
-    // SAFETY: The apartment, shell item and its returned buffer are local to
-    // this call. Free the string before dropping the item, then uninitialize.
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
-        let _apartment = Apartment;
-        let item: IShellItem2 = SHCreateItemFromParsingName(PCWSTR(input.as_ptr()), None).ok()?;
-        if matches!(key, "year" | "track") {
-            return item.GetUInt32(&prop).ok().map(|n| n.to_string());
+        let regular = entry.kind == super::Kind::File;
+        match key {
+            "name_sensitive" => return sensitive(parents.last()?),
+            "folder_sensitive" if !regular => return sensitive(&file),
+            "zone" if regular => return zone_property(path, "ZoneId"),
+            "download_url" if regular => return zone_property(path, "HostUrl"),
+            "referrer_url" if regular => return zone_property(path, "ReferrerUrl"),
+            _ => {}
         }
-        let raw = item.GetString(&prop).ok()?;
-        if raw.is_null() {
-            return None;
+        let input: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        if key == "short_name" {
+            let mut output = vec![0u16; 32768];
+            // SAFETY: input is NUL terminated, output holds the specified number of wide chars.
+            let len = unsafe {
+                GetShortPathNameW(input.as_ptr(), output.as_mut_ptr(), output.len() as u32)
+            } as usize;
+            if !(1..output.len()).contains(&len) {
+                return None;
+            }
+            let name = OsString::from_wide(&output[..len]);
+            return Some(Path::new(&name).file_name()?.to_string_lossy().into_owned());
         }
-        let value = raw.to_string().ok();
-        CoTaskMemFree(Some(raw.0.cast()));
-        value.filter(|v| !v.is_empty())
+        let prop = match key {
+            "comment" => PKEY_Comment,
+            "version" => PKEY_FileVersion,
+            "file_type" => PKEY_ItemTypeText,
+            "title" => PKEY_Title,
+            "artist" => PKEY_Music_Artist,
+            "album" => PKEY_Music_AlbumTitle,
+            "year" => PKEY_Media_Year,
+            "description" => PKEY_FileDescription,
+            "track" => PKEY_Music_TrackNumber,
+            "genre" => PKEY_Music_Genre,
+            _ => return None,
+        };
+        // SAFETY: The apartment, shell item and its returned buffer are local to
+        // this call. Free the string before dropping the item, then uninitialize.
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+            let _apartment = Apartment;
+            let item: IShellItem2 =
+                SHCreateItemFromParsingName(PCWSTR(input.as_ptr()), None).ok()?;
+            if matches!(key, "year" | "track") {
+                return item.GetUInt32(&prop).ok().map(|n| n.to_string());
+            }
+            let raw = item.GetString(&prop).ok()?;
+            if raw.is_null() {
+                return None;
+            }
+            let value = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0.cast()));
+            value.filter(|v| !v.is_empty())
+        }
     }
 }

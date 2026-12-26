@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{DateTime, Local, Utc};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LISTING: &[(&str, &str)] = &[
@@ -37,38 +38,37 @@ const LOCAL: &[(&str, &str)] = &[
     ("accessed_time", "search.plugin.fields.accessed_time"),
 ];
 
+struct NativeProperties;
+
+trait SearchProperties {
+    const NAMES: &'static [(&'static str, &'static str)];
+    fn value(path: &Path, key: &str) -> Option<String>;
+    fn paired(path: &Path, other: &Path) -> Option<bool>;
+}
+
+fn paired_file(path: &Path, accepted: impl FnOnce(&std::fs::Metadata) -> bool) -> Option<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => accepted(&meta).then(|| meta.is_file()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+        Err(_) => None,
+    }
+}
+
 pub(super) fn paired(file: &str, extension: &str) -> Option<bool> {
     let path = std::path::Path::new(file);
     if !path.is_absolute() {
         return None;
     }
     let other = path.with_extension(extension);
-    if other == path || (cfg!(windows) && other.to_str()?.eq_ignore_ascii_case(file)) {
+    if itinavis_files::same_local_path(&other, path) {
         return Some(false);
     }
-    #[cfg(windows)]
-    let _guards = crate::search::index::pin_property(path).ok()?;
-    match std::fs::symlink_metadata(other) {
-        Ok(meta) => {
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-                if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                    return None;
-                }
-            }
-            Some(meta.is_file())
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(false),
-        Err(_) => None,
-    }
+    NativeProperties::paired(path, &other)
 }
 
 pub(crate) fn available(local: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
     let names = LISTING.iter().chain(LOCAL.iter().filter(move |_| local));
-    #[cfg(windows)]
-    let names = names.chain(windows::NAMES.iter().filter(move |_| local));
+    let names = names.chain(NativeProperties::NAMES.iter().filter(move |_| local));
     names.copied()
 }
 
@@ -139,12 +139,11 @@ pub(crate) fn value(item: &Entry, key: &str) -> Option<String> {
         "sparse" => attr(0x200)?.to_string(),
         "offline" => attr(0x1000)?.to_string(),
         "link" => m.symlink.or_else(|| attr(0x400))?.to_string(),
-        #[cfg(windows)]
-        _ => windows::value(path, key)?,
-        #[cfg(not(windows))]
-        _ => return None,
+        _ => NativeProperties::value(path, key)?,
     })
 }
 
+#[cfg(not(windows))]
+mod unix;
 #[cfg(windows)]
 mod windows;

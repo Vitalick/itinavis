@@ -1,6 +1,6 @@
 use super::{
-    File, MetadataExt, OpenOptions, OpenOptionsExt, Path, PathBuf, Read, Scan, Scope, io, label,
-    pin_folder,
+    Executable, File, MetadataExt, OpenOptions, OpenOptionsExt, Path, Read, Scan, Scope,
+    SearchIndex, io, label,
 };
 use sha2::{Digest, Sha256};
 use std::os::windows::process::CommandExt;
@@ -17,15 +17,9 @@ const PATHS_MAX: usize = 100_000;
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-#[derive(Clone)]
-pub(in super::super) struct Executable {
-    pub(super) path: PathBuf,
-    fingerprint: [u8; 32],
-}
-
 // Bind the choice to the file the user selected. This guards against changes
 // after selection, not against an untrusted program chosen in the picker.
-fn fingerprint(path: &Path) -> io::Result<([u8; 32], Vec<File>)> {
+pub(super) fn fingerprint(path: &Path) -> io::Result<([u8; 32], Vec<File>)> {
     let bad = || io::Error::other(label("search.index.bad_program"));
     if !path
         .file_name()
@@ -33,7 +27,7 @@ fn fingerprint(path: &Path) -> io::Result<([u8; 32], Vec<File>)> {
     {
         return Err(bad());
     }
-    let mut guards = pin_folder(path.parent().ok_or_else(bad)?)?;
+    let mut guards = Executable::pin_folder(path.parent().ok_or_else(bad)?)?;
     let program = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
@@ -56,11 +50,6 @@ fn fingerprint(path: &Path) -> io::Result<([u8; 32], Vec<File>)> {
 }
 
 impl Executable {
-    pub(super) fn select(path: PathBuf) -> io::Result<Self> {
-        let (fingerprint, _) = fingerprint(&path)?;
-        Ok(Self { path, fingerprint })
-    }
-
     fn verify(&self) -> io::Result<Vec<File>> {
         let (current, pins) = fingerprint(&self.path)?;
         if current != self.fingerprint {
@@ -86,7 +75,7 @@ impl Executable {
         command
     }
 
-    pub(in super::super) fn run(&self, scope: &Scope, scan: &Scan) -> io::Result<String> {
+    pub(super) fn run_process(&self, scope: &Scope, scan: &Scan) -> io::Result<String> {
         let _guards = self.verify()?;
         if scan.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -158,7 +147,7 @@ fn collect(child: &mut Child, scan: &Scan) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Executable, PATHS_MAX, read_output};
+    use super::{Executable, PATHS_MAX, SearchIndex, read_output};
     use std::{ffi::OsStr, fs};
 
     #[test]

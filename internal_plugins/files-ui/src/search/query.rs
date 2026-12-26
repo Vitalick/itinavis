@@ -188,7 +188,6 @@ impl SizeComparison {
 pub(super) struct Query {
     masks: Masks,
     pub plugins: plugins::Filter,
-    #[cfg(windows)]
     pub index: Option<index::Executable>,
     pub text: Option<Content>,
     pub rules: Rules,
@@ -397,7 +396,6 @@ impl Query {
                 rules.case,
                 rules.partial,
             )?,
-            #[cfg(windows)]
             index: None,
             text: if rules.without_text {
                 None
@@ -467,7 +465,6 @@ impl Query {
             }
     }
 
-    #[cfg(windows)]
     pub(super) fn index_candidate(&self, relative: &Path) -> bool {
         self.masks.matches(relative) || self.open_archive(relative)
     }
@@ -485,7 +482,7 @@ impl Query {
 }
 
 impl Search {
-    pub(super) fn query(&self, _root: &Location, cx: &App) -> Result<Query, &'static str> {
+    pub(super) fn query(&self, root: &Location, cx: &App) -> Result<Query, &'static str> {
         let mut selection = HashSet::new();
         if self.rules.selected {
             let pane = self.pane.upgrade().ok_or("usage.map.changed")?;
@@ -500,14 +497,12 @@ impl Search {
             self.rules,
             selection,
         )?;
-        let local = !_root.source.is_remote() && _root.source.local_staging() && !query.archives;
+        let local = !root.source.is_remote() && root.source.local_staging() && !query.archives;
         query.plugins = self
             .plugins
             .snapshot(cx)
             .compile(local, self.rules.dup_plugin)?;
-        #[cfg(windows)]
-        let query = self.index.attach(query, _root)?;
-        Ok(query)
+        self.index.attach(query, root)
     }
 
     pub(super) fn criteria_snapshot(&self, cx: &App) -> Criteria {
@@ -529,17 +524,11 @@ impl Search {
         cx: &mut Context<Self>,
     ) {
         self.reset(cx);
-        #[cfg(windows)]
-        {
-            self.index = Default::default();
-        }
+        self.index = Default::default();
         self.rules = data.rules;
         self.collapsed = false;
         self.help_open = false;
-        #[cfg(windows)]
-        {
-            self.index_open = false;
-        }
+        self.index_open = false;
         self.plugins = plugins::Editor::new(data.plugins, win, cx);
         self.section = form::Section::default();
         for ((key, _), field) in FIELDS.iter().zip(&self.fields) {

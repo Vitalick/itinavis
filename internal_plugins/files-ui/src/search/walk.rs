@@ -250,7 +250,6 @@ impl Runner {
             self.skipped(e);
             return;
         }
-        #[cfg(windows)]
         if self.q.index.is_some() {
             if let Err(e) = self.indexed() {
                 self.skipped(e);
@@ -361,11 +360,10 @@ impl Runner {
         }
     }
 
-    #[cfg(windows)]
     fn indexed(&mut self) -> io::Result<()> {
         let scope = index::Scope::new(&self.root)?;
         let exe = self.q.index.as_ref().ok_or(io::ErrorKind::InvalidInput)?;
-        let output = exe.run(&scope, &self.scan)?;
+        let output = scope.run(exe, &self.scan)?;
         let base = self.root.path.clone();
         self.seen = Some(HashSet::new());
         for line in output.trim_start_matches('\u{feff}').lines() {
@@ -608,7 +606,6 @@ impl Runner {
                 }
                 // Duplicate hashes are read later, after the first path guard
                 // has been released. Validate and pin the candidate again.
-                #[cfg(windows)]
                 let _pins = if self.q.index.is_some() {
                     let checked = index::Scope::new(&self.root)
                         .and_then(|scope| scope.candidate(&path, &self.q, self.options));
