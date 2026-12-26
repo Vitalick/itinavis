@@ -1,11 +1,8 @@
 //! Bounded previews for local files and streams supplied by other sources.
 pub mod document;
-#[cfg(windows)]
 pub mod pdf;
 mod plugins;
 pub mod raster;
-#[cfg(windows)]
-mod wlx;
 
 pub use plugins::{ViewerPlugin, ensure_plugin_config, plugin_config_path, run_plugin_host};
 

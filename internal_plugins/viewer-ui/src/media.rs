@@ -111,19 +111,11 @@ fn display(result: io::Result<Picture>) -> Content {
 }
 
 pub(super) fn page(data: Arc<Vec<u8>>, index: u32) -> Content {
-    #[cfg(windows)]
-    {
-        display(
-            itinavis_viewer::pdf::render(&data, index).and_then(|(pixels, count)| {
-                Picture::new(pixels, Some(Document { data, index, count }))
-            }),
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (data, index);
-        display(Err(ErrorKind::Unsupported.into()))
-    }
+    display(
+        itinavis_viewer::pdf::render(&data, index).and_then(|(pixels, count)| {
+            Picture::new(pixels, Some(Document { data, index, count }))
+        }),
+    )
 }
 
 pub(super) fn svg(xml: gpui_kit::SharedString) -> Content {
@@ -231,10 +223,7 @@ pub(super) fn load(
         }
     }
 
-    #[cfg(windows)]
     let pdf = !fallback && itinavis_viewer::pdf::supports(&bytes);
-    #[cfg(not(windows))]
-    let pdf = false;
     if mode == ReadMode::Initial && !fallback && (pdf || raster::supports(&bytes)) {
         if bytes.len() == SNIFF {
             let svg = raster::svg(&bytes);
@@ -617,7 +606,6 @@ mod tests {
         assert_eq!(source.requests.lock().unwrap().len(), 1);
     }
 
-    #[cfg(windows)]
     #[test]
     fn remote_pdf_waits_for_confirmation_without_decoding() {
         let source = Arc::new(Source {

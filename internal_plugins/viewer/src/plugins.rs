@@ -11,6 +11,40 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(any(test, target_os = "macos"))]
+mod macos;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod portable;
+#[cfg(windows)]
+mod windows;
+#[cfg(target_os = "macos")]
+use macos::Host;
+#[cfg(not(any(windows, target_os = "macos")))]
+use portable::Host;
+#[cfg(windows)]
+use windows::Host;
+
+trait ViewerHost {
+    fn legacy_directory(_: &Path) -> Option<&Path> {
+        None
+    }
+
+    fn accepts(program: &Path, _preview: bool) -> bool {
+        !is_wlx(program)
+    }
+
+    fn check_external(_: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn external_command(program: &Path) -> io::Result<Command> {
+        Ok(itinavis_plugins::helper_command(program))
+    }
+
+    fn configure_preview(_: &mut Command) {}
+    fn run_host() {}
+}
+
 const EXAMPLES: &str = r"# md,markdown=itinavis-viewer-v1|plugins/itinavis-outline/itinavis-outline
 # csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table/itinavis-table
 # flow=itinavis-viewer-v3|plugins/flow-syntax/flow-syntax
@@ -60,10 +94,9 @@ fn relocated_viewer(program: &Path, app: &Path) -> Option<PathBuf> {
         name == std::ffi::OsStr::new(&format!("{stem}{}", std::env::consts::EXE_SUFFIX))
     });
     let plugins = app.join("plugins");
-    let mut beside_app = program.parent() == Some(app) || program.parent() == Some(&plugins);
-    if cfg!(target_os = "macos") && app.ends_with("Itinavis.app/Contents/MacOS") {
-        beside_app |= program.parent() == app.ancestors().nth(3);
-    }
+    let beside_app = program.parent() == Some(app)
+        || program.parent() == Some(&plugins)
+        || Host::legacy_directory(app).is_some_and(|dir| program.parent() == Some(dir));
     if !bundled || !beside_app {
         return None;
     }
@@ -196,13 +229,7 @@ impl ViewerPlugin {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             // In particular, never route file names through a command interpreter.
-            if is_wlx(&program) {
-                if protocol.is_some() || !cfg!(windows) {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-            } else if cfg!(windows)
-                && !extension(&program).is_some_and(|s| s.eq_ignore_ascii_case("exe"))
-            {
+            if !Host::accepts(&program, protocol.is_some()) {
                 return Err(io::ErrorKind::Unsupported.into());
             }
             return Ok(Some(Self {
@@ -331,10 +358,7 @@ impl ViewerPlugin {
         if self.is_preview() || extension(file).unwrap_or_default() != self.extension {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        #[cfg(windows)]
-        if is_wlx(&self.program) {
-            crate::wlx::check_architecture(&self.program)?;
-        }
+        Host::check_external(&self.program)?;
         let temp;
         let path = if let Some(input) = remote {
             temp = self.stage(input, budget)?;
@@ -346,20 +370,7 @@ impl ViewerPlugin {
         if !fs::metadata(&path)?.is_file() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut command = itinavis_plugins::helper_command(&self.program);
-        #[cfg(windows)]
-        if is_wlx(&self.program) {
-            command = itinavis_plugins::helper_command(&std::env::current_exe()?);
-            itinavis_plugins::compat::worker_environment(&mut command);
-            command.arg(HOST_MODE);
-            if let Some(addon) = itinavis_plugins::registry()
-                .addons()
-                .iter()
-                .find(|a| a.adapter.as_deref() == Some("wlx") && a.program == self.program)
-            {
-                command.arg(&addon.id);
-            }
-        }
+        let mut command = Host::external_command(&self.program)?;
         let status = command
             .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
             .arg(path)
@@ -367,8 +378,8 @@ impl ViewerPlugin {
         if status.success() {
             return Ok(());
         }
-        #[cfg(windows)]
         if is_wlx(&self.program)
+            && itinavis_plugins::compat::supported()
             && let Some(code) = status.code()
         {
             return Err(io::Error::from_raw_os_error(code));
@@ -427,11 +438,7 @@ fn run_preview(
         return Err(io::ErrorKind::Interrupted.into());
     }
     let _permit = Permit::acquire()?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    Host::configure_preview(&mut command);
     // A pipe can stay open indefinitely if a descendant inherits stdout.
     let mut output = tempfile::tempfile()?;
     let mut child = command
@@ -470,51 +477,10 @@ fn run_preview(
     Ok(bytes)
 }
 
-#[cfg(windows)]
-const HOST_MODE: &str = "--itinavis-wlx";
-
 /// Call once before starting the desktop. The helper takes only the document
 /// path, never a library name from the command line.
 pub fn run_plugin_host() {
-    #[cfg(windows)]
-    {
-        let mut args = std::env::args_os().skip(1);
-        if args.next().as_deref() != Some(std::ffi::OsStr::new(HOST_MODE)) {
-            return;
-        }
-        let result = (|| -> io::Result<()> {
-            itinavis_plugins::compat::init_worker()?;
-            let first = args.next().ok_or(io::ErrorKind::InvalidInput)?;
-            let (id, path) = match args.next() {
-                Some(path) => (
-                    Some(
-                        first
-                            .into_string()
-                            .map_err(|_| io::ErrorKind::InvalidInput)?,
-                    ),
-                    PathBuf::from(path),
-                ),
-                None => (None, PathBuf::from(first)),
-            };
-            if !path.is_absolute() || args.next().is_some() || !path.is_file() {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            let plugin = if let Some(id) = id {
-                itinavis_plugins::registry()
-                    .addons()
-                    .iter()
-                    .find(|a| a.id == id && a.adapter.as_deref() == Some("wlx"))
-                    .and_then(|a| ViewerPlugin::from_addon(a, &path))
-            } else {
-                ViewerPlugin::for_file(&path)?
-            }
-            .filter(|plugin| is_wlx(&plugin.program))
-            .ok_or(io::ErrorKind::Unsupported)?;
-            crate::wlx::show(&plugin.program, &path)
-        })();
-        let code = result.err().map(crate::wlx::exit_code).unwrap_or_default();
-        std::process::exit(code);
-    }
+    Host::run_host();
 }
 
 #[cfg(test)]
@@ -523,6 +489,18 @@ mod tests {
 
     fn demo() -> PathBuf {
         std::env::temp_dir().join("Viewer with spaces.exe")
+    }
+
+    #[test]
+    fn legacy_bundle_rules_only_search_beside_the_application() {
+        let parent = Path::new("Applications");
+        let app = parent.join("Itinavis.app/Contents/MacOS");
+        assert_eq!(macos::Host::legacy_directory(&app), Some(parent));
+        assert_eq!(macos::Host::legacy_directory(parent), None);
+        assert_eq!(
+            macos::Host::legacy_directory(&parent.join("Other.app/Contents/MacOS")),
+            None
+        );
     }
 
     #[test]

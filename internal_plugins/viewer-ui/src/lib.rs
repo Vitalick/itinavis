@@ -78,9 +78,7 @@ impl Global for ViewChanged {}
 pub struct EditabilityChanged;
 impl EventEmitter<EditabilityChanged> for PreviewPane {}
 
-#[cfg(windows)]
 pub struct AccessDenied(pub std::path::PathBuf);
-#[cfg(windows)]
 impl EventEmitter<AccessDenied> for PreviewPane {}
 
 pub struct PreviewPane {
@@ -300,7 +298,7 @@ impl PreviewPane {
     fn start(
         &mut self,
         work: impl FnOnce(Weak<()>) -> io::Result<Content> + Send + 'static,
-        _access: ReadAccess,
+        access: ReadAccess,
         cx: &mut Context<Self>,
     ) {
         if self.release.is_none() {
@@ -325,8 +323,7 @@ impl PreviewPane {
             let result = job.await;
             drop(lifetime);
             let _ = pane.update(cx, |pane, cx| {
-                #[cfg(windows)]
-                if _access == ReadAccess::Explicit
+                if access == ReadAccess::Explicit
                     && let Err(e) = &result
                     && let Some(file) = pane.file.clone()
                     && file.local_access_denied(e)
