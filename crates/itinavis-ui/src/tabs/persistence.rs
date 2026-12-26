@@ -124,7 +124,6 @@ impl SavedLayout {
             && self.ratios.values().all(|v| (0.01..=0.99).contains(v))
     }
 
-    #[cfg(windows)]
     pub(crate) fn restart_bounds(&self, cx: &App) -> Option<(WindowBounds, Option<DisplayId>)> {
         self.placement
             .as_ref()?
@@ -132,7 +131,6 @@ impl SavedLayout {
             .map(|(bounds, id)| (bounds, Some(id)))
     }
 
-    #[cfg(windows)]
     pub(crate) fn restart_folder(&self) -> Option<&std::path::Path> {
         if self.version != 1
             || !self.valid()
@@ -343,7 +341,6 @@ impl Workspace {
 
     /// Keep the window that requested UAC in front, even if it is secondary.
     /// This snapshot crosses the process boundary once and is never a preset.
-    #[cfg(windows)]
     pub(crate) fn restart_snapshot(
         &self,
         folder: &std::path::Path,

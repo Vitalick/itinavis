@@ -23,6 +23,10 @@ pub(in crate::tabs) use windows::PointerGrab;
 trait WindowMotion: Default {
     fn place(&self, win: &Window, origin: Point<Pixels>);
 
+    fn capture_window_keys(root: Div) -> Div {
+        root
+    }
+
     fn accepts_drop(win: &Window) -> bool {
         win.is_visible()
     }
@@ -38,6 +42,10 @@ trait WindowMotion: Default {
     }
 
     fn set_over_target(&mut self, _over: bool) {}
+}
+
+pub(super) fn capture_window_keys(root: Div) -> Div {
+    Desktop::capture_window_keys(root)
 }
 
 pub(in crate::tabs) fn window_stack(win: &Window, cx: &mut App) -> Vec<AnyWindowHandle> {

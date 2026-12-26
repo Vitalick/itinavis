@@ -9,9 +9,11 @@ use itinavis_plugins::{Plugin, enabled};
 use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 mod bars;
+mod desktop;
 mod dialogs;
 mod layout;
 mod native;
+use desktop::{DesktopMenu, NativeMenu};
 mod pinned_commands;
 pub(crate) use bars::{Bar, Bars, MenuRow};
 pub(crate) use layout::{MENUS, Menu};
@@ -237,13 +239,7 @@ impl Item {
     }
 
     fn shortcut(self, legacy: bool) -> &'static str {
-        if self == Self::CloseWindow && cfg!(windows) {
-            return "Alt+F4";
-        }
-        if self == Self::Hidden && cfg!(any(windows, target_os = "macos")) {
-            return "Ctrl+Shift+.";
-        }
-        self.for_layout(legacy).default_key()
+        NativeMenu::shortcut(self).unwrap_or_else(|| self.for_layout(legacy).default_key())
     }
 }
 
@@ -286,28 +282,7 @@ impl AltSnapshot {
         if let Some(sample) = _cx.try_global::<Self>() {
             return *sample;
         }
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::{
-                System::{
-                    DataExchange::{GetClipboardSequenceNumber, IsClipboardFormatAvailable},
-                    Ole::{CF_BITMAP, CF_DIB, CF_DIBV5},
-                },
-                UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SNAPSHOT},
-            };
-            // SAFETY: these queries take only system-defined numeric IDs.
-            unsafe {
-                Self {
-                    print_screen: GetAsyncKeyState(i32::from(VK_SNAPSHOT)),
-                    sequence: GetClipboardSequenceNumber(),
-                    image: [CF_BITMAP, CF_DIB, CF_DIBV5]
-                        .into_iter()
-                        .any(|format| IsClipboardFormatAvailable(u32::from(format)) != 0),
-                }
-            }
-        }
-        #[cfg(not(windows))]
-        Self::default()
+        NativeMenu::sample_alt()
     }
 
     fn captured_screen(self, release: Self) -> bool {
@@ -586,7 +561,8 @@ impl Workspace {
             Edit | NewFile => self.edit_document(cmd == NewFile, win, cx),
             ExternalEditor => self.edit_file(cx),
             Copy | CopyTo => self.copy_file(win, cx),
-            Move | MoveTo | Delete => self.confirm_file(cmd == Delete, win, cx),
+            Move | MoveTo => self.confirm_move(win, cx),
+            Delete => self.confirm_delete(win, cx),
             Create => self.create_folder_dialog(win, cx),
             Open => self.update_pane(cx, FilePane::open),
             Path => self.update_pane(cx, |p, cx| p.edit_path(win, cx)),
@@ -1029,7 +1005,7 @@ impl Workspace {
     }
 
     pub(crate) fn title_row(&self, row: Div, win: &Window, cx: &Context<Self>) -> AnyElement {
-        if cfg!(target_os = "linux") && matches!(win.window_decorations(), Decorations::Server) {
+        if NativeMenu::server_title_bar(win) {
             return row.into_any_element();
         }
         static ICON: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
@@ -1050,7 +1026,6 @@ impl Workspace {
                 }
             }))
             .when(!cx.platform_info().is_mac(), |bar| bar.child(icon));
-        #[cfg(windows)]
         let title = title.when(crate::administrator::active(), |bar| {
             bar.child(
                 div()
@@ -1170,7 +1145,6 @@ impl Workspace {
                 .child(self.window_actions(width < win.rem_size() * 52., cx));
             return self.title_row(row, win, cx);
         }
-        #[cfg(windows)]
         let width = if crate::administrator::active() {
             width - win.rem_size() * 7.
         } else {
@@ -1275,7 +1249,6 @@ impl Workspace {
         let row = row.child(self.window_actions(narrow, cx));
         // Keep the full menu and its actions together when the elevation
         // badge and native window controls leave too little caption space.
-        #[cfg(windows)]
         if tight && crate::administrator::active() {
             return div()
                 .flex()

@@ -7,6 +7,17 @@ use itinavis_files_ui::FileDesign;
 
 #[cfg(target_os = "macos")]
 mod appkit;
+#[cfg(target_os = "macos")]
+use appkit::Items;
+#[cfg(not(target_os = "macos"))]
+mod gpui;
+#[cfg(not(target_os = "macos"))]
+use gpui::Items;
+
+trait MenuItems {
+    fn collect(cx: &App, legacy: bool) -> Self;
+    fn update(&self, workspace: &Workspace, win: &Window, dialog: bool, cx: &App);
+}
 
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = itinavis, no_json)]
@@ -62,8 +73,7 @@ struct InstalledMenu {
     bars: Bars,
     legacy: bool,
     tabs: Vec<Content>,
-    #[cfg(target_os = "macos")]
-    items: appkit::Items,
+    items: Items,
 }
 impl Global for InstalledMenu {}
 
@@ -283,18 +293,12 @@ impl Workspace {
                 bars: self.settings.bars.clone(),
                 legacy,
                 tabs,
-                #[cfg(target_os = "macos")]
-                items: appkit::Items::collect(cx, legacy),
+                items: Items::collect(cx, legacy),
             });
         }
-        #[cfg(target_os = "macos")]
-        {
-            let dialog = win.has_active_dialog(cx);
-            cx.global::<InstalledMenu>()
-                .items
-                .update(self, win, dialog, cx);
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = win;
+        let dialog = win.has_active_dialog(cx);
+        cx.global::<InstalledMenu>()
+            .items
+            .update(self, win, dialog, cx);
     }
 }

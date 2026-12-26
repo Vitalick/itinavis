@@ -4,18 +4,11 @@ use std::{
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
-        io::AsRawHandle,
         process::CommandExt,
     },
 };
 use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
-use windows_sys::Win32::{
-    Foundation::WAIT_OBJECT_0,
-    System::{
-        SystemInformation::GetSystemDirectoryW,
-        Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
-    },
-};
+use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
 pub(super) struct Native;
 const PORTABLE: &str = "x86_64-pc-windows-msvc.portable.zip";
@@ -90,17 +83,7 @@ fn run_msi(package: &Path, machine: bool) -> io::Result<u32> {
     }
     // Keep the worker (and the restarted application) at the original level.
     // Declining consent returns an error to Job::apply, which reopens the old version.
-    let process = crate::administrator::windows::launch_elevated(&exe, &parameters, 0)?;
-    let mut code = 0;
-    // SAFETY: the owned process handle outlives both calls and code is writable.
-    unsafe {
-        if WaitForSingleObject(process.as_raw_handle(), INFINITE) != WAIT_OBJECT_0
-            || GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(code)
+    crate::administrator::run_installer(&exe, &parameters)
 }
 
 impl Platform for Native {

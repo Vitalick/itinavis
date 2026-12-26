@@ -36,11 +36,49 @@ use windows_sys::Win32::{
     },
 };
 
+pub(super) struct Native;
+
+impl super::Elevation for Native {
+    type Receipt = Acknowledge;
+    const SUPPORTED: bool = true;
+
+    fn elevated() -> bool {
+        elevated()
+    }
+
+    fn incoming() -> io::Result<Option<(super::Desktop, Self::Receipt)>> {
+        incoming()
+    }
+
+    fn ready(receipt: Self::Receipt) -> io::Result<()> {
+        receipt.ready()
+    }
+
+    fn cancelled(error: &io::Error) -> bool {
+        error.raw_os_error() == Some(1223)
+    }
+
+    fn relaunch(
+        win: &super::Window,
+        desktop: super::Desktop,
+    ) -> impl Future<Output = io::Result<()>> + Send + 'static {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let hwnd = HasWindowHandle::window_handle(win)
+            .ok()
+            .and_then(|h| match h.as_raw() {
+                RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+                _ => None,
+            })
+            .unwrap_or(0);
+        async move { relaunch(serde_json::to_vec(&desktop)?, hwnd) }
+    }
+}
+
 const FLAG: &str = "--admin-restart";
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 const READY: u8 = 1;
 
-pub(super) fn elevated() -> bool {
+fn elevated() -> bool {
     static ELEVATED: OnceLock<bool> = OnceLock::new();
     *ELEVATED.get_or_init(|| token_elevation().unwrap_or(false))
 }
@@ -209,7 +247,7 @@ impl Acknowledge {
 }
 
 /// A normal launch, including a manual Run as administrator, has no handoff.
-pub(super) fn incoming() -> io::Result<Option<(super::Desktop, Acknowledge)>> {
+fn incoming() -> io::Result<Option<(super::Desktop, Acknowledge)>> {
     let mut args = env::args_os().skip(1);
     if args.next().as_deref() != Some(OsStr::new(FLAG)) {
         return Ok(None);
@@ -226,7 +264,7 @@ pub(super) fn incoming() -> io::Result<Option<(super::Desktop, Acknowledge)>> {
     Ok(Some((desktop, Acknowledge(pipe))))
 }
 
-pub(super) fn relaunch(data: Vec<u8>, hwnd: isize) -> io::Result<()> {
+fn relaunch(data: Vec<u8>, hwnd: isize) -> io::Result<()> {
     if elevated() || data.len() > MAX_FRAME {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -237,12 +275,27 @@ pub(super) fn relaunch(data: Vec<u8>, hwnd: isize) -> io::Result<()> {
     deliver(pipe, &process, &data)
 }
 
+pub(crate) fn run_installer(exe: &Path, parameters: &OsStr) -> io::Result<u32> {
+    use windows_sys::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+    };
+
+    let process = launch_elevated(exe, parameters, 0)?;
+    let mut code = 0;
+    // SAFETY: the owned process handle outlives both calls and code is writable.
+    unsafe {
+        if WaitForSingleObject(process.as_raw_handle(), INFINITE) != WAIT_OBJECT_0
+            || GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(code)
+}
+
 /// Only for trusted executables and parameters constructed by Itinavis.
-pub(crate) fn launch_elevated(
-    path: &Path,
-    parameters: &OsStr,
-    hwnd: isize,
-) -> io::Result<OwnedHandle> {
+fn launch_elevated(path: &Path, parameters: &OsStr, hwnd: isize) -> io::Result<OwnedHandle> {
     let exe = wide(path.as_os_str());
     let cwd = wide(path.parent().ok_or(ErrorKind::InvalidInput)?.as_os_str());
     let params = wide(parameters);

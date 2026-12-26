@@ -1,16 +1,47 @@
 //! An elevated desktop is a normal instance of Itinavis. Windows grants
 //! elevation to the process at launch and the token lives until process exit.
 use super::*;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
 use std::io;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests;
-pub(crate) mod windows;
+#[cfg(not(windows))]
+mod unsupported;
+#[cfg(not(windows))]
+use unsupported::Native;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::Native;
+#[cfg(windows)]
+pub(crate) use windows::run_installer;
+
+trait Elevation {
+    type Receipt;
+    const SUPPORTED: bool;
+    fn elevated() -> bool;
+    fn incoming() -> io::Result<Option<(Desktop, Self::Receipt)>>;
+    fn ready(receipt: Self::Receipt) -> io::Result<()>;
+    fn relaunch(
+        win: &Window,
+        desktop: Desktop,
+    ) -> impl Future<Output = io::Result<()>> + Send + 'static;
+    fn cancelled(error: &io::Error) -> bool;
+}
 
 pub(super) fn active() -> bool {
-    windows::elevated()
+    Native::elevated()
+}
+
+pub(super) fn can_request() -> bool {
+    Native::SUPPORTED && !active()
+}
+
+#[::core::prelude::v1::test]
+fn elevation_status_matches_title_and_request_availability() {
+    assert_eq!(window_title().contains("Administrator"), active());
+    assert_eq!(can_request(), Native::SUPPORTED && !active());
 }
 
 pub(super) fn window_title() -> &'static str {
@@ -50,10 +81,18 @@ struct Desktop {
     target: Target,
 }
 
-pub(super) struct Restart(Desktop, windows::Acknowledge);
+pub(super) struct Acknowledge(<Native as Elevation>::Receipt);
+
+impl Acknowledge {
+    pub(super) fn ready(self) -> io::Result<()> {
+        Native::ready(self.0)
+    }
+}
+
+pub(super) struct Restart(Desktop, Acknowledge);
 
 pub(super) fn incoming() -> io::Result<Option<Restart>> {
-    Ok(windows::incoming()?.map(|(data, pipe)| Restart(data, pipe)))
+    Ok(Native::incoming()?.map(|(data, receipt)| Restart(data, Acknowledge(receipt))))
 }
 
 impl Restart {
@@ -82,7 +121,7 @@ impl Restart {
         folder: Location,
         win: &mut Window,
         cx: &mut App,
-    ) -> (Entity<Workspace>, Option<windows::Acknowledge>) {
+    ) -> (Entity<Workspace>, Option<Acknowledge>) {
         let w = cx.new(|cx| {
             let mut w = Workspace::init_workspace(folder, true, true, win, cx);
             w.secondary_window = false;
@@ -187,7 +226,7 @@ impl Workspace {
     }
 
     pub(super) fn offer_admin(&mut self, target: Target, win: &mut Window, cx: &mut Context<Self>) {
-        if active() || cx.default_global::<Restarting>().0 || win.has_active_dialog(cx) {
+        if !can_request() || cx.default_global::<Restarting>().0 || win.has_active_dialog(cx) {
             return;
         }
         if let Some(key) = self.desktop_blocker(cx) {
@@ -219,7 +258,7 @@ impl Workspace {
     }
 
     fn restart_admin(&mut self, target: Target, win: &mut Window, cx: &mut Context<Self>) {
-        if active() || cx.default_global::<Restarting>().0 {
+        if !can_request() || cx.default_global::<Restarting>().0 {
             return;
         }
         if let Some(key) = self.desktop_blocker(cx) {
@@ -240,20 +279,10 @@ impl Workspace {
             layout,
             target,
         };
-        let hwnd = HasWindowHandle::window_handle(win)
-            .ok()
-            .and_then(|h| match h.as_raw() {
-                RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
-                _ => None,
-            })
-            .unwrap_or(0);
         cx.default_global::<Restarting>().0 = true;
         self.notice = Some(label("admin.wait"));
         cx.notify();
-        let work =
-            cx.background_spawn(
-                async move { windows::relaunch(serde_json::to_vec(&desktop)?, hwnd) },
-            );
+        let work = cx.background_spawn(Native::relaunch(win, desktop));
         cx.spawn(async move |owner, cx| {
             let result = work.await;
             // Do not close the old desktop if the prompt was cancelled, if
@@ -268,7 +297,7 @@ impl Workspace {
                 }
                 let _ = owner.update(cx, |w, cx| {
                     w.notice = match result {
-                        Err(e) if e.raw_os_error() == Some(1223) => Some(label("admin.cancelled")),
+                        Err(e) if Native::cancelled(&e) => Some(label("admin.cancelled")),
                         Err(e) => Some(format!("{} · {e}", label("admin.failed"))),
                         Ok(_) => Some(label("admin.preserved")),
                     };

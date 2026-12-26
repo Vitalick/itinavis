@@ -20,8 +20,8 @@ struct Entry {
 #[derive(Default)]
 pub(super) struct Items(Vec<Entry>);
 
-impl Items {
-    pub(super) fn collect(cx: &App, legacy: bool) -> Self {
+impl super::MenuItems for Items {
+    fn collect(cx: &App, legacy: bool) -> Self {
         let mut items = Self::default();
         let Some(main) = MainThreadMarker::new()
             .and_then(|mtm| NSApplication::sharedApplication(mtm).mainMenu())
@@ -36,6 +36,33 @@ impl Items {
         items
     }
 
+    fn update(&self, w: &Workspace, win: &Window, dialog: bool, cx: &App) {
+        // Don't let Cocoa intercept the editor's shortcuts or terminal input.
+        let files = w.focus.is_focused(win) && !dialog;
+        for entry in &self.0 {
+            let enabled = !dialog && entry.command.enabled(w, cx);
+            let checked = entry.command.checked(w, cx);
+            let state = Some((enabled, checked, files));
+            let old = entry.state.replace(state);
+            if old == state {
+                continue;
+            }
+            entry.item.setEnabled(enabled);
+            entry.item.setState(isize::from(checked));
+            if let Some(key) = &entry.key
+                && old.is_none_or(|(_, _, shown)| shown != files)
+            {
+                if files {
+                    entry.item.setKeyEquivalent(key);
+                } else {
+                    entry.item.setKeyEquivalent(&NSString::new());
+                }
+            }
+        }
+    }
+}
+
+impl Items {
     fn collect_menu(&mut self, menu: &NSMenu, model: &OwnedMenu, legacy: bool) {
         // GPUI's default validation only checks for the action handler.
         // Each command also has its own file, pane and session requirements.
@@ -70,31 +97,6 @@ impl Items {
                     });
                 }
                 _ => {}
-            }
-        }
-    }
-
-    pub(super) fn update(&self, w: &Workspace, win: &Window, dialog: bool, cx: &App) {
-        // Don't let Cocoa intercept the editor's shortcuts or terminal input.
-        let files = w.focus.is_focused(win) && !dialog;
-        for entry in &self.0 {
-            let enabled = !dialog && entry.command.enabled(w, cx);
-            let checked = entry.command.checked(w, cx);
-            let state = Some((enabled, checked, files));
-            let old = entry.state.replace(state);
-            if old == state {
-                continue;
-            }
-            entry.item.setEnabled(enabled);
-            entry.item.setState(isize::from(checked));
-            if let Some(key) = &entry.key
-                && old.is_none_or(|(_, _, shown)| shown != files)
-            {
-                if files {
-                    entry.item.setKeyEquivalent(key);
-                } else {
-                    entry.item.setKeyEquivalent(&NSString::new());
-                }
             }
         }
     }

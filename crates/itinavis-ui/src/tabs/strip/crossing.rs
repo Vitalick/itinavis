@@ -104,19 +104,18 @@ impl Workspace {
     }
 
     pub(crate) fn window_tab_events(&self, root: Div, cx: &Context<Self>) -> Div {
-        #[cfg(target_os = "macos")]
-        let root = root.capture_key_down(crate::macos::key);
-        root.on_drag_move::<Drag>(|event, win, cx| {
-            if event.event.pressed_button != Some(MouseButton::Left) {
-                Self::cancel_tab_capture(win, cx);
-                return;
-            }
-            if let Drag::Tab(_) = event.drag(cx) {
-                DockDrag::follow(win, event.event.position, cx);
-            }
-        })
-        .capture_any_mouse_up(cx.listener(Self::finish_window_drag))
-        .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_window_drag))
+        motion::capture_window_keys(root)
+            .on_drag_move::<Drag>(|event, win, cx| {
+                if event.event.pressed_button != Some(MouseButton::Left) {
+                    Self::cancel_tab_capture(win, cx);
+                    return;
+                }
+                if let Drag::Tab(_) = event.drag(cx) {
+                    DockDrag::follow(win, event.event.position, cx);
+                }
+            })
+            .capture_any_mouse_up(cx.listener(Self::finish_window_drag))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_window_drag))
     }
 
     fn finish_window_drag(&mut self, e: &MouseUpEvent, win: &mut Window, cx: &mut Context<Self>) {

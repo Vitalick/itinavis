@@ -19,6 +19,10 @@ fn native_window(win: &Window) -> Option<Retained<NSWindow>> {
 }
 
 impl WindowMotion for Desktop {
+    fn capture_window_keys(root: Div) -> Div {
+        root.capture_key_down(fullscreen_key)
+    }
+
     fn accepts_drop(win: &Window) -> bool {
         // GPUI reports a completely covered window as invisible, even
         // when the dragged window itself is the only thing covering it.
@@ -61,5 +65,15 @@ impl WindowMotion for Desktop {
 impl Drop for Desktop {
     fn drop(&mut self) {
         self.set_over_target(false);
+    }
+}
+
+fn fullscreen_key(event: &gpui_kit::KeyDownEvent, win: &mut Window, cx: &mut App) {
+    let key = &event.keystroke;
+    let m = key.modifiers;
+    if key.key == "f" && m.platform && m.control && !m.alt && !m.shift {
+        win.toggle_fullscreen();
+        win.prevent_default();
+        cx.stop_propagation();
     }
 }
