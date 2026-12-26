@@ -5,37 +5,49 @@ use itinavis_files_ui::{DraggedFiles, FileDragMode};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::rc::Rc;
 
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+mod gpui;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(any(test, not(any(windows, target_os = "macos"))))]
+use gpui::Clipboard;
+#[cfg(all(not(test), target_os = "macos"))]
+use macos::Clipboard;
+#[cfg(all(not(test), windows))]
+use windows::Clipboard;
+
+trait FileClipboard {
+    fn write(paths: &ExternalPaths, cx: &mut App) -> io::Result<()>;
+
+    /// Return native file paths if GPUI cannot read this format.
+    fn read_native() -> Option<ExternalPaths> {
+        None
+    }
+}
+
+pub(crate) struct FileDropTarget(<Workspace as FileDragPlatform>::Target);
+
 /// Backends that take over the gesture at the drag threshold. The GPUI
 /// backend keeps ownership and exports its payload on window exit.
 trait FileDragPlatform: Sized + 'static {
+    type Target: Copy;
     const DRAG_MODE: FileDragMode;
+
+    fn install(_: &Window, _: &Context<Self>) -> io::Result<Option<Self::Target>> {
+        Ok(None)
+    }
 
     fn start_native_drag(
         &mut self,
+        target: Option<Self::Target>,
         files: &Rc<DraggedFiles>,
         paths: FileDragPaths,
         win: &mut Window,
         cx: &mut Context<Self>,
     );
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-impl FileDragPlatform for Workspace {
-    const DRAG_MODE: FileDragMode = FileDragMode::Gpui;
-    fn start_native_drag(
-        &mut self,
-        _: &Rc<DraggedFiles>,
-        _: FileDragPaths,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) {
-        // GPUI handles both the preview and the handoff on these platforms.
-    }
 }
 
 struct RemoteSelection {
@@ -70,6 +82,13 @@ fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>>
 }
 
 impl Workspace {
+    pub(crate) fn install_file_target(
+        win: &Window,
+        cx: &Context<Self>,
+    ) -> io::Result<Option<FileDropTarget>> {
+        Self::install(win, cx).map(|target| target.map(FileDropTarget))
+    }
+
     pub(crate) fn configure_file_drag(cx: &mut App) {
         cx.set_global(Self::DRAG_MODE);
     }
@@ -94,7 +113,8 @@ impl Workspace {
                 .push(paths);
             return;
         }
-        self.start_native_drag(files, paths, win, cx);
+        let target = self.file_drop_target.as_ref().map(|target| target.0);
+        self.start_native_drag(target, files, paths, win, cx);
     }
 
     pub(crate) fn file_target(&self, id: TabId, cx: &App) -> Option<Location> {
@@ -187,25 +207,13 @@ impl Workspace {
     }
 
     pub(crate) fn copy_local_paths(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
-        #[cfg(all(windows, not(test)))]
-        let result = windows::write_paths(paths.paths());
-        #[cfg(all(target_os = "macos", not(test)))]
-        let result = macos::write_paths(
-            &objc2_app_kit::NSPasteboard::generalPasteboard(),
-            paths.paths(),
-        );
-        #[cfg(all(any(windows, target_os = "macos"), not(test)))]
-        if let Err(error) = result {
+        if let Err(error) = Clipboard::write(paths, cx) {
             self.notice = Some(format!(
                 "{} · {error}",
                 label("transfer.actions.copy_error")
             ));
             cx.notify();
         }
-        #[cfg(any(not(any(windows, target_os = "macos")), test))]
-        cx.write_to_clipboard(ClipboardItem::from(ClipboardEntry::ExternalPaths(
-            paths.clone(),
-        )));
     }
 
     pub(crate) fn copy_files_to_clipboard(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -279,9 +287,8 @@ impl Workspace {
             cx.propagate();
             return;
         }
-        #[cfg(all(target_os = "macos", not(test)))]
-        if let Some(paths) = macos::read_paths(&objc2_app_kit::NSPasteboard::generalPasteboard()) {
-            self.copy_external(id, None, &ExternalPaths(paths.into()), win, cx);
+        if let Some(paths) = Clipboard::read_native() {
+            self.copy_external(id, None, &paths, win, cx);
             return;
         }
         let Some(item) = cx.read_from_clipboard() else {

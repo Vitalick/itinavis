@@ -7,7 +7,22 @@ use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSURL};
 use std::{io, path::PathBuf};
 
-pub(super) fn write_paths(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<()> {
+#[cfg(not(test))]
+pub(super) struct Clipboard;
+
+#[cfg(not(test))]
+impl super::FileClipboard for Clipboard {
+    fn write(paths: &super::ExternalPaths, _: &mut super::App) -> io::Result<()> {
+        write_paths(&NSPasteboard::generalPasteboard(), paths.paths())
+    }
+
+    fn read_native() -> Option<super::ExternalPaths> {
+        read_paths(&NSPasteboard::generalPasteboard())
+            .map(|paths| super::ExternalPaths(paths.into()))
+    }
+}
+
+fn write_paths(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result<()> {
     if paths.is_empty() || paths.iter().any(|path| !path.is_absolute()) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -28,7 +43,7 @@ pub(super) fn write_paths(board: &NSPasteboard, paths: &[PathBuf]) -> io::Result
     Ok(())
 }
 
-pub(super) fn read_paths(board: &NSPasteboard) -> Option<Vec<PathBuf>> {
+fn read_paths(board: &NSPasteboard) -> Option<Vec<PathBuf>> {
     let items = board.pasteboardItems()?;
     if items.is_empty() {
         return None;

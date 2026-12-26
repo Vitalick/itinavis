@@ -21,17 +21,23 @@ use windows::Win32::{
 };
 
 impl super::super::FileDragPlatform for Workspace {
+    type Target = HWND;
     const DRAG_MODE: FileDragMode = FileDragMode::NativeWithFallback;
+
+    fn install(win: &Window, cx: &Context<Self>) -> io::Result<Option<Self::Target>> {
+        super::target::install(win, cx).map_err(io::Error::other)
+    }
 
     fn start_native_drag(
         &mut self,
+        target: Option<Self::Target>,
         files: &Rc<DraggedFiles>,
         paths: FileDragPaths,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // A missing OLE target must not disable GPUI's pane-to-pane drag.
-        let Some(hwnd) = self.file_drop_hwnd else {
+        let Some(hwnd) = target else {
             return;
         };
         if !cx.stop_active_drag(win) {

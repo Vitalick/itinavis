@@ -35,24 +35,22 @@ use windows::Win32::{
 };
 use windows_core::{Ref, Result, implement};
 
-impl Workspace {
-    pub(crate) fn install_file_target(win: &Window, cx: &Context<Self>) -> Result<Option<HWND>> {
-        let Ok(handle) = HasWindowHandle::window_handle(win) else {
-            return Ok(None);
-        };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-            return Ok(None);
-        };
-        let hwnd = HWND(handle.hwnd.get() as _);
-        let target: IDropTarget = FileTarget::new(hwnd, win.to_async(cx), cx.weak_entity()).into();
-        // SAFETY: GPUI has registered this HWND on the current STA. OLE
-        // retains the replacement until GPUI revokes it on window teardown.
-        unsafe {
-            RevokeDragDrop(hwnd)?;
-            RegisterDragDrop(hwnd, &target)?;
-        }
-        Ok(Some(hwnd))
+pub(super) fn install(win: &Window, cx: &Context<Workspace>) -> Result<Option<HWND>> {
+    let Ok(handle) = HasWindowHandle::window_handle(win) else {
+        return Ok(None);
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return Ok(None);
+    };
+    let hwnd = HWND(handle.hwnd.get() as _);
+    let target: IDropTarget = FileTarget::new(hwnd, win.to_async(cx), cx.weak_entity()).into();
+    // SAFETY: GPUI has registered this HWND on the current STA. OLE
+    // retains the replacement until GPUI revokes it on window teardown.
+    unsafe {
+        RevokeDragDrop(hwnd)?;
+        RegisterDragDrop(hwnd, &target)?;
     }
+    Ok(Some(hwnd))
 }
 
 #[implement(IDropTarget)]

@@ -66,7 +66,17 @@ impl Drop for DropFiles {
 }
 
 #[cfg(not(test))]
-pub(super) fn write_paths(paths: &[PathBuf]) -> io::Result<()> {
+pub(super) struct Clipboard;
+
+#[cfg(not(test))]
+impl super::FileClipboard for Clipboard {
+    fn write(paths: &super::ExternalPaths, _: &mut super::App) -> io::Result<()> {
+        write_paths(paths.paths())
+    }
+}
+
+#[cfg(not(test))]
+fn write_paths(paths: &[PathBuf]) -> io::Result<()> {
     use windows_sys::Win32::{
         System::{
             DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},

@@ -94,10 +94,12 @@ fn items(paths: &FileDragPaths, at: NSPoint) -> Option<Retained<NSArray<NSDraggi
 }
 
 impl super::super::FileDragPlatform for Workspace {
+    type Target = ();
     const DRAG_MODE: FileDragMode = FileDragMode::Native;
 
     fn start_native_drag(
         &mut self,
+        _: Option<Self::Target>,
         files: &Rc<DraggedFiles>,
         paths: FileDragPaths,
         win: &mut Window,

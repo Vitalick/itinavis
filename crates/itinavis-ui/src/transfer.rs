@@ -2,6 +2,7 @@ use super::*;
 use crate::controls::count_label;
 mod attention;
 mod clipboard;
+pub(crate) use clipboard::FileDropTarget;
 mod decisions;
 mod destination;
 mod dialog;
