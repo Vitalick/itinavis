@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project structure, search and plugin SDK | [0.6.0](#060---project-refactoring) **CHECKING** · [0.6.1](#061---search-and-navigation) |
+| 0.6.x | Project structure, plugin SDK, search and text appearance | [0.6.0](#060---project-refactoring) **CHECKING** · [0.6.1](#061---search-and-navigation) · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -79,6 +79,21 @@ The app currently creates the **Server list** and **Saved commands** buttons its
 - Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
 
 **Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
+
+## 0.6.2 - Text appearance
+
+### Configure the text editor’s appearance in Settings
+
+The terminal lets users preview fonts and colors together. The text editor lacks an equivalent page in the application settings.
+
+- Add **Settings > Text editor** with the same layout as the terminal settings. Group font family, size, weight, style and spacing together. Show colors for text, background, selection and syntax highlighting alongside a live code sample.
+- Let users preview changes without modifying the open file, restore defaults, apply changes or cancel. Remember the editor’s appearance across restarts independently of the viewer and terminal.
+
+### Enable font ligatures
+
+Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature.
+
+**Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
 
 ## 0.7.0 - Docker in the file manager
 
