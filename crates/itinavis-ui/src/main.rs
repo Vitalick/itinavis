@@ -169,9 +169,17 @@ struct FileSlot {
 struct QuickView {
     source: PaneId,
     target: PaneId,
-    temporary: bool,
+    projection: Option<tabs::PreviewLayout>,
     pane: Entity<PreviewPane>,
     editing: bool,
+}
+
+impl QuickView {
+    fn covers(&self, group: PaneId) -> bool {
+        self.projection
+            .as_ref()
+            .is_some_and(|p| !p.layout.panes().contains(&group))
+    }
 }
 
 struct Workspace {
@@ -667,9 +675,6 @@ impl Workspace {
     fn dismiss_preview(&mut self) -> Option<PaneId> {
         let link = self.preview.take()?;
         self.divider = None;
-        if link.temporary {
-            self.layout.close(link.target);
-        }
         Some(link.source)
     }
 
@@ -697,20 +702,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let source = self.active;
-        let group = self.group(source);
         self.divider = None;
-        // A preview belongs beside its source. Preserve any panes above or
-        // below it and create a temporary column if the nearest split is rows.
-        let neighbor = self
-            .layout
-            .neighbor_position(group)
-            .and_then(|(id, axis, _)| (axis == SplitAxis::Columns).then_some(id));
-        let target = neighbor.unwrap_or_else(|| {
-            let id = self.next_id;
-            self.next_id += 1;
-            self.layout.split(group, id, SplitAxis::Columns);
-            id
-        });
+        let target = self.next_id;
+        self.next_id += 1;
         let selected = self.files[&source].pane.read(cx).selected_file();
         let pane = cx.new(|cx| {
             let mut pane = PreviewPane::new(self.viewer.clone());
@@ -745,7 +739,7 @@ impl Workspace {
         self.preview = Some(QuickView {
             source,
             target,
-            temporary: neighbor.is_none(),
+            projection: None,
             pane,
             editing,
         });
@@ -1088,10 +1082,7 @@ impl Workspace {
             }))
             .on_action(cx.listener(|w, _: &Dismiss, win, cx| w.dismiss(win, cx)))
             .child(if self.solo || self.active_pane(cx).activity_expanded(cx) {
-                let mut visible = Layout::Pane(self.group(self.active));
-                if let Some(preview) = &self.preview {
-                    visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
-                }
+                let visible = Layout::Pane(self.group(self.active));
                 self.layout_view(&visible, None, aura, window, cx)
             } else {
                 self.layout_view(
@@ -1140,6 +1131,18 @@ impl Render for Workspace {
             } else {
                 empty.into_any_element()
             };
+        }
+        if self.preview.is_some() {
+            let size = window.viewport_size();
+            let axis = if size.height > size.width {
+                SplitAxis::Rows
+            } else {
+                SplitAxis::Columns
+            };
+            self.update_preview_layout(
+                axis,
+                self.solo || self.active_pane(cx).activity_expanded(cx),
+            );
         }
         // Pinned commands belong to the title bar, even with the sidebar closed.
         self.ensure_library(window, cx);

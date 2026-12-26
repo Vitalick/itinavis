@@ -33,7 +33,9 @@ mod drag_preview;
 use drag_preview::DragPreview;
 mod equalize;
 mod grid;
+mod preview_layout;
 pub(crate) use divider::DividerDrag;
+pub(crate) use preview_layout::PreviewLayout;
 mod detach;
 pub(super) mod motion;
 mod receive;
@@ -1012,14 +1014,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let isolated = self.solo || self.active_pane(cx).activity_expanded(cx);
+        let projected = self.preview.as_ref().and_then(|v| v.projection.as_ref());
+        let base = projected.map_or((layout, &self.ratios), |p| (&p.layout, &p.ratios));
         let (layout, ratios) = self
             .divider
             .as_ref()
             .filter(|drag| drag.applies(self.layout_epoch, isolated))
             .and_then(|drag| drag.preview.as_ref())
-            .map_or((layout, &self.ratios), |(layout, ratios, _)| {
-                (layout, ratios)
-            });
+            .map_or(base, |(layout, ratios, _)| (layout, ratios));
         let grid = Rc::new(grid::Grid::new(layout, ratios));
         let frame = LayoutFrame {
             aura,
@@ -1103,6 +1105,8 @@ impl Workspace {
                         return editor.clone().into_any_element();
                     }
                     return div()
+                        .id("preview-area")
+                        .test_support()
                         .size_full()
                         .flex()
                         .flex_col()

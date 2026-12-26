@@ -1482,7 +1482,9 @@ Read two remote files in place. [Open SFTP](#open-a-server-with-one-click) with 
 
 ### Preview a file
 
-Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this same pane when there is no matching viewer in `viewers.conf`. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. Moving through the list never launches an external program.
+1. Select a file and click the eye (**Quick view**) or press **Ctrl+Q**. **F3** uses the same pane if no external viewer matches in `viewers.conf`.
+2. In a wide window the preview fills the opposite column. In a tall window it fills the opposite row. Offset dividers temporarily line up with the source pane. If there is no pane opposite, the preview takes half the workspace.
+3. Move through the list to update the preview without launching external programs. Press **Esc** to restore the panes. Check that the divider positions, tabs and file selection are intact.
 
 On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start without marking it. The list, preview and size map reuse the same scan. Moving the cursor alone never starts a recursive scan.
 

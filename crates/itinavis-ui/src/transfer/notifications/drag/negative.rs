@@ -268,9 +268,14 @@ async fn file_drag_rejects_non_file_offline_read_only_and_preview_targets(cx: &m
         let center = win.find(("body", pair.peer)).bounds().center();
         win.click(Arc::<Path>::from(pair.temp.path().join("source/a.txt")), cx);
         win.press("ctrl-q", cx);
-        assert_eq!(
-            pair.workspace.read(cx).preview.as_ref().unwrap().target,
-            pair.peer
+        win.render_frame(cx);
+        assert!(
+            pair.workspace
+                .read(cx)
+                .preview
+                .as_ref()
+                .unwrap()
+                .covers(pair.peer)
         );
         center
     });

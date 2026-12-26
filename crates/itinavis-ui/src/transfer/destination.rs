@@ -93,7 +93,7 @@ impl Workspace {
         }
         let current = self.group(self.active);
         let visible = |group| {
-            if self.preview.as_ref().is_some_and(|p| p.target == group) {
+            if self.preview.as_ref().is_some_and(|p| p.covers(group)) {
                 return None;
             }
             let tab = self.groups.get(&group)?.active;

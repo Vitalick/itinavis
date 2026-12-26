@@ -17,7 +17,7 @@ pub(crate) use persistence::{
     LayoutWriter, Resume, ResumeView, SavedLayout, StartupWindow, WindowPlacement, initial_bounds,
 };
 mod strip;
-pub(crate) use strip::DividerDrag;
+pub(crate) use strip::{DividerDrag, PreviewLayout};
 #[cfg(test)]
 mod tests;
 mod windows;
@@ -391,7 +391,7 @@ impl Workspace {
             .layout
             .panes()
             .into_iter()
-            .filter(|id| self.preview.as_ref().is_none_or(|v| v.target != *id))
+            .filter(|id| self.preview.as_ref().is_none_or(|v| !v.covers(*id)))
             .collect();
         if let Some(ix) = groups.iter().position(|&g| g == self.group(self.active)) {
             let dest = groups[(ix + 1) % groups.len()];

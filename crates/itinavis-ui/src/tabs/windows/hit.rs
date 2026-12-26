@@ -117,10 +117,7 @@ impl Workspace {
         let areas = self.window_areas.0.borrow();
         for (&group, area) in areas.iter() {
             if !self.groups.contains_key(&group)
-                || self
-                    .preview
-                    .as_ref()
-                    .is_some_and(|link| link.target == group)
+                || self.preview.as_ref().is_some_and(|link| link.covers(group))
                 || (self.solo && self.group(self.active) != group)
                 || !area.bounds.contains(&p)
             {

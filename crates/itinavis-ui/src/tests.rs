@@ -1138,11 +1138,10 @@ async fn images_open_beside_the_list_with_f3_and_ctrl_q(cx: &mut TestAppContext)
     cx.update(|cx| {
         let w = workspace.read(cx);
         let preview = w.preview.as_ref().unwrap();
-        assert!(preview.temporary);
-        assert_eq!(
-            w.layout.neighbor_position(w.group(preview.source)),
-            Some((preview.target, super::SplitAxis::Columns, true))
-        );
+        assert_eq!(w.layout.panes(), rows);
+        let projected = &preview.projection.as_ref().unwrap().layout;
+        assert!(projected.panes().contains(&preview.target));
+        assert!(projected.panes().contains(&w.group(preview.source)));
     });
     press("escape", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).layout.panes(), rows));

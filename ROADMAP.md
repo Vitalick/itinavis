@@ -66,7 +66,7 @@ Dragging a pane by its numbered handle currently shows the same miniature even o
 
 ### Place the file preview across the entire opposite side
 
-**IN PROGRESS**
+**DONE**
 
 With one tall pane on the left and two stacked panes on the right, opening a preview from the upper-right pane currently splits that pane again. Use the full left side for the preview and keep both right panes at their original size.
 
@@ -86,6 +86,8 @@ Apply the same default placement to **Quick view** (the eye button or **Ctrl+Q**
 
 ### Preview a terminal by hovering over its tab
 
+**IN PROGRESS**
+
 Add a small live preview of the terminal screen to the existing tab tooltip. Update it as new output arrives, even for a background tab. Hide the preview when the pointer leaves the tab. Keep the existing text hints and leave all other tab types unchanged.
 
 Hovering must preserve the active tab, keyboard focus, unread output indicator and command recipients. Never show the contents of a locked terminal.
@@ -93,6 +95,8 @@ Hovering must preserve the active tab, keyboard focus, unread output indicator a
 **Verification.** Run a command that prints the time every second in terminal A, then switch to B in the same pane. With **Visible** selected, hover over A. The time should advance in the preview while B remains the only recipient in that pane. Lock A, return to B and hover over A again. No terminal output should be visible in the tooltip.
 
 ### Keep command recipients in sync with visible terminals
+
+**IN PROGRESS**
 
 Currently, **Visible** selects terminals only once. In **Recipients**, keep the chosen dynamic button pressed until the user switches modes or selects recipients manually. Keep the checkboxes, tab underlines and actual destinations in sync for both commands and direct input.
 

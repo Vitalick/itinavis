@@ -29,7 +29,7 @@ impl Workspace {
             return None;
         }
         let group = self.layout.neighbor(self.group(self.active))?;
-        if self.preview.as_ref().is_some_and(|p| p.target == group) {
+        if self.preview.as_ref().is_some_and(|p| p.covers(group)) {
             return None;
         }
         let slot = self.files.get(&self.groups.get(&group)?.active)?;

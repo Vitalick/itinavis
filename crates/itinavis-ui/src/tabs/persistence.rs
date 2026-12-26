@@ -183,11 +183,6 @@ impl Workspace {
     }
     fn capture_layout(&self, named: bool, cx: &App) -> SavedLayout {
         let mut layout = self.layout.clone();
-        if let Some(preview) = &self.preview
-            && preview.temporary
-        {
-            layout.close(preview.target);
-        }
         let mut references = std::collections::HashMap::new();
         let mut links = Vec::new();
         let mut groups: BTreeMap<_, _> = self

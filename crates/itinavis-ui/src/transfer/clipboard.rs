@@ -132,7 +132,7 @@ impl Workspace {
             || self
                 .preview
                 .as_ref()
-                .is_some_and(|p| p.target == self.group(id))
+                .is_some_and(|p| p.covers(self.group(id)))
         {
             return None;
         }

@@ -134,7 +134,9 @@ impl Workspace {
                 cx.listener(move |w, e: &MouseDownEvent, win, cx| {
                     w.divider = None;
                     if e.click_count == 2 {
-                        if isolated {
+                        if let Some(p) = w.preview.as_mut().and_then(|v| v.projection.as_mut()) {
+                            equalize::adjacent(&p.layout, key, &mut p.ratios);
+                        } else if isolated {
                             w.ratios.insert(key, 0.5);
                         } else {
                             equalize::adjacent(&w.layout, key, &mut w.ratios);
@@ -241,10 +243,19 @@ impl Workspace {
                                     if drag.timer.is_none() && drag.epoch == w.layout_epoch {
                                         drag.update(e.position, win.rem_size());
                                         if let Some((layout, ratios, _)) = drag.preview {
-                                            if !drag.isolated {
-                                                w.layout = layout;
+                                            if let Some(p) = w
+                                                .preview
+                                                .as_mut()
+                                                .and_then(|v| v.projection.as_mut())
+                                            {
+                                                p.layout = layout;
+                                                p.ratios = ratios;
+                                            } else {
+                                                if !drag.isolated {
+                                                    w.layout = layout;
+                                                }
+                                                w.ratios.extend(ratios);
                                             }
-                                            w.ratios.extend(ratios);
                                             w.layout_epoch += 1;
                                         }
                                     }

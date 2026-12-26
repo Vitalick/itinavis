@@ -167,6 +167,39 @@ impl Strip {
 }
 
 #[gpui_kit::test]
+async fn preview_spans_opposite_panes_and_restores_offset_dividers(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 4).await;
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(2, 0, None, Placement::Below, win, cx);
+            w.move_tab(1, 0, None, Placement::Right, win, cx);
+            w.move_tab(3, w.group(2), None, Placement::Right, win, cx);
+            w.ratios.insert(w.group(1), 0.58);
+            w.ratios.insert(w.group(3), 0.4);
+            w.select_tab(1, win, cx);
+        });
+    });
+    let bounds = |win: &Window, cx: &App, id| {
+        win.find(("pane", strip.workspace.read(cx).group(id)))
+            .bounds()
+    };
+    let before = strip.frame(cx, 0, |win, cx| [0, 1, 2, 3].map(|id| bounds(win, cx, id)));
+    assert!(before[1].left() > before[3].left());
+    strip.frame(cx, 0, |_, cx| strip.workspace.update(cx, |w,cx| w.toggle_preview(cx)));
+    strip.frame(cx, 0, |win, cx| {
+        let view = win.find("preview-area").bounds();
+        assert_eq!(view.top(), before[0].top());
+        assert_eq!(view.bottom(), before[2].bottom());
+        assert_eq!(bounds(win, cx, 1).left(), bounds(win, cx, 3).left());
+        assert_eq!(bounds(win, cx, 1).left(), before[1].left());
+        win.press("escape", cx);
+    });
+    strip.frame(cx, 0, |win, cx| {
+        assert_eq!([0, 1, 2, 3].map(|id| bounds(win, cx, id)), before)
+    });
+}
+
+#[gpui_kit::test]
 async fn dragging_a_pane_shows_its_number_and_a_tab_keeps_its_face(cx: &mut TestAppContext) {
     let strip = Strip::new(cx, 3).await;
     let (grip, tab, target) = strip.frame(cx, 0, |win, _| {
