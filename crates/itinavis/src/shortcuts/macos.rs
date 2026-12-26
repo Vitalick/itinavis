@@ -67,7 +67,7 @@ impl super::ShortcutLabels for Mac {
     }
 }
 
-/// Keep the usual Mac shortcuts for quitting, minimizing and switching apps.
+/// Translate command shortcuts. Control bindings remain available as a fallback.
 pub fn mac_binding(key: &str) -> Cow<'_, str> {
     match key {
         "shift-delete" => "cmd-alt-backspace".into(),
@@ -77,7 +77,6 @@ pub fn mac_binding(key: &str) -> Cow<'_, str> {
         "ctrl-n" => "cmd-alt-s".into(),
         "ctrl-alt-t" => "cmd-shift-t".into(),
         "ctrl-shift-t" => "cmd-alt-t".into(),
-        "ctrl-tab" | "ctrl-shift-tab" => key.into(),
         _ => match key.strip_prefix("ctrl-") {
             Some(suffix) => format!("cmd-{suffix}").into(),
             None => key.into(),

@@ -1,6 +1,89 @@
 use super::*;
 
 #[gpui_kit::test]
+async fn editor_find_and_replace_from_shortcuts_and_edit_menu(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(1560.), gpui_kit::px(980.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        owner.update(cx, |w, cx| w.edit_document(true, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let host = cx.update(|cx| cx.platform_info());
+    for (action, replace) in [
+        ("secondary-r", true),
+        ("secondary-f", false),
+        ("Ctrl+F", false),
+        ("Ctrl+R", true),
+        ("cmd-r", true),
+        ("cmd-f", false),
+    ] {
+        if action.starts_with("cmd-") {
+            cx.set_platform_info(gpui_kit::PlatformInfo {
+                os: gpui_kit::OperatingSystem::Mac,
+                ..host
+            });
+        }
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if action.contains('+') {
+                if host.is_mac() {
+                    let cmd = if replace {
+                        crate::menus::Item::ReplaceText
+                    } else {
+                        crate::menus::Item::FindText
+                    };
+                    owner.update(cx, |w, cx| w.perform(cmd, win, cx));
+                } else {
+                    win.click("actions-menu", cx);
+                    win.render_frame(cx);
+                    win.click(
+                        gpui_kit::SharedString::from(format!("shortcut-{action}")),
+                        cx,
+                    );
+                }
+            } else {
+                win.press(action, cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("search-query").visible(), "{action}");
+            assert_eq!(
+                win.try_find("search-replacement").is_some(),
+                replace,
+                "{action}"
+            );
+            win.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn editor_search_filters_the_original_selection_and_undoes_one_edit(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {

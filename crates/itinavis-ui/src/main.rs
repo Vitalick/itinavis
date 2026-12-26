@@ -184,6 +184,7 @@ struct Workspace {
     ratios: BTreeMap<PaneId, f32>,
     closed: std::collections::VecDeque<tabs::ClosedTab>,
     recent: Vec<tabs::TabId>,
+    ctrl_tab_cycle: Option<tabs::TabCycle>,
     secondary_window: bool,
     window_areas: tabs::WindowAreas,
     restored: bool,
@@ -267,6 +268,7 @@ impl Workspace {
         cx.observe_window_activation(window, |workspace, win, cx| {
             workspace.menus.cancel_alt();
             if !win.is_window_active() {
+                workspace.ctrl_tab_cycle = None;
                 if workspace.divider.take().is_some() {
                     cx.notify();
                 }
@@ -292,6 +294,7 @@ impl Workspace {
             ratios: BTreeMap::new(),
             closed: Default::default(),
             recent: vec![0],
+            ctrl_tab_cycle: None,
             secondary_window,
             window_areas: Default::default(),
             restored: false,
@@ -970,12 +973,7 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &SortName, _, cx| w.update_pane(cx, |p, cx| p.sort(false, cx))),
             )
-            .on_action(cx.listener(|w, _: &NextPane, win, cx| {
-                w.next_pane(cx);
-                if w.files[&w.active].terminal_tab {
-                    w.focus_command(win, cx);
-                }
-            }))
+            .on_action(cx.listener(|w, _: &NextPane, win, cx| w.next_pane(win, cx)))
             .on_action(
                 cx.listener(|w, _: &TogglePreview, win, cx| w.perform(menus::Item::Quick, win, cx)),
             )
@@ -1020,12 +1018,12 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &MoveFile, win, cx| w.perform(menus::Item::Move, win, cx)),
             )
-            .on_action(cx.listener(|w, _: &DeleteFilePermanently, win, cx| {
-                w.perform(menus::Item::DeletePermanently, win, cx)
-            }))
             .on_action(
                 cx.listener(|w, _: &DeleteFile, win, cx| w.perform(menus::Item::Delete, win, cx)),
             )
+            .on_action(cx.listener(|w, _: &DeleteFilePermanently, win, cx| {
+                w.perform(menus::Item::DeletePermanently, win, cx)
+            }))
             .on_action(
                 cx.listener(|w, _: &NewFolder, win, cx| w.perform(menus::Item::Create, win, cx)),
             )
@@ -1073,7 +1071,7 @@ impl Workspace {
                 w.update_pane(cx, |p, cx| p.navigate_side(true, cx))
             }))
             .on_action(
-                cx.listener(|w, _: &FindEntry, win, cx| w.perform(menus::Item::Search, win, cx)),
+                cx.listener(|w, _: &FindEntry, win, cx| w.perform(menus::Item::FindText, win, cx)),
             )
             .on_action(
                 cx.listener(|w, _: &FindNext, win, cx| w.perform(menus::Item::Next, win, cx)),
@@ -1191,6 +1189,11 @@ impl Render for Workspace {
                 )
             })
             .on_modifiers_changed(cx.listener(Self::track_alt))
+            .on_modifiers_changed(cx.listener(|w, e: &ModifiersChangedEvent, _, _| {
+                if !e.modifiers.control {
+                    w.ctrl_tab_cycle = None;
+                }
+            }))
             .on_action(cx.listener(|w, _: &NewTab, win, cx| {
                 w.keyboard_tab(
                     menus::Item::New.for_layout(w.settings.legacy_pane_keys),
@@ -1219,8 +1222,14 @@ impl Render for Workspace {
                     cx,
                 )
             }))
-            .on_action(cx.listener(|w, _: &NextTab, win, cx| w.cycle_tab(1, win, cx)))
-            .on_action(cx.listener(|w, _: &PreviousTab, win, cx| w.cycle_tab(-1, win, cx)))
+            .on_action(
+                cx.listener(|w, _: &NextTab, win, cx| w.cycle_tabs_with_modifiers(false, win, cx)),
+            )
+            .on_action(
+                cx.listener(|w, _: &PreviousTab, win, cx| {
+                    w.cycle_tabs_with_modifiers(true, win, cx)
+                }),
+            )
             .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen_tab(win, cx)))
             .on_action(
                 cx.listener(|w, _: &Connect, win, cx| w.perform(menus::Item::Servers, win, cx)),
@@ -1316,6 +1325,8 @@ fn bind_keys(cx: &mut App) {
     if cx.platform_info().is_mac() {
         cx.bind_keys([
             KeyBinding::new("cmd-t", NewTab, search),
+            KeyBinding::new("cmd-tab", NextTab, search),
+            KeyBinding::new("cmd-shift-tab", PreviousTab, search),
             KeyBinding::new("cmd-f", FindEntry, search),
         ]);
     }

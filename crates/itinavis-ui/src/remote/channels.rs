@@ -799,6 +799,17 @@ impl Workspace {
                 let key = &e.keystroke;
                 let mods = key.modifiers;
                 let command = mods.platform && cx.platform_info().is_mac() && !mods.control;
+                if key.key == "tab"
+                    && !mods.alt
+                    && w.shell().is_some_and(|s| s.read(cx).focus.is_focused(win))
+                {
+                    if !w.terminal_tab_key(key, win, cx) {
+                        return;
+                    }
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if !(command || (mods.control && !mods.platform)) {
                     return;
                 }
@@ -806,8 +817,6 @@ impl Workspace {
                     w.local_terminal_dialog(id, win, cx);
                 } else if mods.alt && key.key == "l" {
                     w.environment_dialog(view::Purpose::Startup, win, cx);
-                } else if !command && key.key == "tab" {
-                    w.cycle_tab(if mods.shift { -1 } else { 1 }, win, cx);
                 } else if mods.shift && !mods.alt {
                     match key.key.as_str() {
                         "t" => w.choose_tab(
@@ -819,7 +828,8 @@ impl Workspace {
                         "p" => w.colors_dialog(win, cx),
                         "m" => w.send_dialog(win, cx),
                         "l" => w.environment_dialog(view::Purpose::Current, win, cx),
-                        "f" => w.open_linked_files(id, win, cx),
+                        "f" if command => w.open_linked_files(id, win, cx),
+                        "h" if !cx.platform_info().is_mac() => w.open_linked_files(id, win, cx),
                         "up" => w.focus_files(id, win, cx),
                         "enter" => w.toggle_full(win, cx),
                         _ => return,
@@ -868,7 +878,9 @@ impl Workspace {
                             .tooltip(format!(
                                 "{} · {}",
                                 label("terminal.history.find"),
-                                itinavis::shortcut("Ctrl+Shift+H")
+                                itinavis::shortcut(Shell::find_shortcut(
+                                    cx.platform_info().is_mac()
+                                ))
                             ))
                             .on_click(cx.listener(move |w, _, win, cx| {
                                 if let Some(shell) =
@@ -887,7 +899,9 @@ impl Workspace {
                                 .tooltip(format!(
                                     "{}  {}",
                                     label("terminal.shell.files_hint"),
-                                    itinavis::shortcut("Ctrl+Shift+F")
+                                    itinavis::shortcut(Shell::files_shortcut(
+                                        cx.platform_info().is_mac()
+                                    ))
                                 ))
                                 .label(label(if shell.read(cx).loading_files {
                                     "terminal.directory.folder_loading"

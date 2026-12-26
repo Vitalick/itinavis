@@ -96,7 +96,7 @@ async fn enter_in_the_history_search_does_not_reconnect_a_closed_ssh_shell(
     cx.run_until_parked();
     cx.update_window(term.window, |_, win, cx| {
         win.render_frame(cx);
-        win.press("ctrl-shift-h", cx);
+        win.press("ctrl-shift-f", cx);
     })
     .unwrap();
     cx.run_until_parked();

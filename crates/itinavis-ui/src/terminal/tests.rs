@@ -7,6 +7,8 @@ use std::{io, sync::Arc};
 
 #[path = "tests/input.rs"]
 mod input;
+#[path = "tests/navigation.rs"]
+mod navigation;
 #[path = "tests/paste.rs"]
 mod paste;
 #[path = "tests/recipients.rs"]
@@ -513,7 +515,6 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         for (shortcut, expected) in [
             ("tab", b"\t".as_slice()),
             ("f2", b"\x1b[H"),
-            ("shift-tab", b"\x1b[Z"),
             ("ctrl-a", b"\x01"),
             ("ctrl-c", b"\x03"),
             ("ctrl-d", b"\x04"),
@@ -664,10 +665,15 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     act(cx, &|win, cx| win.click("cancel", cx));
     cx.set_platform_info(host);
     assert!(received.is_empty());
-    act(cx, &|win, cx| win.press("ctrl-shift-f", cx));
+    let files_here = if host.is_mac() {
+        "cmd-shift-f"
+    } else {
+        "ctrl-shift-h"
+    };
+    act(cx, &|win, cx| win.press(files_here, cx));
     act(cx, &|win, cx| win.click("cancel", cx));
     assert!(received.is_empty());
-    act(cx, &|win, cx| win.press("ctrl-shift-f", cx));
+    act(cx, &|win, cx| win.press(files_here, cx));
     act(cx, &|win, cx| win.click("ok", cx));
     assert!(received.try_recv().is_ok());
     cx.background_executor
@@ -935,7 +941,14 @@ async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
         win.press("ctrl-c", cx);
         assert_eq!(received.try_recv().unwrap(), b"\x03");
         assert!(shell.read(cx).focus.is_focused(win));
-        win.press("ctrl-shift-f", cx);
+        win.press(
+            if cx.platform_info().is_mac() {
+                "cmd-shift-f"
+            } else {
+                "ctrl-shift-h"
+            },
+            cx,
+        );
     })
     .unwrap();
     cx.run_until_parked();
@@ -1091,7 +1104,7 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.focus(&shell.read(cx).focus.clone(), cx);
-        win.press("cmd-shift-h", cx);
+        win.press("cmd-f", cx);
     })
     .unwrap();
     cx.run_until_parked();

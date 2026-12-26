@@ -20,6 +20,17 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 **CHECKING**
 
+### Keyboard search, replacement and navigation
+
+**CHECKING**
+
+Use **Edit** to find in the active area or replace in writable text. Search files, the text viewer and editor with `Ctrl+F`, and the terminal with `Ctrl+Shift+F`. On Mac use `⌘F` throughout. Open replacement with `Ctrl+R` or `⌘R` only in the editor. Keep file refresh and shell `Ctrl+R` input.
+
+On Windows and Linux start cycling tabs with `Ctrl+Tab` in files or `Ctrl+Shift+Tab` in a terminal. Continue across tab types until Ctrl is released. On Mac support `⌘Tab` when the system delivers the shortcut to the window. Switch panes with `Tab` in files and `Shift+Tab` in a terminal. Use `Ctrl+Shift+H` or `⇧⌘F` for **Show files here**.
+
+- [x] Windows - 0.6.1. Verified Edit menu and keyboard search, editor-only replacement, PowerShell and Docker OpenSSH history, pane focus, mouse selection and Ctrl held across file and terminal tabs. Simulated Linux and Mac shortcuts also reached the correct controls.
+- [ ] macOS - 0.6.1. With files and a terminal in one pane, check whether macOS passes `⌘Tab` to Itinavis. Verify that `Ctrl+Tab` cycles if macOS switches apps. Check native **Edit > Find** and `⌘F` in files, text preview, editor and terminal. Check `⌘R` for refresh in files and replacement in the editor. AppKit handles key equivalents before the focused view.
+
 ### Choose permanent deletion before confirming
 
 **CHECKING**

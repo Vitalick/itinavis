@@ -378,7 +378,7 @@ async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title:
         );
     });
     cx.update_window(window, |_, win, cx| {
-        win.press("ctrl-shift-h", cx);
+        win.press("ctrl-shift-f", cx);
         win.render_frame(cx);
         win.input("123", cx);
     })

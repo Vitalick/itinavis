@@ -168,9 +168,25 @@ impl Workspace {
                 }
             }
             rows = rows.child(heading("menu.commands.extra_keys"));
+            let mac = cx.platform_info().is_mac();
+            if enabled(Plugin::Terminal) {
+                for (key, binding) in [
+                    ("terminal.history.find", Shell::find_shortcut(mac)),
+                    ("terminal.shell.files", Shell::files_shortcut(mac)),
+                    (
+                        "menu.commands.terminal_tabs",
+                        if mac { "Ctrl+Tab" } else { "Ctrl+Shift+Tab" },
+                    ),
+                    ("menu.commands.terminal_pane", "Shift+Tab"),
+                ] {
+                    rows = rows.child(shortcut_row(label(key), binding, cx));
+                }
+            }
             for (key, binding, command) in [
                 ("menu.items.rename", "Shift+F6", Some(Item::Rename)),
                 ("search.files", "Alt+F7", Some(Item::Search)),
+                ("common.find", "Ctrl+F", Some(Item::FindText)),
+                ("editor.search.replace", "Ctrl+R", Some(Item::ReplaceText)),
                 ("selection.right_menu", "Shift+F10", Some(Item::Open)),
                 ("menu.items.delete", "Delete", Some(Item::Delete)),
                 ("drives.choose", "Alt+F1 / Alt+F2", Some(Item::Drive)),

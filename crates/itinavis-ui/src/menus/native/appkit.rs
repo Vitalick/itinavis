@@ -1,6 +1,7 @@
 //! GPUI installs the native menus and handles action dispatch. Keep AppKit's
 //! enabled states and checkmarks in sync without replacing the main menu.
 use super::{NativeCommand, Workspace};
+use crate::menus::Item;
 use gpui_kit::{App, Keystroke, OperatingSystem, OwnedMenu, OwnedMenuItem, Window};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
@@ -82,7 +83,14 @@ impl Items {
                         continue;
                     };
                     let key = if let NativeCommand::Builtin(cmd) = command {
-                        equivalent(cmd.shortcut(legacy)).map(|(key, flags)| {
+                        // Cmd+F must reach the visible text preview even while
+                        // the file list still owns keyboard focus after F3.
+                        let shortcut = match cmd {
+                            Item::FindText => "Ctrl+F",
+                            Item::Search => "Alt+F7",
+                            _ => cmd.shortcut(legacy),
+                        };
+                        equivalent(shortcut).map(|(key, flags)| {
                             item.setKeyEquivalentModifierMask(flags);
                             NSString::from_str(&key)
                         })

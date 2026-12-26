@@ -183,7 +183,7 @@ Use **Compare folders** with two open file panes. Review the proposed actions be
 
 Open an editable text file with **F4**. To try the example, use a draft containing `Smith, Ana`.
 
-1. Select the part to search, or leave the selection empty for the entire file. Choose **Find** (**Ctrl+F**, **⌘F** on Mac). The arrow on the left opens the replacement row in writable documents.
+1. Select the part to search, or leave the selection empty for the entire file. Choose **Edit > Find** (**Ctrl+F**, **⌘F** on Mac). To open the replacement row, click the arrow on the left or choose **Edit > Replace** (**Ctrl+R**, **⌘R** on Mac). Replacement is available only in a writable editor.
 2. If you selected text, open **Filter search results** and enable **Search in selection** to keep the original boundaries while navigating. For recognized languages the menu also offers **Anywhere**, **In comments**, **In string literals**, **Except comments**, **Except string literals** or **Except comments and string literals**.
 3. Use **Match case**, **Whole words** or **Insert newline** as needed. For the example, enable **Regular expression** and enter `(\w+), (\w+)`. **Find regex** and **Replace all by regex** open the same bar with regex enabled.
 4. Enter `$2 $1` in **Replacement text**. Move with **Enter** or **Shift+Enter** in the search field. Choose **Exclude this match** to skip one result or **Include this match** to restore it.
@@ -225,7 +225,7 @@ Windows options include PowerShell, CMD and WSL when installed. Unix supports lo
 ### Search terminal output
 
 1. Open a local or SSH terminal with output to search. Select part of the output first if you want to limit the search.
-2. Click the magnifying glass in the terminal header, choose **Find in terminal history** from the context menu or press **Ctrl+Shift+H** (**⌘⇧H** on Mac).
+2. Choose **Edit > Find** or press **Ctrl+Shift+F** (**⌘F** on Mac). The magnifying glass in the terminal header and **Find in terminal history** in the context menu open the same search.
 3. Type a word such as `warning`. **Filter search results** switches between **All output** and **Search in selection**. **Insert newline** works in plain text and **Regular expression** modes.
 4. The counter shows the current match and total. Use the arrows, **Enter** and **Shift+Enter**, or **Ctrl+F3** and **Ctrl+Shift+F3** to navigate the screen and retained history of this tab. An invalid expression shows an error.
 5. Press **Esc**. The terminal has focus again and the command you were typing is unchanged.
@@ -238,7 +238,7 @@ Windows options include PowerShell, CMD and WSL when installed. Unix supports lo
 
 The main window remembers its display, position, size and maximized or full-screen state independently of tab restoration. If that display is disconnected, the window opens on an available display. On macOS, the system menu bar shows commands for the active Itinavis window. The title bar keeps the action buttons on the right. In full screen, move the pointer to the top of the display to reveal the macOS window controls. On Windows and Linux, the menus stay in the window.
 
-**Ctrl+Alt+N** opens an empty window ready to receive tabs. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work.
+**Ctrl+Alt+N** opens an empty window ready to receive tabs. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+F** (**⌘F** on Mac) searches terminal history. **Ctrl+R** goes to the shell. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work.
 
 [↑ Tasks](#tasks)
 
@@ -804,12 +804,14 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 | Control | Action |
 | --- | --- |
-| Ctrl+T / Ctrl+W (macOS **⌘T / ⌘W**) | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab, Shift+Tab and Ctrl+letter go to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
-| Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next or previous tab in this pane. |
+| Ctrl+T / Ctrl+W (macOS **⌘T / ⌘W**) | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab goes to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
+| Ctrl+Tab / Ctrl+Shift+Tab | In files, go to the next or previous tab. From a terminal on Windows or Linux, start with Ctrl+Shift+Tab. Keep Ctrl down and press Tab again to continue across file and terminal tabs. If you started in a terminal, keeping Shift down also moves forward. Release Ctrl to finish. |
+| ⌘Tab (Mac) | Switch tabs if macOS passes the shortcut to Itinavis. Use Ctrl+Tab if macOS switches apps. You can also click a tab. |
 | Ctrl+C / Ctrl+V | In a file list, copy the marked items or the current item and paste into the open folder. On macOS use Cmd+C and Cmd+V. |
 | Ctrl+Alt+T (macOS **⇧⌘T**) | Reopen the last closed local folder. |
 | Ctrl+Shift+T / Ctrl+Shift+W (macOS **⌥⌘T / ⇧⌘W**) | Split or close a pane. **Settings > Tabs and shortcuts** can swap these shortcuts with the tab shortcuts. **Reopen closed folder** keeps its shortcut. |
-| Tab / Ctrl+U | Focus the next pane or swap the active pane with its neighbor. |
+| Tab / Shift+Tab | Focus the next pane from a file list with Tab or from a terminal with Shift+Tab. |
+| Ctrl+U | Swap the active pane with its neighbor. |
 | Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |
 | Left / Right | In the detailed list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
@@ -825,10 +827,10 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. On Windows and Linux, **File and folder context menu** lets you choose **System menu** or **Itinavis menu**. On macOS, use **File, folder and drive context menu**. Remote folders always use the Itinavis menu. Shift+F10 opens the menu for the current item. |
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
-| Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
+| Ctrl+F (Mac **⌘F**) / Alt+F7 | Open a file search from the file list. With a text preview open, use Alt+F7 to search files. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
 | Ctrl+G | Repeat **Edit > Search > Find in list** for the next visible match. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
-| Ctrl+R | Refresh the active folder and clear related size scans. |
+| Ctrl+R (Mac **⌘R**) | Refresh the active folder and clear related size scans. |
 | F2 / Shift+F6 | Edit a file or folder name in its row, locally or over SFTP. Press Enter to confirm or Esc to cancel. If the name is taken, correct it in place. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Open a document in the built-in editor. |
@@ -876,7 +878,7 @@ Search, size maps and batch rename open beside the source folder in the same tab
 
 ### Search for files
 
-**File search.** Press **Ctrl+F** or **Alt+F7** in a folder to open a separate search tab. **Partial match** is on by default for search and file filters. Typing `report` matches `annual-report.txt`. Turn it off to match the entire name and supply wildcards yourself. For example, `*.txt` then matches `report.txt` and skips `report.txt.bak`. In regular expression mode, the pattern is used as entered. Try `^report[0-9]+[.]txt$`.
+**File search.** Choose **Edit > Find** in a folder with the viewer closed or press **Ctrl+F** (**⌘F** on Mac) or **Alt+F7** to open a separate search tab. **Partial match** is on by default for search and file filters. Typing `report` matches `annual-report.txt`. Turn it off to match the entire name and supply wildcards yourself. For example, `*.txt` then matches `report.txt` and skips `report.txt.bak`. In regular expression mode, the pattern is used as entered. Try `^report[0-9]+[.]txt$`.
 
 **File search.** Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You can also use regular expressions for names. Start in the current folder, limit the search to selected items or enter paths separated by semicolons. Use `@list.txt` for one path per line. Relative paths in a list start at its parent folder. A depth of 0 searches the current level. The search follows the pane's visibility settings by default, skips links and stops at 20,000 matches.
 
@@ -1418,7 +1420,7 @@ Open the shell directory in SFTP, then change the shell directory from the file 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
 - Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘↩** on macOS) to expand it or restore the previous layout without restarting the shell.
-- **Show files here** (Ctrl+Shift+F) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
+- **Show files here** (Ctrl+Shift+H, **⇧⌘F** on Mac) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
 - In the file pane, use **cd** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
 - Paste into the terminal with **Ctrl+Shift+V** or **Shift+Insert** on Windows and Linux, **⌘V** on macOS, or **Paste** in the context menu. **Ctrl+V** goes to the shell. A single line is pasted directly. A line break, including one at the end, opens an editable preview. **Paste** starts focused, so Enter confirms immediately. Click the text to edit it or press Esc to cancel.
 - Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
@@ -1462,6 +1464,10 @@ The built-in viewer shows the first 16 KiB of text or hex. It highlights source 
 [↑ Tasks](#tasks)
 
 ### Inspect structured text
+
+1. Select a text file and press **F3**. Wait for the text to appear.
+2. Choose **Edit > Find** or press **Ctrl+F** (**⌘F** on Mac). In **Formatted** mode with a tree filter, this focuses the filter.
+3. Enter a word from the file. Check the highlighted match in the source or the filtered rows. **Edit > Replace** is disabled in the viewer.
 
 The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 

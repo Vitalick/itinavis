@@ -832,7 +832,13 @@ impl Shell {
             self.reconnect_ssh(win, cx);
         } else if let Some(zoom) = Zoom::key(key, cx.platform_info().is_mac()) {
             self.zoom(zoom, cx);
-        } else if shortcut && mods.shift && key.key == "h" {
+        } else if key.key == "f"
+            && if cx.platform_info().is_mac() {
+                command && !mods.shift
+            } else {
+                control && mods.shift
+            }
+        {
             self.open_search(win, cx);
         } else if shortcut && key.key == "f3" {
             self.find_again(mods.shift, win, cx);
@@ -1354,7 +1360,7 @@ impl Render for Shell {
                     },
                 );
                 let menu = Self::font_size_menu(menu, &menu_owner, menu_size, mac);
-                let menu = Self::history_menu(menu, &menu_owner, alternate);
+                let menu = Self::history_menu(menu, &menu_owner, alternate, mac);
                 Self::log_menu(menu, &menu_owner, closed, recording, selected)
             });
         div()

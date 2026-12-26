@@ -28,7 +28,7 @@ pub(super) fn inline(text: String) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn mac_keycaps_follow_bindings_and_leave_app_switching_and_quit_available() {
+    fn mac_keycaps_follow_bindings_and_leave_quit_available() {
         for (caption, binding, symbols) in [
             ("Enter", "enter", "↩"),
             ("Return", "return", "↩"),
@@ -48,7 +48,8 @@ mod tests {
             ("Ctrl+Alt+T", "cmd-shift-t", "⇧⌘T"),
             ("Ctrl+Shift+T", "cmd-alt-t", "⌥⌘T"),
             ("Shift+Delete", "cmd-alt-backspace", "⌥⌘⌫"),
-            ("Ctrl+Shift+Tab", "ctrl-shift-tab", "⌃⇧⇥"),
+            ("Ctrl+Tab", "cmd-tab", "⌘⇥"),
+            ("Ctrl+Shift+Tab", "cmd-shift-tab", "⇧⌘⇥"),
         ] {
             assert_eq!(
                 mac_binding(&caption.to_ascii_lowercase().replace('+', "-")),

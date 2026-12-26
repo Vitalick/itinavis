@@ -589,13 +589,13 @@ impl Render for Documents {
             .bg(cx.theme().background)
             .capture_action(
                 cx.listener(|ed, _: &gpui_kit::component::input::Search, win, cx| {
-                    ed.open_search(false, false, win, cx);
+                    ed.menu_search(false, win, cx);
                     cx.stop_propagation();
                 }),
             )
             .capture_action(
                 cx.listener(|ed, _: &gpui_kit::component::input::Replace, win, cx| {
-                    ed.open_search(false, true, win, cx);
+                    ed.menu_search(true, win, cx);
                     cx.stop_propagation();
                 }),
             )

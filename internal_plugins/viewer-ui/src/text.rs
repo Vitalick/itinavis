@@ -270,6 +270,31 @@ impl PreviewPane {
         self.text = state;
     }
 
+    pub fn can_find_text(&self) -> bool {
+        self.text.editor.is_some() && self.can_edit()
+    }
+
+    pub fn find_text(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_find_text() {
+            return;
+        }
+        if self.text.mode == Mode::Formatted
+            && let Some(field) = &self.text.search
+        {
+            field.update(cx, |s, cx| {
+                s.focus(win, cx);
+                s.select_all(win, cx);
+            });
+        } else if let Some(editor) = self
+            .text
+            .web
+            .search_editor(self.text.mode, win, cx)
+            .or(self.text.editor.as_ref())
+        {
+            editor.update(cx, |s, cx| s.open_search(false, cx));
+        }
+    }
+
     /// Escape clears the tree filter first. Once empty, the parent can close the preview.
     pub fn clear_tree_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(field) = &self.text.search else {
@@ -546,6 +571,18 @@ impl PreviewPane {
             .flex()
             .flex_col()
             .text_sm()
+            .capture_key_down(cx.listener(|pane, event: &KeyDownEvent, win, cx| {
+                let key = &event.keystroke;
+                if key.key == "f"
+                    && !key.modifiers.shift
+                    && !key.modifiers.alt
+                    && key.modifiers.secondary(cx)
+                {
+                    pane.find_text(win, cx);
+                    win.prevent_default();
+                    cx.stop_propagation();
+                }
+            }))
             .bg(cx.theme().background);
         if *fallback {
             header = header.child(label("viewer.fallback"));

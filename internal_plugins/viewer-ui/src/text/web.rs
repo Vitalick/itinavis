@@ -185,6 +185,19 @@ impl WebPreview {
         }
     }
 
+    pub(super) fn search_editor(
+        &self,
+        mode: Mode,
+        win: &Window,
+        cx: &App,
+    ) -> Option<&Entity<EditorState>> {
+        self.editor.as_ref().filter(|editor| match mode {
+            Mode::Source => self.show_mapped_source,
+            Mode::Formatted => true,
+            Mode::Both => editor.focus_handle(cx).is_focused(win),
+        })
+    }
+
     /// Explicit mode changes take precedence over a late remote reply.
     pub(super) fn select_generated_source(&mut self) -> bool {
         self.chose_mode = true;

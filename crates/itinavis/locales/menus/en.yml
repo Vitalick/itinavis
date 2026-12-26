@@ -29,6 +29,8 @@ menu:
 
   commands:
     add_command: "Add command"
+    terminal_tabs: "Switch tabs from a terminal"
+    terminal_pane: "Next pane from a terminal"
     extra_keys: "Other shortcuts"
     keys: "Keyboard shortcuts"
     launch: "Launch"
@@ -55,6 +57,8 @@ menu:
     view: "View"
 
   requires:
+    editor: "Open an editable text document"
+    text: "Open text or an unlocked terminal"
     another: "Last pane or tab"
     command: "Enable command input"
     destination: "Open a different writable folder in a neighboring pane"

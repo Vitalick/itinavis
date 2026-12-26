@@ -25,6 +25,14 @@ pub(crate) use windows::WindowAreas;
 
 pub(super) type TabId = usize;
 
+/// A terminal uses Shift to start a forward cycle. Remember that meaning
+/// when focus moves to a file tab while the user still holds Ctrl.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TabCycle {
+    Files,
+    Terminal,
+}
+
 pub(super) struct ClosedTab {
     path: PathBuf,
     view: FileTabView,
@@ -269,6 +277,12 @@ impl Workspace {
         self.dismiss_preview();
         self.expanded = false;
         self.activate(id, cx);
+        self.focus_active_tab(win, cx);
+        cx.notify();
+    }
+
+    fn focus_active_tab(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let id = self.active;
         if self.files[&id].pane.read(cx).is_activity() {
             self.files[&id]
                 .pane
@@ -278,7 +292,6 @@ impl Workspace {
         } else {
             win.focus(&self.focus, cx);
         }
-        cx.notify();
     }
 
     pub(super) fn create_tab(
@@ -334,7 +347,42 @@ impl Workspace {
         self.select_single_tab(group.tabs[next], win, cx);
     }
 
-    pub(super) fn next_pane(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn terminal_tab_key(
+        &mut self,
+        key: &Keystroke,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let m = key.modifiers;
+        if m.shift && !m.control && !m.platform {
+            self.next_pane(win, cx);
+        } else if cx.platform_info().is_mac() && m.control != m.platform {
+            self.cycle_tab(if m.shift { -1 } else { 1 }, win, cx);
+        } else if m.control && !m.platform && (m.shift || self.ctrl_tab_cycle.is_some()) {
+            self.ctrl_tab_cycle.get_or_insert(TabCycle::Terminal);
+            self.cycle_tabs_with_modifiers(m.shift, win, cx);
+        } else {
+            // A plain Tab or an initial Ctrl+Tab still belongs to the PTY.
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn cycle_tabs_with_modifiers(
+        &mut self,
+        shift: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let reverse = if cx.platform_info().is_mac() {
+            shift
+        } else {
+            *self.ctrl_tab_cycle.get_or_insert(TabCycle::Files) == TabCycle::Files && shift
+        };
+        self.cycle_tab(if reverse { -1 } else { 1 }, win, cx);
+    }
+
+    pub(super) fn next_pane(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.expanded = false;
         if self.solo {
             self.dismiss_preview();
@@ -348,6 +396,7 @@ impl Workspace {
         if let Some(ix) = groups.iter().position(|&g| g == self.group(self.active)) {
             let dest = groups[(ix + 1) % groups.len()];
             self.activate(self.groups[&dest].active, cx);
+            self.focus_active_tab(win, cx);
         }
         cx.notify();
     }

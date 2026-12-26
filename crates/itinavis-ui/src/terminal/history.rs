@@ -11,6 +11,14 @@ pub(super) struct Search {
 }
 
 impl Shell {
+    pub(crate) fn files_shortcut(mac: bool) -> &'static str {
+        if mac { "Ctrl+Shift+F" } else { "Ctrl+Shift+H" }
+    }
+
+    pub(crate) fn find_shortcut(mac: bool) -> &'static str {
+        if mac { "Ctrl+F" } else { "Ctrl+Shift+F" }
+    }
+
     pub(crate) fn open_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if self.locked() {
             return;
@@ -226,13 +234,14 @@ impl Shell {
         menu: gpui_kit::component::menu::PopupMenu,
         owner: &WeakEntity<Self>,
         alternate: bool,
+        mac: bool,
     ) -> gpui_kit::component::menu::PopupMenu {
         let find = owner.clone();
         let copy = owner.clone();
         let clear = owner.clone();
         menu.separator()
             .item(
-                shortcut_item("terminal.history.find", "Ctrl+Shift+H").on_click(
+                shortcut_item("terminal.history.find", Self::find_shortcut(mac)).on_click(
                     move |_, win, cx| {
                         let _ = find.update(cx, |s, cx| s.open_search(win, cx));
                     },

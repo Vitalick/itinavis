@@ -35,6 +35,22 @@ impl EditorTab {
 }
 
 impl Documents {
+    pub(crate) fn can_replace(&self) -> bool {
+        !self.busy
+            && self.preview.is_none()
+            && self.tabs.get(self.active).is_some_and(EditorTab::writable)
+    }
+
+    pub(crate) fn menu_search(&mut self, replace: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(preview) = &self.preview {
+            if !replace {
+                preview.update(cx, |pane, cx| pane.find_text(win, cx));
+            }
+        } else if !replace || self.can_replace() {
+            self.open_search(false, replace, win, cx);
+        }
+    }
+
     pub(super) fn document_changed(&mut self, input: &Entity<EditorState>, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.iter().find(|t| t.input == *input) else {
             return;
@@ -69,6 +85,10 @@ impl Documents {
             match key.key.as_str() {
                 "f" => {
                     self.open_search(false, mods.shift, win, cx);
+                    return true;
+                }
+                "r" if !mods.shift => {
+                    self.menu_search(true, win, cx);
                     return true;
                 }
                 "h" if !cx.platform_info().is_mac() => {

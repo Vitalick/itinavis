@@ -2,6 +2,55 @@ use super::{Content, Format, Mode, Previous, Syntax, TextPreview, prepare};
 use itinavis_viewer::{PREVIEW_LIMIT, Token, TokenKind};
 use std::path::Path;
 
+#[gpui_kit::test]
+async fn read_only_text_accepts_menu_and_platform_find(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext, Focusable, OperatingSystem, PlatformInfo, test::TestWindowExt};
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, |_, cx| {
+                cx.new(|_| crate::PreviewPane::new(Default::default()))
+            })
+        })
+        .await
+        .unwrap();
+    let host = cx.update(|cx| cx.platform_info());
+    for (os, shortcut) in [
+        (OperatingSystem::Windows, "ctrl-f"),
+        (OperatingSystem::Linux, "ctrl-f"),
+        (OperatingSystem::Mac, "cmd-f"),
+    ] {
+        cx.set_platform_info(PlatformInfo { os, ..host });
+        pane.update(cx, |p, cx| {
+            p.discard(cx);
+            p.content = Content::Ready {
+                format: Format::Text,
+                body: "one two one".into(),
+                truncated: false,
+                fallback: false,
+                document: None,
+            };
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let editor = pane.read(cx).text.editor.clone().unwrap();
+            win.focus(&editor.focus_handle(cx), cx);
+            win.render_frame(cx);
+            let previous = editor.read(cx).search_activation_revision();
+            win.press(shortcut, cx);
+            assert!(editor.read(cx).search_activation_revision() > previous);
+            let previous = editor.read(cx).search_activation_revision();
+            pane.update(cx, |p, cx| p.find_text(win, cx));
+            assert!(editor.read(cx).search_activation_revision() > previous);
+            assert_eq!(editor.read(cx).value().as_str(), "one two one");
+        })
+        .unwrap();
+    }
+}
+
 #[test]
 fn svg_draft_uses_the_unsaved_xml_and_retains_it_for_source_view() {
     let original = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 21">

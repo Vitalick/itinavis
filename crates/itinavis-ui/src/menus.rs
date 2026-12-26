@@ -73,6 +73,8 @@ items! {
     UnmarkMask => ("selection.unmark_mask", ""),
     Filter => ("filter.title", "Ctrl+F12"),
     ClearFilter => ("filter.clear", "Ctrl+F10"),
+    FindText => ("common.find", ""),
+    ReplaceText => ("editor.search.replace", ""),
     Search => ("search.files", "Ctrl+F"),
     QuickFind => ("filter.find_list", ""),
     Next => ("filter.find_list_next", "Ctrl+G"),
@@ -193,6 +195,13 @@ impl Item {
                     || Servers.available_with(has)
                     || Stream.available_with(has)
             }
+            FindText => {
+                has(Plugin::Search)
+                    || has(Plugin::Terminal)
+                    || has(Plugin::Viewer)
+                    || has(Plugin::Editor)
+            }
+            ReplaceText => has(Plugin::Editor),
             Search => has(Plugin::Search),
             Map | Details => has(Plugin::Analysis),
             View | Quick | Gallery => has(Plugin::Viewer),
@@ -430,7 +439,30 @@ impl Workspace {
             .then_some("window.empty");
         };
         let p = slot.pane.read(cx);
-        if cmd == Search {
+        if cmd == ReplaceText {
+            return (!self.preview.as_ref().is_some_and(|p| p.editing)
+                || !self
+                    .editor
+                    .as_ref()
+                    .is_some_and(|e| e.read(cx).can_replace()))
+            .then_some("menu.requires.editor");
+        }
+        if cmd == FindText {
+            if let Some(view) = &self.preview {
+                return (!(view.editing || view.pane.read(cx).can_find_text()))
+                    .then_some("menu.requires.text");
+            }
+            if slot.terminal_tab {
+                return self
+                    .shell()
+                    .is_none_or(|s| s.read(cx).locked())
+                    .then_some("menu.requires.text");
+            }
+        }
+        if cmd == FindText && !Search.available() {
+            return Some("plugins.unavailable");
+        }
+        if matches!(cmd, Search | FindText) {
             return self
                 .search_source(cx)
                 .is_none()
@@ -587,6 +619,23 @@ impl Workspace {
             MarkMask | UnmarkMask => self.mask_dialog(cmd, win, cx),
             Filter => self.update_pane(cx, |p, cx| p.edit_filter(win, cx)),
             ClearFilter => self.update_pane(cx, FilePane::clear_filter),
+            FindText | ReplaceText => {
+                if let Some(view) = &self.preview {
+                    if view.editing {
+                        if let Some(editor) = &self.editor {
+                            editor.update(cx, |ed, cx| ed.menu_search(cmd == ReplaceText, win, cx));
+                        }
+                    } else {
+                        view.pane.update(cx, |pane, cx| pane.find_text(win, cx));
+                    }
+                } else if self.files[&self.active].terminal_tab {
+                    if let Some(shell) = self.shell() {
+                        shell.update(cx, |s, cx| s.open_search(win, cx));
+                    }
+                } else {
+                    self.perform(Search, win, cx);
+                }
+            }
             Search => {
                 if let Some(pane) = self.search_source(cx) {
                     pane.update(cx, |p, cx| p.search_files(win, cx));
@@ -862,7 +911,19 @@ impl Workspace {
                         menu = menu.item(PopupMenuItem::submenu(row.title(), submenu.clone()));
                         continue;
                     }
-                    let key = row.shortcut(self.settings.legacy_pane_keys);
+                    let key = match cmd {
+                        Item::FindText
+                            if self
+                                .files
+                                .get(&self.active)
+                                .is_some_and(|slot| slot.terminal_tab) =>
+                        {
+                            Shell::find_shortcut(cx.platform_info().is_mac())
+                        }
+                        Item::FindText => "Ctrl+F",
+                        Item::ReplaceText => "Ctrl+R",
+                        _ => row.shortcut(self.settings.legacy_pane_keys),
+                    };
                     let why = self.reason(cmd, cx);
                     let title = if cmd == Item::Focus && self.command_available(self.active, cx) {
                         label("menu.items.cmdline")
