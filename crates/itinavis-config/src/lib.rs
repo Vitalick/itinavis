@@ -2,7 +2,9 @@
 
 pub mod bookmarks;
 mod portable;
-pub use portable::portable_dir;
+pub use portable::{
+    configure_workspace, installation_dir, installation_exe, plugin_path, portable_dir,
+};
 
 use std::{
     fs,
@@ -14,91 +16,6 @@ use std::{
 // Set before opening a window. A running job must never switch profiles when
 // another window opens or the process changes its working directory.
 static WORKSPACE: OnceLock<PathBuf> = OnceLock::new();
-
-/// Locate the executable that owns the installed plugins.
-pub fn installation_exe() -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    // macOS can return the archive's launcher symlink outside Itinavis.app.
-    #[cfg(target_os = "macos")]
-    let exe = exe.canonicalize()?;
-    Ok(exe)
-}
-
-// The portable ZIP has one visible launcher and a self-contained app folder.
-// Both executables must resolve the same profile, even from a different cwd.
-fn portable_root(exe: &Path) -> Option<&Path> {
-    let dir = exe.parent()?;
-    let root = if exe.ends_with("Itinavis.exe") {
-        dir
-    } else if exe.ends_with("app/itinavis-cli.exe") {
-        dir.parent()?
-    } else {
-        return None;
-    };
-    (root.join("Itinavis.exe").is_file() && root.join("app/itinavis-cli.exe").is_file())
-        .then_some(root)
-}
-
-/// Directory containing the plugins folder of this distribution.
-pub fn installation_dir() -> io::Result<PathBuf> {
-    let exe = installation_exe()?;
-    if let Some(root) = portable_root(&exe) {
-        return Ok(root.join("app"));
-    }
-    Ok(exe.parent().ok_or(io::ErrorKind::NotFound)?.to_owned())
-}
-
-/// Use the ZIP's data directory unless the caller chose a workspace.
-pub fn configure_workspace(explicit: Option<PathBuf>) -> io::Result<()> {
-    if let Some(path) = explicit {
-        set_workspace(path)?;
-    } else if cfg!(windows)
-        && let Some(root) = portable_root(&installation_exe()?)
-    {
-        set_workspace(root.join("data"))?;
-    }
-    Ok(())
-}
-
-#[test]
-fn portable_layout_has_one_profile_for_both_executables() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let ui = root.join("Itinavis.exe");
-    let cli = root.join("app/itinavis-cli.exe");
-    fs::create_dir(root.join("app")).unwrap();
-    fs::write(&cli, []).unwrap();
-    assert_eq!(portable_root(&cli), None);
-    fs::write(&ui, []).unwrap();
-    assert_eq!(portable_root(&ui), Some(root));
-    assert_eq!(portable_root(&cli), Some(root));
-    assert_eq!(portable_root(&root.join("itinavis-ui.exe")), None);
-}
-
-/// Resolve an explicitly selected plugin independently of the working directory.
-/// An external program keeps its absolute path. Portable paths must start with
-/// `plugins/` and name an executable under the application directory.
-pub fn plugin_path(path: &Path) -> io::Result<PathBuf> {
-    if path.is_absolute() {
-        return Ok(path.to_owned());
-    }
-    let tail = path
-        .strip_prefix("plugins")
-        .map_err(|_| io::ErrorKind::InvalidInput)?;
-    if tail.file_name().is_none()
-        || !tail
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        || (cfg!(windows) && tail.as_os_str().as_encoded_bytes().contains(&b':'))
-    {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let path = installation_dir()?.join("plugins").join(tail);
-    if cfg!(windows) && path.extension().is_none() {
-        return Ok(path.with_extension("exe"));
-    }
-    Ok(path)
-}
 
 /// Select an isolated data directory before initializing any user settings.
 pub fn set_workspace(path: PathBuf) -> io::Result<()> {
@@ -173,41 +90,6 @@ pub fn write_config(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn plugin_paths_are_explicit_and_relative_only_to_the_app() {
-        let exe = std::env::current_exe().unwrap();
-        let name = format!("sample{}", std::env::consts::EXE_SUFFIX);
-        let expected = exe.with_file_name("plugins").join("tools").join(&name);
-        assert_eq!(
-            plugin_path(Path::new("plugins/tools/sample")).unwrap(),
-            expected
-        );
-        assert_eq!(
-            plugin_path(&Path::new("plugins/tools").join(&name)).unwrap(),
-            expected
-        );
-        assert_eq!(plugin_path(&exe).unwrap(), exe);
-        for invalid in [
-            "",
-            "plugins",
-            "plugins/",
-            "viewer",
-            "./plugins/tools",
-            "plugins/../app",
-            "plugins/tools/../../app",
-        ] {
-            assert!(plugin_path(Path::new(invalid)).is_err(), "{invalid}");
-        }
-        #[cfg(windows)]
-        for invalid in [
-            r"plugins\..\app.exe",
-            "plugins/C:/app.exe",
-            "plugins/app:stream.exe",
-        ] {
-            assert!(plugin_path(Path::new(invalid)).is_err(), "{invalid}");
-        }
-    }
 
     #[test]
     fn config_distinguishes_a_missing_file_from_corrupt_data() {

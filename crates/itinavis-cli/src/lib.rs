@@ -1,4 +1,5 @@
 //! Compare two complete trees before allowing a change to either one.
+mod local_names;
 mod scan;
 use itinavis_files::{
     CopyProgress, Kind, Location, Publication,
@@ -142,15 +143,8 @@ pub fn compare(
         .keys()
         .chain(b.entries.keys())
         .collect::<BTreeSet<_>>();
-    #[cfg(windows)]
     if !left.source.is_remote() || !right.source.is_remote() {
-        let mut seen = BTreeSet::new();
-        if paths
-            .iter()
-            .any(|p| !seen.insert(p.to_string_lossy().to_lowercase()))
-        {
-            return Err(invalid("names collide on Windows"));
-        }
+        local_names::validate(&paths)?;
     }
     for path in paths {
         progress.checkpoint()?;

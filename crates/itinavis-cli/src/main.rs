@@ -344,8 +344,7 @@ fn result_code(cmd: &str, value: &Value) -> u8 {
 
 fn main() -> ExitCode {
     itinavis_network_tls::install();
-    #[cfg(windows)]
-    {
+    if itinavis_plugins::compat::supported() {
         let mut args = std::env::args_os().skip(1);
         if args.next().as_deref() == Some(std::ffi::OsStr::new("--itinavis-compat")) {
             let Some(id) = args

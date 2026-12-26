@@ -4,6 +4,11 @@ use std::{fs, os::unix::fs::DirBuilderExt, process::Command};
 pub(super) struct Native;
 
 impl PortableProfile for Native {
+    // The archive launcher may be a symlink outside Itinavis.app.
+    fn executable() -> io::Result<PathBuf> {
+        std::env::current_exe()?.canonicalize()
+    }
+
     fn directory(exe: &Path) -> io::Result<PathBuf> {
         let Some(bundle) = exe.ancestors().nth(3).filter(|path| {
             path.extension().is_some_and(|ext| ext == "app")

@@ -186,14 +186,5 @@ pub fn label_in(key: &str, language: &str) -> String {
     if text.contains("{enter_key}") {
         text = text.replace("{enter_key}", &shortcut("Enter"));
     }
-    if cfg!(target_os = "macos") && text.contains('+') {
-        // Inline prose only. Structured keycaps use shortcut() for chords
-        // whose macOS binding differs from the original key.
-        text.replace("Ctrl+Shift+", "⇧⌘")
-            .replace("Ctrl+", "⌘")
-            .replace("Alt+", "⌥")
-            .replace("Shift+", "⇧")
-    } else {
-        text
-    }
+    shortcuts::inline(text)
 }
