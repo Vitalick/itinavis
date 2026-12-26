@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project structure, plugin SDK, search and text appearance | [0.6.0](#060---project-refactoring) **DONE** · [0.6.1](#061---search-and-navigation) · [0.6.2](#062---text-appearance) |
+| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -15,39 +15,6 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
-
-## 0.6.0 - Project refactoring
-
-**DONE**
-
-### Review existing code against the project rules
-
-**DONE**
-
-Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspace against [the project rules](AGENTS.md). Refactor existing code in small, testable changes that preserve behavior, settings and public contracts.
-
-- Group each feature's OS implementations in sibling modules behind one shared Rust trait. Keep platform selection inside the feature and test the shared contract once. On Windows, macOS and Linux, repeat only checks that depend on the respective OS APIs, services or dependencies.
-- Make the implementation of each UI element easy to find by name. Check that a search for the tab view leads to its renderer and that the close button's visibility flag is clearly distinct from the close action.
-- Run the affected tests and compare behavior before and after each change. Record any platform checks that still need to run.
-
-**Verification.**
-
-- [x] Windows - On 0.6.0, all 80 automated tab tests from 0.5.5 still pass. The pinned tab has no close button. The adjacent unpinned tab can close the selection. The strip, drag preview and detached tab all use `TabView` and `render_tab`.
-- [x] Windows - On 0.6.0, native tests transferred a tab between two windows with captured and forwarded input, detached and returned a tab, and restored a maximized window after restart. Explorer menus, Shell file drops, transfer notifications, ConPTY and a disposable Credential Manager entry passed their checks.
-- [x] Windows - On 0.6.0, all 1,145 regular workspace tests passed with all features enabled. Formatting, strict Clippy, the plugin SDK examples and the plugin installation matrix passed. The optimized build detected all 20 external and 11 built-in plugins. With a local OpenSSH server, SSH sessions, terminal scrollback and SFTP copy and deletion passed.
-- [x] Windows - On 0.6.0 Preview, verified the MSI payload, portable ZIP contents, plugin loading and both SHA-256 checksums. The staging tests passed for installation, plugin migration, rollback, update and removal.
-- [x] Linux - On 0.6.0 in Docker, filesystem metadata, mount discovery, trash, AppImage access, PTY, Unix sockets and an isolated OpenSSH agent passed. Under X11 with Xvfb a tab detached, returned and moved to another window. One close confirmation check failed once, then passed with the full UI suite and in five individual runs.
-- [x] macOS - On 0.6.0 (Apple silicon), `uv run packaging/build.py plugins` staged all 18 macOS plugins. `uv run packaging/test_packages.py -k applications_alias` verified the Applications alias and icon with Foundation and AppKit.
-- [x] macOS - On 0.6.0, all 19 tests selected by `cargo test --locked --workspace --all-features -- macos::` passed. The APFS firmlink rescan counted the shared folder once and matched the full scan (2 files, 7 bytes).
-- [x] macOS - On 0.6.0, the desktop app and CLI shared `Itinavis Data` when started with `--portable` through either symlink or from `Itinavis.app`. The app loaded the language set in that profile. Strict Clippy passed and the optimized build loaded all 18 external and 11 built-in plugins.
-- [x] macOS - On 0.6.0, the sidebar showed the names and icons of Macintosh HD and a mounted DMG. Ejecting the image left the current folder open. Moving a temporary file to Trash preserved the original and added a second file with `.1` appended.
-- [x] macOS - On 0.6.0, AppKit disabled file actions when focus moved to zsh and enabled them on return. `⌃⌘F` entered fullscreen and restored the original window size.
-- [x] macOS - On 0.6.0, tests passed for Finder file URLs on a private pasteboard, native drag items and moving tabs between GPUI test windows while preserving the original pane and draft.
-- [x] macOS - On 0.6.0, **Choose drive > Trash** opened Trash in Finder. Itinavis kept the original folder open and the same file selected.
-- [x] macOS - On 0.6.0, `⌘C` and `⌘V` copied a file from Itinavis to Finder and a different file back. Both copies kept their names and matched the originals byte for byte with `cmp`.
-- [x] macOS - On 0.6.0, a native GPUI test dragged a tab between two AppKit windows at different heights. The pointer aligned with the center of the insertion marker. The moved tab became active between the two existing tabs and kept its original pane.
-- [x] macOS - On 0.6.0, `cargo test --locked -p itinavis-terminal-local` verified shell input, resize, exit status, session shutdown and bidirectional Unix socket traffic. The new profile picked up the 11-point size from Terminal’s Basic profile.
-- [x] macOS - On 0.6.0, a local zsh session accepted input, played the system alert on BEL and ended after `exit`. A missing font resolved to Menlo and AppKit confirmed its fixed pitch.
 
 ## 0.6.1 - Search and navigation
 
