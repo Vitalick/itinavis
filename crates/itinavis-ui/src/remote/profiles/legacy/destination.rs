@@ -7,21 +7,21 @@ use gpui_kit::{
 };
 use itinavis_ui_components::{Input, Textarea};
 
-pub(super) struct Destination {
-    owner: WeakEntity<Preview>,
+pub(super) struct LegacyImportDestination {
+    owner: WeakEntity<LegacyImportPreview>,
     entry: Entry,
     folder: String,
     name: Option<Entity<InputState>>,
     error: Option<&'static str>,
 }
 
-impl Preview {
+impl LegacyImportPreview {
     pub(super) fn destination(
         &self,
         entry: Entry,
         win: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<Destination> {
+    ) -> Entity<LegacyImportDestination> {
         let (group, name) = entry.destination(&self.plan);
         let owner = cx.weak_entity();
         let folder = if group.is_empty() {
@@ -33,7 +33,7 @@ impl Preview {
             .state(&self.plan)
             .selectable
             .then(|| cx.new(|cx| InputState::new(win, cx).default_value(name.to_owned())));
-        cx.new(|_| Destination {
+        cx.new(|_| LegacyImportDestination {
             owner,
             entry,
             folder,
@@ -77,7 +77,7 @@ impl Preview {
     }
 }
 
-impl Render for Destination {
+impl Render for LegacyImportDestination {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()

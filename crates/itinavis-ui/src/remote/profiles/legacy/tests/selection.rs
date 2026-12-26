@@ -152,7 +152,7 @@ async fn xml_commands_only_from_a_nested_folder_ignore_server_issues(cx: &mut Te
     let preview = cx
         .update_window(window, |_, win, cx| {
             owner.update(cx, |_, cx| {
-                Preview::open(
+                LegacyImportPreview::open(
                     owner.downgrade(),
                     before,
                     plan,

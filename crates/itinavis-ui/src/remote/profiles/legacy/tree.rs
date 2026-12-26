@@ -63,13 +63,19 @@ impl Tree {
         Self(branches)
     }
 
-    fn visible(&self, preview: &Preview) -> Vec<(Row, usize)> {
+    fn visible(&self, preview: &LegacyImportPreview) -> Vec<(Row, usize)> {
         let mut out = vec![];
         self.flatten(0, 0, preview, &mut out);
         out
     }
 
-    fn flatten(&self, id: usize, level: usize, preview: &Preview, out: &mut Vec<(Row, usize)>) {
+    fn flatten(
+        &self,
+        id: usize,
+        level: usize,
+        preview: &LegacyImportPreview,
+        out: &mut Vec<(Row, usize)>,
+    ) {
         let branch = &self.0[id];
         let issues = preview.issues_only;
         let has_issue = |i| preview.section.entry(i).state(&preview.plan).issue;
@@ -91,7 +97,7 @@ impl Tree {
     }
 }
 
-impl Preview {
+impl LegacyImportPreview {
     fn active_tree(&self) -> &Tree {
         match self.section {
             Section::Servers => &self.tree,

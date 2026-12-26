@@ -1,4 +1,4 @@
-use super::{Browser, FieldKind, Manager, S3Profile, Storage, Store, text};
+use super::{FieldKind, Manager, S3Picker, S3Profile, Storage, Store, text};
 use crate::{Workspace, bind_keys};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
@@ -8,7 +8,7 @@ use std::sync::Arc;
 async fn clear_s3_filter_restores_buckets(cx: &mut TestAppContext) {
     super::super::tests::check_storage_filter(
         cx,
-        |command| Browser {
+        |command| S3Picker {
             owner: gpui_kit::WeakEntity::new_invalid(),
             generation: 0,
             command,

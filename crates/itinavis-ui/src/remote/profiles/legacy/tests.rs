@@ -231,7 +231,7 @@ async fn inspect_xml_before_choosing_an_identity_and_saving(cx: &mut TestAppCont
             assert!(win.find("key-import").visible());
             win.close_dialog(cx);
             owner.update(cx, |_, cx| {
-                Preview::open(
+                LegacyImportPreview::open(
                     owner.downgrade(),
                     before,
                     plan,
@@ -337,7 +337,7 @@ async fn import_tree_groups_scroll_and_resize_without_losing_selection(cx: &mut 
     let preview = cx
         .update_window(window, |_, win, cx| {
             owner.update(cx, |_, cx| {
-                Preview::open(
+                LegacyImportPreview::open(
                     owner.downgrade(),
                     before,
                     plan,
@@ -454,7 +454,15 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
     let preview = cx
         .update_window(window, |_, win, cx| {
             owner.update(cx, |_, cx| {
-                Preview::open(owner.downgrade(), base, plan, vec![], Source::Xml, win, cx)
+                LegacyImportPreview::open(
+                    owner.downgrade(),
+                    base,
+                    plan,
+                    vec![],
+                    Source::Xml,
+                    win,
+                    cx,
+                )
             })
         })
         .unwrap();

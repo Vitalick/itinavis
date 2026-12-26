@@ -39,7 +39,7 @@ impl Plan {
     }
 }
 
-impl Preview {
+impl LegacyImportPreview {
     pub(super) fn overview(&self, win: &mut Window, cx: &mut Context<Self>) {
         let Summary {
             ready,

@@ -512,7 +512,7 @@ impl Plan {
     }
 }
 
-struct Preview {
+struct LegacyImportPreview {
     owner: WeakEntity<Manager>,
     before: Catalog,
     plan: Plan,
@@ -751,7 +751,7 @@ impl Manager {
                 match result {
                     Err(key) => m.import_error(key, cx),
                     Ok(Ok(plan)) => {
-                        Preview::open(weak, before, plan, identities, source, win, cx);
+                        LegacyImportPreview::open(weak, before, plan, identities, source, win, cx);
                     }
                     Ok(Err(restore)) => {
                         let explanation = format!(
@@ -863,7 +863,7 @@ impl Manager {
     }
 }
 
-impl Preview {
+impl LegacyImportPreview {
     fn open(
         owner: WeakEntity<Manager>,
         before: Catalog,
@@ -1027,7 +1027,7 @@ impl Preview {
     }
 }
 
-impl Render for Preview {
+impl Render for LegacyImportPreview {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = || {
             self.section

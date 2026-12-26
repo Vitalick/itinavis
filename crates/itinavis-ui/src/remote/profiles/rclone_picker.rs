@@ -7,7 +7,7 @@ use gpui_kit::component::{
 use itinavis_rclone::Remote;
 use itinavis_ui_components::DropdownMenu;
 
-struct RemoteList {
+struct RclonePicker {
     owner: WeakEntity<Manager>,
     generation: u64,
     command: Entity<CommandState>,
@@ -30,7 +30,7 @@ impl Manager {
         let current = text(&self.storage.bucket, cx);
         let command = cx.new(|cx| CommandState::new(win, cx));
         let focus = command.clone();
-        let list = cx.new(|cx: &mut Context<RemoteList>| {
+        let list = cx.new(|cx: &mut Context<RclonePicker>| {
             let query = cx.background_spawn(async { itinavis_rclone::remotes() });
             cx.spawn(async move |entity, cx| {
                 let result = query.await;
@@ -44,7 +44,7 @@ impl Manager {
                 });
             })
             .detach();
-            RemoteList {
+            RclonePicker {
                 owner,
                 generation,
                 command,
@@ -94,7 +94,7 @@ fn filtered<'a>(
         .filter(move |entry| backend.is_none_or(|b| entry.backend == b))
 }
 
-impl Render for RemoteList {
+impl Render for RclonePicker {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = cx.weak_entity();
         let list = owner.clone();
@@ -168,13 +168,13 @@ impl Render for RemoteList {
 
 #[cfg(test)]
 mod tests {
-    use super::{Remote, RemoteList, filtered};
+    use super::{RclonePicker, Remote, filtered};
 
     #[gpui_kit::test]
     async fn clear_remote_filter_restores_named_remotes(cx: &mut gpui_kit::TestAppContext) {
         super::super::tests::check_storage_filter(
             cx,
-            |command| RemoteList {
+            |command| RclonePicker {
                 owner: gpui_kit::WeakEntity::new_invalid(),
                 generation: 0,
                 command,

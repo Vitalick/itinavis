@@ -162,7 +162,7 @@ fn remove(path: &Path, id: &str) -> Result<Vec<Entry>, &'static str> {
 #[cfg(test)]
 mod tests;
 
-struct Ring {
+struct KeyringView {
     owner: WeakEntity<Manager>,
     assign: bool,
     entries: Vec<Entry>,
@@ -200,12 +200,12 @@ impl Manager {
         let ring = cx.new(|cx| {
             let path = file();
             let work = cx.background_spawn(async move { read(&path.map_err(|_| "vault.error")?) });
-            cx.spawn(async move |entity: WeakEntity<Ring>, cx| {
+            cx.spawn(async move |entity: WeakEntity<KeyringView>, cx| {
                 let result = work.await;
                 let _ = entity.update(cx, |v, cx| v.finish(result, cx));
             })
             .detach();
-            Ring {
+            KeyringView {
                 owner,
                 assign,
                 entries: vec![],
@@ -221,7 +221,7 @@ impl Manager {
     }
 }
 
-impl Ring {
+impl KeyringView {
     fn finish(&mut self, result: Result<Vec<Entry>, &'static str>, cx: &mut Context<Self>) {
         self.busy = false;
         self.error = result.as_ref().err().copied();
@@ -313,7 +313,7 @@ impl Ring {
     }
 }
 
-impl Render for Ring {
+impl Render for KeyringView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()

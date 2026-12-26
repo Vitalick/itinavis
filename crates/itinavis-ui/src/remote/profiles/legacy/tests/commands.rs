@@ -1,4 +1,4 @@
-use super::{Catalog, Entry, Plan, Preview, Source, open_manager};
+use super::{Catalog, Entry, LegacyImportPreview, Plan, Source, open_manager};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 
 const COMMANDS: &str = r#"<key name="Commands"><key name="__Commands__"><array name="Default">
@@ -25,7 +25,7 @@ async fn xml_commands_are_optional_and_can_be_saved_without_any_servers(cx: &mut
     let preview = cx
         .update_window(window, |_, win, cx| {
             owner.update(cx, |_, cx| {
-                Preview::open(
+                LegacyImportPreview::open(
                     owner.downgrade(),
                     before,
                     plan,

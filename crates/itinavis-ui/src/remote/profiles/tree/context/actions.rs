@@ -131,11 +131,11 @@ impl Manager {
         .detach();
     }
 
-    fn expand_groups(&mut self, expand: bool, cx: &mut Context<Self>) {
+    fn set_all_groups_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
         if text(&self.search, cx).is_empty() {
             self.store.update(cx, |s, cx| {
                 s.expanded.clear();
-                if expand {
+                if expanded {
                     s.expanded.extend(s.data.groups.iter().cloned());
                 }
                 s.save_tree(cx);
@@ -143,7 +143,7 @@ impl Manager {
             });
         } else {
             self.collapsed_search_groups.clear();
-            if !expand {
+            if !expanded {
                 self.collapsed_search_groups
                     .extend(self.store.read(cx).data.groups.iter().cloned());
             }
@@ -240,10 +240,10 @@ impl Manager {
                 if m.filter == Filter::All && !store.data.groups.is_empty() {
                     menu = menu
                         .item(action(&owner, "server.actions.expand", |m, _, cx| {
-                            m.expand_groups(true, cx)
+                            m.set_all_groups_expanded(true, cx)
                         }))
                         .item(action(&owner, "server.actions.collapse", |m, _, cx| {
-                            m.expand_groups(false, cx)
+                            m.set_all_groups_expanded(false, cx)
                         }));
                 }
                 menu = menu

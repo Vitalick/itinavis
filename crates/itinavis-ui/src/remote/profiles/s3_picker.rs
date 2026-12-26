@@ -74,7 +74,7 @@ struct Account {
     auth: &'static str,
 }
 
-struct Browser {
+struct S3Picker {
     owner: WeakEntity<Manager>,
     generation: u64,
     command: Entity<CommandState>,
@@ -164,7 +164,7 @@ impl Manager {
         let command = cx.new(|cx| CommandState::new(win, cx));
         let focus = command.clone();
         let list = cx.new(|cx| {
-            let mut list = Browser {
+            let mut list = S3Picker {
                 owner,
                 generation: self.storage.generation,
                 command,
@@ -225,7 +225,7 @@ impl Manager {
     }
 }
 
-impl Browser {
+impl S3Picker {
     fn load(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;
@@ -291,7 +291,7 @@ impl Browser {
     }
 }
 
-impl Render for Browser {
+impl Render for S3Picker {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let list = cx.weak_entity();
         let manager = self.owner.clone();

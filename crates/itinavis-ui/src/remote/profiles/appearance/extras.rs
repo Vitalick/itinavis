@@ -11,7 +11,7 @@ fn choice<T: Copy + PartialEq + 'static>(
     options: Vec<(T, String)>,
     busy: bool,
     cx: &Context<Manager>,
-    set: impl Fn(&mut Form, T) + Copy + 'static,
+    set: impl Fn(&mut ProfileAppearanceForm, T) + Copy + 'static,
 ) -> AnyElement {
     let owner = cx.weak_entity();
     let title = options

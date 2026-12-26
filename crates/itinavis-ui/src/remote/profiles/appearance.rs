@@ -203,7 +203,7 @@ impl Preferences {
     }
 }
 
-pub(super) struct Form {
+pub(super) struct ProfileAppearanceForm {
     terminal_profile: Option<String>,
     font: Field,
     size: Field,
@@ -251,7 +251,7 @@ fn color(value: Option<u32>, win: &mut Window, cx: &mut Context<Manager>) -> Col
     field
 }
 
-impl Form {
+impl ProfileAppearanceForm {
     pub(super) fn new(win: &mut Window, cx: &mut Context<Manager>) -> Self {
         let mut field = || {
             let f = cx.new(|cx| InputState::new(win, cx).placeholder(label("server.inherit")));

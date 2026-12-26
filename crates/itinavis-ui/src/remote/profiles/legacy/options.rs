@@ -210,13 +210,13 @@ struct Row {
     omitted: BTreeSet<Part>,
 }
 
-struct Options {
-    owner: WeakEntity<Preview>,
+struct LegacyImportOptions {
+    owner: WeakEntity<LegacyImportPreview>,
     rows: Vec<Row>,
     single: Option<usize>,
 }
 
-impl Options {
+impl LegacyImportOptions {
     fn group_state(&self, parts: &[Part]) -> Option<(bool, bool)> {
         let mut yes = 0;
         let mut total = 0;
@@ -259,7 +259,7 @@ impl Options {
     }
 }
 
-impl Preview {
+impl LegacyImportPreview {
     pub(super) fn field_counts(&self) -> (usize, usize) {
         let mut selected = 0;
         let mut total = 0;
@@ -309,7 +309,7 @@ impl Preview {
             })
             .collect();
         let owner = cx.weak_entity();
-        let editor = cx.new(|_| Options {
+        let editor = cx.new(|_| LegacyImportOptions {
             owner,
             rows,
             single,
@@ -326,7 +326,7 @@ impl Preview {
     }
 }
 
-impl Render for Options {
+impl Render for LegacyImportOptions {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.rows.iter().filter(|r| r.target).count();
         let mut body = div().flex().gap_3().min_h_0().flex_1();
