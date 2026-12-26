@@ -24,6 +24,11 @@ impl DockDrag {
         if old == next {
             return;
         }
+        if old.and_then(|t| t.insertion.map(|(group, _)| (t.handle, group)))
+            != next.and_then(|t| t.insertion.map(|(group, _)| (t.handle, group)))
+        {
+            drag.foreign_receivers.borrow_mut().clear();
+        }
         if old.is_some() != next.is_some()
             && let Some(source) = Target::for_handle(drag.origin, cx)
         {
@@ -50,6 +55,7 @@ impl DockDrag {
         let Some(badge) = drag.badge.upgrade() else {
             return;
         };
+        let single = matches!(drag.source, Drag::Tab(_)) && drag.moving.len() == 1;
         let local = drag.origin == win.window_handle();
         let drop = if local {
             Self::resolve(win, p, cx)
@@ -73,7 +79,10 @@ impl DockDrag {
         });
         Self::show_target(
             match drop {
-                Release::Window(target, _, area, pointer) => Some(ForeignTarget {
+                Release::Window(target, to, area, pointer) => Some(ForeignTarget {
+                    insertion: to
+                        .filter(|_| single && area.size.width == windows::INSERTION_WIDTH)
+                        .map(|to| (to.group, to.before)),
                     handle: target.handle,
                     area,
                     pointer,

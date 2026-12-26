@@ -85,11 +85,15 @@ Add a **Ligatures** switch beside the font controls in the text editor, text fil
 
 ### Show the insertion point when returning a window’s only tab
 
-**IN PROGRESS**
+**CHECKING**
 
 When dragging the only tab of one window back to another window’s tab strip, the existing tabs stay still. Make them move aside as the pointer moves along the strip, just as they do when reordering tabs within one window. Drop the tab into the indicated gap. If the pointer leaves the strip or the user cancels, close the gap and restore the original order.
 
 **Verification.** Start with tabs `A`, `B` and `C`. Detach `B` into its own window, then drag it back. Move the pointer from the end of the strip to the space between `A` and `C`. The gap should follow the pointer before release. On release, the order should be `A`, `B`, `C` and the empty window should close.
+
+- [x] Windows - 0.6.2, captured drag moved the gap from the end to between two tabs. Leaving, cancelling, dropping in the gap and closing the empty source passed.
+- [x] Linux - 0.6.2, the same native pointer capture and placement checks passed on X11 in Docker.
+- [ ] macOS - AppKit uses different client coordinates and window ordering. Return the only tab between two neighbors, cancel once and then check the insertion and source window closure.
 
 ### Drag a whole pane between windows
 

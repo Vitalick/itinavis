@@ -747,6 +747,7 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 1. Click inside a terminal. The line along the outer edge of the current tab marks the active pane in both terminal and file views. With tabs hidden, look for the line on the pane header. When the command bar has focus, its caret shows where typing goes.
 2. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the terminal. With the strip hidden, **Ctrl+Shift+T** still opens the content menu. On Windows and Linux, press and release **Alt** and choose **File > New tab** with the arrow keys to open a tab in the current pane. Press **Esc** to dismiss the menu and repeat the expand shortcut to restore the panes.
 3. With at least two tabs, drag the terminal outside the window. You can also right-click it and choose **Move to new window**. Scroll back in the new window to check earlier output. The same shell or SSH session stays connected.
+4. To return the only tab of a window, drag it between two tabs of another window. The neighbors move aside before you release. Move away from the bar or press **Esc** to remove the gap. After a successful drop the empty window closes, subject to the usual checks for unsaved work.
 
 [↑ Tasks](#tasks)
 

@@ -188,7 +188,7 @@ fn detach_return_and_move_last_tab_on_desktop() {
                         assert_eq!(Workspace::workspaces(cx).count(), 1);
                         assert_eq!(cx.windows().len(), 1);
                         let w = workspace.read(cx);
-                        assert_eq!(w.files.len(), 2);
+                        assert_eq!(w.files.len(), 3);
                         assert_eq!(w.files[&w.active].pane.entity_id(), original);
                     });
                 }
@@ -213,14 +213,26 @@ async fn return_last_tab(
     detached: &gpui_kit::Entity<Workspace>,
     pointer: Point<Pixels>,
 ) {
-    let target = cx
+    let (a, c, group) = cx
+        .update_window(source, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                let a = w.active;
+                w.create_tab(a, None, win, cx);
+                (a, w.active, w.group(a))
+            })
+        })
+        .unwrap();
+    settle(cx).await;
+    let (target, end, original) = cx
         .update_window(source, |_, win, cx| {
             win.render_frame(cx);
-            win.bounds().origin
-                + win
-                    .find(("tab", workspace.read(cx).active))
-                    .bounds()
-                    .center()
+            let last = win.find(("tab", c)).bounds();
+            let cursor = win.bounds().origin + last.center();
+            (
+                cursor - point(px(10.), px(0.)),
+                cursor + point(px(10.), px(0.)),
+                last,
+            )
         })
         .unwrap();
     for cancel in [true, false] {
@@ -232,14 +244,28 @@ async fn return_last_tab(
                 let p = win.find(("tab", active)).bounds().center();
                 let capture = PointerGrab::start(win);
                 press(win, p, cx);
-                drag(win, target - win.bounds().origin, cx);
+                drag(win, end - win.bounds().origin, cx);
                 capture.assert_concealed(true);
                 (before, active, capture)
             })
             .unwrap();
         cx.update_window(source, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.find(("floating-tab", active)).visible());
+            let gap = win.find(("floating-tab", active)).bounds();
+            assert!(gap.left() >= win.find(("tab", c)).bounds().right());
+        })
+        .unwrap();
+        cx.update_window(other, |_, win, cx| {
+            drag(win, target - win.bounds().origin, cx);
+        })
+        .unwrap();
+        cx.update_window(source, |_, win, cx| {
+            win.render_frame(cx);
+            let gap = win.find(("floating-tab", active)).bounds();
+            let last = win.find(("tab", c)).bounds();
+            assert!(gap.left() >= win.find(("tab", a)).bounds().right());
+            assert!(gap.right() <= last.left() && last.left() > original.left());
+            assert_eq!(workspace.read(cx).groups[&group].tabs, [a, c]);
         })
         .unwrap();
         if cancel {
@@ -249,6 +275,11 @@ async fn return_last_tab(
             })
             .unwrap();
             settle(cx).await;
+            cx.update_window(source, |_, win, cx| {
+                win.render_frame(cx);
+                assert_eq!(win.find(("tab", c)).bounds(), original);
+            })
+            .unwrap();
             cx.update_window(other, |_, win, cx| {
                 drag(win, target - win.bounds().origin, cx);
                 capture.assert_concealed(true);
@@ -264,13 +295,17 @@ async fn return_last_tab(
             })
             .unwrap();
         } else {
-            // The source still owns capture when releasing over the receiver.
+            // The source still owns capture  when releasing over the receiver.
             cx.update_window(other, |_, win, cx| {
                 release(win, target - win.bounds().origin, cx);
             })
             .unwrap();
             drop(capture);
             settle(cx).await;
+            cx.update(|cx| {
+                let w = workspace.read(cx);
+                assert_eq!(w.groups[&group].tabs, [a, w.active, c]);
+            });
         }
     }
 }

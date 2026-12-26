@@ -82,6 +82,7 @@ struct ForeignTarget {
     handle: AnyWindowHandle,
     area: Bounds<Pixels>,
     pointer: Point<Pixels>,
+    insertion: Option<(PaneId, Option<TabId>)>,
 }
 
 struct DockDrag {
@@ -101,6 +102,7 @@ struct DockDrag {
     over: Cell<Option<(PaneId, usize)>>,
     slides: RefCell<std::collections::BTreeMap<TabId, TransitionState<Pixels>>>,
     receivers: RefCell<BTreeMap<PaneId, receive::Strip>>,
+    foreign_receivers: RefCell<BTreeMap<PaneId, receive::Strip>>,
 }
 impl Global for DockDrag {}
 
@@ -211,6 +213,7 @@ impl Badge {
             over: Cell::default(),
             slides: RefCell::default(),
             receivers: RefCell::default(),
+            foreign_receivers: RefCell::default(),
         });
         if matches!(source, Drag::Tab(_)) {
             // The threshold-crossing event can already be outside the window.
@@ -244,7 +247,7 @@ impl Render for Badge {
         let target = if local {
             drag.target.take()
         } else {
-            foreign.map(|t| t.area)
+            foreign.filter(|t| t.insertion.is_none()).map(|t| t.area)
         };
         let pointer = foreign.map_or_else(|| win.mouse_position(), |t| t.pointer);
         let viewport = win.viewport_size();
@@ -276,9 +279,10 @@ impl Render for Badge {
                     .inset_0(),
                 )
             })
-            .when((local && inside && !whole) || foreign.is_some(), |d| {
-                d.children(self.preview.render(pointer, foreign, win, cx))
-            })
+            .when(
+                (local && inside && !whole) || foreign.is_some_and(|t| t.insertion.is_none()),
+                |d| d.children(self.preview.render(pointer, foreign, win, cx)),
+            )
     }
 }
 
@@ -527,11 +531,15 @@ impl Workspace {
         let count = if show { visible.len() } else { 1 };
         let measured =
             Badge::active(group, win, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
+        let foreign = receive::IncomingTab::at(group, visible, win, cx);
+        let gap = foreign.as_ref().map(|tab| tab.index);
         let mut order = visible.to_vec();
         let mut incoming = None;
         let mut receiver = None;
         let mut shifts = vec![px(0.); visible.len()];
-        if departure.is_some() {
+        if let Some(index) = gap {
+            receiver = receive::foreign_frame(group, visible, index, &self.window_areas, win, cx);
+        } else if departure.is_some() {
             if show {
                 receiver = receive::departure(group, visible, &self.window_areas, win, cx);
             }
@@ -569,7 +577,7 @@ impl Workspace {
                     && drag.badge.upgrade().is_some()
             })
             .and_then(|drag| drag.over.get());
-        let focused = target.map_or(self.active == id, |(dest, _)| dest == group);
+        let focused = gap.is_none() && target.map_or(self.active == id, |(dest, _)| dest == group);
         if departure.is_some() {
             // This temporary selection must not animate the real active tab
             // from a recessed state when the gesture ends (including Escape).
@@ -599,7 +607,7 @@ impl Workspace {
                     && matches!(drag.source, Drag::Tab(t) if data.tabs.contains(&t))
             })
             .map_or(&[][..], |d| d.moving.as_slice());
-        let surfaces: Vec<_> = order
+        let mut surfaces: Vec<_> = order
             .iter()
             .zip(&lifts)
             .map(|(id, lift)| (!moving.contains(id)).then_some(*lift))
@@ -622,14 +630,20 @@ impl Workspace {
                     .map(|&id| self.full_tab_width(id, win, cx))
                     .fold(rem * 6., Pixels::max),
             };
+            let slot_width = if gap.is_some() && overflowing {
+                Some(((room + TAB_GAP) / (count + 1) as f32 - TAB_GAP).max(px(1.)))
+            } else {
+                overflowing.then(|| (scroll.stride - TAB_GAP).max(px(1.)))
+            };
             for (index, &tab) in order.iter().enumerate() {
                 let preview = incoming == Some(tab) || (previewing && !data.tabs.contains(&tab));
                 let selected = incoming.unwrap_or(selected_id) == tab;
                 let view = TabView {
                     width,
-                    slot_width: overflowing.then(|| (scroll.stride - TAB_GAP).max(px(1.))),
+                    slot_width,
                     compact,
-                    dx: shifts.get(index).copied().unwrap_or_default() - leading,
+                    dx: shifts.get(index).copied().unwrap_or_default()
+                        - if gap.is_some() { px(0.) } else { leading },
                     preview,
                     vacated: surfaces[index].is_none(),
                     marked: view.marked.contains(&tab),
@@ -641,13 +655,20 @@ impl Workspace {
                 tabs.push(
                     if let Some(receiver) = receiver.as_ref().filter(|r| r.progress < 1.) {
                         receiver.render_animated_tab(
-                            index,
+                            index + usize::from(gap.is_some_and(|i| index >= i)),
                             button,
                             self.render_tab(group, tab, view, TabLayout::Fitted, win, cx),
                         )
                     } else {
                         button
                     },
+                );
+            }
+            if let Some(tab) = foreign {
+                surfaces.insert(tab.index, Some(1.));
+                tabs.insert(
+                    tab.index,
+                    tab.render(width, slot_width, compact, receiver.as_ref(), win, cx),
                 );
             }
         }
@@ -674,7 +695,7 @@ impl Workspace {
                 // The background canvas and the grip precede the tab faces.
                 // Paint the live bounds, but hit test the original slots.
                 if let Some(receiver) = &receiver {
-                    receiver.apply(&mut children[2..2 + order.len()]);
+                    receiver.apply(&mut children[2..2 + order.len() + usize::from(gap.is_some())]);
                 }
                 geometry.replace(children);
                 if departure.is_some() {
@@ -686,7 +707,7 @@ impl Workspace {
                     }
                     return;
                 }
-                if drop_slots.is_none() {
+                if drop_slots.is_none() && gap.is_none() {
                     let bounds = geometry.borrow();
                     areas.strip(
                         group,
