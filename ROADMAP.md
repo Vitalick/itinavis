@@ -6,7 +6,6 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Working with text and panes | [0.6.2](#062---working-with-text-and-panes) **DONE** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -15,100 +14,6 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
-
-## 0.6.2 - Working with text and panes
-
-**DONE**
-
-### Keep terminal output steady during search
-
-**DONE**
-
-When a query has no matches, the **No matches found** row can appear and disappear repeatedly, moving the terminal output up and down. Keep the output in place when the result count changes. As the user edits the query, find and highlight all matches on screen and in the active local or SSH session’s scrollback. Show the count for the latest query.
-
-**Verification.** In an SSH session with several occurrences of `Ubuntu`, scroll one into history. Search all output for `Ubu`, append `a` and pause, then delete it. Repeat several times. `Ubua` should stay at zero without flickering. Returning to `Ubu` should restore all matches, including the one in scrollback.
-
-### Fix search in selected terminal output
-
-**DONE**
-
-In local and SSH terminals, **Filter search results > Search in selection** can fail to use the selected text. Make the option available whether the user selects text before opening the search bar or while it is open. Count, highlight and navigate only matches fully inside the selection. Keep the selection boundaries when moving between matches.
-
-**Verification.** In a terminal with three occurrences of the same word, select two and search for the word. With **Search in selection** enabled, both arrows should cycle through just those two matches. Switch to **All output** without changing the query. All three matches should be available. Repeat with the search bar open before selecting text.
-
-### Compact search bar
-
-**DONE**
-
-- In the terminal and text editor, cap the search field’s width and keep it on the left. In the editor, give the replacement field the same width and align it directly below. Let both fields shrink in narrow panes and keep the controls accessible.
-- Place the count, navigation arrows and filter immediately to the right of the search field. Show the current match and total, for example `1/28`, and distinguish the current highlight from the others.
-- For a nonempty query with no matches, show the query and **0 results** in red on the same line and disable both arrows. Keep an empty query neutral and report invalid regular expressions separately.
-
-### Navigate matches with F3 and Shift+F3
-
-**DONE**
-
-Wherever the shared search bar is active, use ↑ or `Shift+F3` for **Previous match** and ↓ or `F3` for **Next match**. Show the action and shortcut in each button’s tooltip.
-
-Keep the current behavior in the search field. `Enter` moves to the next match and `Shift+Enter` moves to the previous one. Preserve the existing terminal shortcuts.
-
-Keep the bottom toolbar visible when enabled, with **View** disabled when there is no file to view. While searching text, handle the navigation keys without opening a file or sending keystrokes to the shell. In the file list and file search results, keep `F3` for viewing the selected file.
-
-### Preview replacements only when they use capture groups
-
-**DONE**
-
-In the editor, show a tooltip next to the current match only when the replacement uses a regular expression capture. For example, searching for `(td)` and replacing with `tr$1` should preview `trtd`. Update the preview as the user moves between matches.
-
-Hide the tooltip for a literal replacement such as `tr`, even when the pattern contains groups. In plain text mode, treat `$1` literally. Keep the number of actual changes on **Replace all** in both modes.
-
-### Configure the text editor’s appearance in Settings
-
-**DONE**
-
-The terminal lets users preview fonts and colors together. The text editor lacks an equivalent page in the application settings.
-
-- Add **Settings > Text editor** with the same layout as the terminal settings. Group font family, size, weight, style and spacing together. Show colors for text, background, selection and syntax highlighting alongside a live code sample.
-- Let users preview changes without modifying the open file, restore defaults, apply changes or cancel. Remember the editor’s appearance across restarts independently of the viewer and terminal.
-
-### Enable font ligatures
-
-**DONE**
-
-Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature. Disable the checkbox when the selected font does not support operator ligatures. Toggling ligatures must keep the selected font.
-
-**Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
-
-- [x] Windows - 0.6.2, the checkbox was disabled for Consolas and available for Cascadia Code in all three views. Toggling changed the samples and kept the selected font. The next character stayed in column 10. Cursor steps, partial copy and search passed.
-- [x] macOS - 0.6.2, Core Text rendered separate operators in Menlo and switched glyphs in Fira Code. The checkbox was disabled for Menlo and available for Fira Code in the editor, viewer and terminal. `X` stayed in column 10.
-- [x] Linux - 0.6.2 under X11 in Docker, the checkbox was disabled for DejaVu Sans Mono and available for Cascadia Code in all three views. The next character stayed in column 10.
-
-### Show the insertion point when returning a window’s only tab
-
-**DONE**
-
-When dragging the only tab of one window back to another window’s tab strip, the existing tabs stay still. Make them move aside as the pointer moves along the strip, just as they do when reordering tabs within one window. Drop the tab into the indicated gap. If the pointer leaves the strip or the user cancels, close the gap and restore the original order.
-
-**Verification.** Start with tabs `A`, `B` and `C`. Detach `B` into its own window, then drag it back. Move the pointer from the end of the strip to the space between `A` and `C`. The gap should follow the pointer before release. On release, the order should be `A`, `B`, `C` and the empty window should close.
-
-- [x] Windows - 0.6.2, captured drag moved the gap from the end to between two tabs. Leaving, cancelling, dropping in the gap and closing the empty source passed.
-- [x] Linux - 0.6.2, the same native pointer capture and placement checks passed on X11 in Docker.
-- [x] macOS - 0.6.2, the gap moved from the end of the tab strip into the space between the two tabs. Leaving the strip or pressing `Esc` restored the original order. Dropping inserted the tab in the gap and closed the empty window.
-
-### Drag a whole pane between windows
-
-**DONE**
-
-Dragging a pane by its numbered handle currently works within one window. Let users drag the entire pane into another open Itinavis window, including an empty one. Keep the tabs in order, retain the active tab and keep terminal sessions connected.
-
-- Highlight the drop area in the destination window. As within one window, drop at an edge to dock the pane on that side or in the center to swap the two panes. Pressing `Esc` should leave both layouts unchanged.
-- Where the platform permits, keep the preview with the pane number and miniature tabs under the pointer outside the source window, including in the gap between windows.
-
-**Verification.** Place two windows side by side with a gap between them. Drag a pane containing a folder and a connected SSH terminal across the gap. Cancel once, then repeat and drop at the edge of a pane in the other window. Check that the preview follows the pointer where supported and that the same SSH session still accepts input after the move.
-
-- [x] Windows - 0.6.2, dragged a folder and an SSH tab across a desktop gap. The miniature followed the pointer. Esc kept both windows intact. After docking at the left edge, the active terminal accepted input and returned a variable set before the move.
-- [x] Linux - 0.6.2 under X11 in Docker, the desktop miniature followed the pointer and cancellation and edge docking passed with two folder tabs.
-- [x] macOS - 0.6.2, AppKit kept the drag active across the gap and the pane preview followed the pointer. `Esc` left both windows unchanged. After docking on the left, the SSH terminal accepted input and returned the variable set before the move.
 
 ## 0.7.0 - Docker in the file manager
 
