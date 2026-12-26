@@ -2,6 +2,7 @@
 //! The input test opens one visible sample window and lets Windows paint it.
 mod animation;
 mod browser;
+mod delete;
 mod editor;
 mod fonts;
 mod grid;
@@ -178,6 +179,7 @@ enum Sample {
     Workspace,
     Plugins,
     Editor(&'static str),
+    Delete(&'static str),
     Search(&'static str),
     Sidebar(&'static str),
     Fonts(&'static str),
@@ -247,7 +249,7 @@ fn workspace_snapshots(sample: Sample) {
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
-            Sample::Editor(language) | Sample::Fonts(language) | Sample::Search(language) => language,
+            Sample::Delete(language) | Sample::Editor(language) | Sample::Fonts(language) | Sample::Search(language) => language,
             Sample::Recipients(language) => {
                 settings.command = true;
                 language
@@ -283,9 +285,14 @@ fn workspace_snapshots(sample: Sample) {
             };
             // Secondary windows never restore the main layout or recovery queue.
             let root = if english {"/Projects/Editor"} else {"/Проекты/Редактор"};
-            let w = cx.new(|cx| Workspace::open_workspace(folder(root),true,win,cx));
+            let initial = if matches!(sample, Sample::Delete(_)) {
+                delete::folder()
+            } else {
+                folder(root)
+            };
+            let w = cx.new(|cx| Workspace::open_workspace(initial,true,win,cx));
             w.update(cx, |w, cx| {
-                if matches!(sample, Sample::Search(_) | Sample::Sidebar(_)) {return;}
+                if matches!(sample, Sample::Delete(_) | Sample::Search(_) | Sample::Sidebar(_)) {return;}
                 if matches!(sample, Sample::Recipients(_)) {
                     recipients::populate(w, win, cx);
                     return;
@@ -353,6 +360,10 @@ fn workspace_snapshots(sample: Sample) {
                 }
                 if !ready {
                     return Err("Sample folders did not finish loading".to_owned());
+                }
+                if let Sample::Delete(language) = sample {
+                    let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug");
+                    return delete::check(cx, window, &output, language).await;
                 }
                 workspace.update(cx, |w, cx| {
                     w.update_pane(cx, |pane, cx| {

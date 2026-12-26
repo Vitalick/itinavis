@@ -835,7 +835,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F5 | Choose a visible destination folder and review the copy. |
 | F6 | Review and move the selection to the neighboring file pane. |
 | F7 | Create a folder. |
-| F8 / Delete | Delete selected items. [Check how confirmation works](#permanent-deletion). |
+| F8 / Delete | Review the selection for deletion. Shift+Delete (Mac **⌥⌘⌫**) checks **Delete permanently** in a local folder with trash support. [Check how confirmation works](#permanent-deletion). |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
 [↑ Tasks](#tasks)
@@ -1048,16 +1048,17 @@ Cancelling leaves completed changes in place. After an interruption **Ctrl+J** o
 
 ### Permanent deletion
 
-Use a disposable file in a writable folder. SFTP has no recycle bin. **Permanent deletion cannot be undone.**
+Use a disposable file in a writable local folder with a recycle bin. SFTP has no recycle bin. **Permanent deletion cannot be undone.**
 
 1. In **Settings > Transfers and deletion**, check that **Confirm permanent deletion** is on. This is the default. Click **OK**.
-2. Select the file and press **F8** or **Delete**. Review the list, including any nested items. Where available, **Move to the Recycle Bin** is selected by default. Clear it only for permanent deletion.
-3. Press **Esc** to cancel and check that the file remains. Repeat the steps and press **Enter** once **Confirm** is ready. Check the result in **Ctrl+J**.
-4. To skip future prompts, use **Tab** to reach **Don't ask again for permanent deletion** and **Space** to tick it before confirming. Cancelling leaves the setting unchanged.
+2. Select the file and press **F8** or **Delete**. Review the list, including any nested items. **Delete permanently** is unchecked, so confirming would move the selection to the recycle bin. Press **Esc** and check that the file remains.
+3. Press **Shift+Delete** (on Mac, **⌥⌘⌫**, Option+Command+Backspace) or choose **Edit > Delete permanently**. The box is now checked. You can change it either way before confirming. The choice applies to this operation only.
+4. To delete the test file permanently, leave the box checked and press **Enter** once **Confirm** is ready. Check the result in **Ctrl+J**.
+5. To skip future prompts where there is no recycle bin, use **Tab** to reach **Don't ask again for permanent deletion** and **Space** to tick it before confirming. Cancelling leaves the setting unchanged.
 
 ![Permanent deletion of Example.txt with Confirm focused and future prompts enabled](images/delete-en.png)
 
-*Check the file name before confirming permanent deletion.*
+*Shift+Delete opens the review with Delete permanently checked. Check the file name before confirming.*
 
 With confirmation off, **F8** or **Delete** on SFTP starts deletion after preflight, even after a restart. Unsupported links still stop preflight. The local recycle option remains available and a recycle failure stops the operation. Turn **Confirm permanent deletion** back on to restore the prompt.
 

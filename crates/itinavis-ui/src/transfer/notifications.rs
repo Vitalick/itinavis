@@ -907,6 +907,115 @@ async fn copy_keeps_the_chosen_connection_when_another_tab_has_the_same_path(
 }
 
 #[gpui_kit::test]
+async fn unchecked_permanent_deletion_sends_the_file_only_to_trash(cx: &mut TestAppContext) {
+    // Use a private trash directory so the test never changes the user's bin.
+    struct Trash(tempfile::TempDir);
+    impl FileSource for Trash {
+        fn can_recycle(&self) -> bool {
+            true
+        }
+        fn is_link(&self, path: &Path) -> io::Result<bool> {
+            LocalFiles.is_link(path)
+        }
+        fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+            LocalFiles.list(folder)
+        }
+        fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
+            LocalFiles.open(path)
+        }
+        fn recycle(&self, path: &Path) -> io::Result<()> {
+            fs::rename(path, self.0.path().join(path.file_name().unwrap()))
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let trash = Arc::new(Trash(tempfile::tempdir().unwrap()));
+    fs::write(dir.path().join("keep.txt"), b"keep").unwrap();
+    let source = Location {
+        source: trash.clone(),
+        path: dir.path().into(),
+    };
+    let (window, owner) = workspace(cx, &source).await;
+    for key in ["down", "delete", "enter"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+    }
+    finish(cx, &owner);
+    assert!(!dir.path().join("keep.txt").exists());
+    assert_eq!(fs::read(trash.0.path().join("keep.txt")).unwrap(), b"keep");
+}
+
+async fn check_delete_choice(cx: &mut TestAppContext, permanent_key: &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sample");
+    fs::write(&file, b"keep").unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    if !source.source.can_recycle() {
+        return;
+    }
+    let (window, _) = workspace(cx, &source).await;
+    let press = |cx: &mut TestAppContext, key| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+    };
+    press(cx, "down");
+    for (key, permanent) in [("delete", false), (permanent_key, true), ("f8", false)] {
+        press(cx, key);
+        cx.update_window(window, |_, win, cx| {
+            let option = "transfer.delete.permanent";
+            win.render_frame(cx);
+            assert_eq!(win.find(option).checked(), Some(permanent));
+            assert_eq!(
+                win.try_find("transfer.delete.skip_confirmation").is_some(),
+                permanent
+            );
+            win.click(option, cx);
+            win.render_frame(cx);
+            assert_eq!(win.find(option).checked(), Some(!permanent));
+            assert_eq!(
+                win.try_find("transfer.delete.skip_confirmation").is_some(),
+                !permanent
+            );
+        })
+        .unwrap();
+        press(cx, "escape");
+        assert_eq!(fs::read(&file).unwrap(), b"keep");
+    }
+}
+
+#[gpui_kit::test]
+async fn local_delete_choice_resets_after_cancel(cx: &mut TestAppContext) {
+    let key = if cx.update(|cx| cx.platform_info().is_mac()) {
+        "cmd-alt-backspace"
+    } else {
+        "shift-delete"
+    };
+    check_delete_choice(cx, key).await;
+}
+
+#[gpui_kit::test]
+async fn mac_delete_choice_uses_option_command_backspace(cx: &mut TestAppContext) {
+    let mut platform = cx.update(|cx| cx.platform_info());
+    platform.os = gpui_kit::OperatingSystem::Mac;
+    cx.set_platform_info(platform);
+    check_delete_choice(cx, "cmd-alt-backspace").await;
+}
+
+#[gpui_kit::test]
 async fn one_pane_move_renames_and_permanent_group_delete_accepts_enter(cx: &mut TestAppContext) {
     let from = tempfile::tempdir().unwrap();
     let to = tempfile::tempdir().unwrap();
@@ -919,7 +1028,7 @@ async fn one_pane_move_renames_and_permanent_group_delete_accepts_enter(cx: &mut
     let press = |cx: &mut TestAppContext, key: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if matches!(key, "ok" | "transfer.delete.recycle") {
+            if matches!(key, "ok" | "transfer.delete.permanent") {
                 win.click(key, cx);
             } else {
                 win.press(key, cx);
@@ -965,7 +1074,7 @@ async fn one_pane_move_renames_and_permanent_group_delete_accepts_enter(cx: &mut
     press(cx, "ctrl-a");
     press(cx, "delete");
     if source.source.can_recycle() {
-        press(cx, "transfer.delete.recycle");
+        press(cx, "transfer.delete.permanent");
     }
     assert!(from.path().join("other").exists());
     assert!(from.path().join("tree/item").exists());

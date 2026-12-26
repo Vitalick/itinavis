@@ -17,7 +17,7 @@ pub(super) fn toolbar_icon(item: Item) -> assets::IconName {
         Item::CopyTo => IconName::CopyPlus,
         Item::MoveTo => IconName::FolderInput,
         Item::Create => IconName::FolderPlus,
-        Item::Delete => IconName::Trash,
+        Item::Delete | Item::DeletePermanently => IconName::Trash,
         Item::Open => IconName::FolderOpen,
         Item::Path => IconName::FolderSearch,
         Item::Refresh => IconName::RefreshCw,

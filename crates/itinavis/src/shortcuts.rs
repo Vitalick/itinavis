@@ -47,6 +47,7 @@ mod tests {
             ("Ctrl+Alt+N", "cmd-n", "⌘N"),
             ("Ctrl+Alt+T", "cmd-shift-t", "⇧⌘T"),
             ("Ctrl+Shift+T", "cmd-alt-t", "⌥⌘T"),
+            ("Shift+Delete", "cmd-alt-backspace", "⌥⌘⌫"),
             ("Ctrl+Shift+Tab", "ctrl-shift-tab", "⌃⇧⇥"),
         ] {
             assert_eq!(

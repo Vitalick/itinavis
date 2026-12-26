@@ -57,6 +57,7 @@ items! {
     MoveTo => ("transfer.actions.move_to", ""),
     Create => ("files.mkdir", "F7"),
     Delete => ("common.delete", "F8"),
+    DeletePermanently => ("transfer.delete.permanent", "Shift+Delete"),
     Open => ("common.open", "Enter"),
     Path => ("files.open.path", "Ctrl+L"),
     Refresh => ("common.refresh", "Ctrl+R"),
@@ -198,9 +199,8 @@ impl Item {
             Edit | NewFile => has(Plugin::Editor),
             Sqlite => has(Plugin::Sql),
             Import | ImportXml | Undo => has(Plugin::Import),
-            Copy | CopyTo | Move | MoveTo | Delete | Synchronize | Transfers => {
-                has(Plugin::Transfers)
-            }
+            Copy | CopyTo | Move | MoveTo | Delete | DeletePermanently | Synchronize
+            | Transfers => has(Plugin::Transfers),
             Versions => has(Plugin::S3),
             Rename | Batch | Properties | ExternalEditor | Create | Open | Path | Refresh
             | LinkFolders | Mark | MarkRange | All | Invert | MarkMask | UnmarkMask | Filter
@@ -350,6 +350,7 @@ impl Workspace {
                 | MoveTo
                 | Create
                 | Delete
+                | DeletePermanently
                 | Synchronize
                 | Path
                 | Refresh
@@ -456,7 +457,10 @@ impl Workspace {
                 Some("menu.requires.dir")
             }
             View if p.on_folder() => None,
-            Rename | Batch | Move | MoveTo | Delete | Create | NewFile if !p.writable() => {
+            DeletePermanently if !p.folder().source.can_recycle() => Some("menu.requires.local"),
+            Rename | Batch | Move | MoveTo | Delete | DeletePermanently | Create | NewFile
+                if !p.writable() =>
+            {
                 Some("storage.ro")
             }
             Rename if !p.has_single_selection() => Some("menu.requires.single"),
@@ -472,7 +476,9 @@ impl Workspace {
                 Some("menu.requires.file")
             }
             ExternalEditor if p.folder().source.is_remote() => Some("menu.requires.local"),
-            Copy | Move | CopyTo | MoveTo | Delete if !p.has_selection() || !p.ready() => {
+            Copy | Move | CopyTo | MoveTo | Delete | DeletePermanently
+                if !p.has_selection() || !p.ready() =>
+            {
                 Some("menu.requires.selection")
             }
             Copy | Move
@@ -562,7 +568,7 @@ impl Workspace {
             ExternalEditor => self.edit_file(cx),
             Copy | CopyTo => self.copy_file(win, cx),
             Move | MoveTo => self.confirm_move(win, cx),
-            Delete => self.confirm_delete(win, cx),
+            Delete | DeletePermanently => self.confirm_delete(cmd == DeletePermanently, win, cx),
             Create => self.create_folder_dialog(win, cx),
             Open => self.update_pane(cx, FilePane::open),
             Path => self.update_pane(cx, |p, cx| p.edit_path(win, cx)),

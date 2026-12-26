@@ -70,6 +70,7 @@ impl super::ShortcutLabels for Mac {
 /// Keep the usual Mac shortcuts for quitting, minimizing and switching apps.
 pub fn mac_binding(key: &str) -> Cow<'_, str> {
     match key {
+        "shift-delete" => "cmd-alt-backspace".into(),
         "ctrl-q" => "cmd-y".into(),
         "ctrl-m" => "cmd-shift-r".into(),
         "ctrl-alt-n" => "cmd-n".into(),

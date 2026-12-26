@@ -37,7 +37,7 @@ struct TransferForm {
     advanced: bool,
     queue: bool,
     remember: bool,
-    recycle: bool,
+    delete_permanently: bool,
     skip_permanent_confirmation: bool,
     delete_focus: Option<FocusHandle>,
     error: Option<String>,
@@ -156,7 +156,7 @@ impl TransferForm {
         let mut options = Options::default();
         let mut action = self.action;
         let target = if self.action == TaskAction::Delete {
-            if self.recycle {
+            if !self.delete_permanently {
                 action = TaskAction::Recycle;
             }
             None
@@ -269,7 +269,7 @@ impl TransferForm {
             .checked(value)
             .on_change(cx.listener(move |form, checked, _, cx| {
                 *field(form) = *checked;
-                if key == "transfer.delete.recycle" {
+                if key == "transfer.delete.permanent" {
                     form.skip_permanent_confirmation = false;
                 }
                 if form.plan.is_some() {
@@ -631,16 +631,16 @@ impl Render for TransferForm {
                 })
                 .when(self.source.source.can_recycle(), |d| {
                     d.child(self.check(
-                        "transfer.delete.recycle",
-                        |s| &mut s.recycle,
-                        self.recycle,
+                        "transfer.delete.permanent",
+                        |s| &mut s.delete_permanently,
+                        self.delete_permanently,
                         cx,
                     ))
                 })
-                .when(self.recycle, |d| {
+                .when(!self.delete_permanently, |d| {
                     d.child(label("transfer.delete.recycle_hint"))
                 })
-                .when(!self.recycle, |d| {
+                .when(self.delete_permanently, |d| {
                     d.child(
                         div()
                             .text_color(cx.theme().danger)
@@ -669,8 +669,18 @@ impl Workspace {
         self.transfer_dialog(TaskAction::Move, win, cx);
     }
 
-    pub(crate) fn confirm_delete(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.transfer_dialog(TaskAction::Delete, win, cx);
+    pub(crate) fn confirm_delete(
+        &mut self,
+        permanent: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let action = if permanent || !self.active_pane(cx).folder().source.can_recycle() {
+            TaskAction::Delete
+        } else {
+            TaskAction::Recycle
+        };
+        self.transfer_dialog(action, win, cx);
     }
 
     pub(crate) fn transfer_source_name(
@@ -719,7 +729,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let targets = self.transfer_targets(cx);
-        if targets.len() > 1 && action != TaskAction::Delete {
+        if targets.len() > 1 && !matches!(action, TaskAction::Delete | TaskAction::Recycle) {
             self.pick_destination(
                 targets,
                 destination::Pending {
@@ -800,6 +810,13 @@ impl Workspace {
             (source, name, entries)
         } else {
             (source, source_name, items)
+        };
+        // Both shortcuts use the same review. Only the initial checkbox differs.
+        let delete_permanently = action == TaskAction::Delete;
+        let action = if action == TaskAction::Recycle {
+            TaskAction::Delete
+        } else {
+            action
         };
         // The recycle dialog also selects the deletion method. Never bypass
         // it or turn a failed recycle operation into a permanent deletion.
@@ -951,7 +968,7 @@ impl Workspace {
             }
             TransferForm {
                 owner,
-                recycle: source.source.can_recycle(),
+                delete_permanently,
                 source,
                 source_name,
                 items,

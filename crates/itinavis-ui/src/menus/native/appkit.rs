@@ -119,6 +119,7 @@ fn equivalent(shortcut: &str) -> Option<(String, Flags)> {
     let key = match stroke.key.as_str() {
         "↓" => char::from_u32(NSDownArrowFunctionKey)?.to_string(),
         "enter" => "\r".into(),
+        "backspace" => "\u{7f}".into(),
         "space" => " ".into(),
         s if s.len() == 1 => s.to_owned(),
         s => {

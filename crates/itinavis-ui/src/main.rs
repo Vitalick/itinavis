@@ -107,6 +107,7 @@ actions!(
         EntryProperties,
         NewFolder,
         DeleteFile,
+        DeleteFilePermanently,
         MoveFile,
         Mark,
         MarkAll,
@@ -1019,6 +1020,9 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &MoveFile, win, cx| w.perform(menus::Item::Move, win, cx)),
             )
+            .on_action(cx.listener(|w, _: &DeleteFilePermanently, win, cx| {
+                w.perform(menus::Item::DeletePermanently, win, cx)
+            }))
             .on_action(
                 cx.listener(|w, _: &DeleteFile, win, cx| w.perform(menus::Item::Delete, win, cx)),
             )
@@ -1358,6 +1362,15 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f7", NewFolder, context),
         KeyBinding::new("f8", DeleteFile, context),
         KeyBinding::new("delete", DeleteFile, context),
+        KeyBinding::new(
+            if cx.platform_info().is_mac() {
+                "cmd-alt-backspace"
+            } else {
+                "shift-delete"
+            },
+            DeleteFilePermanently,
+            context,
+        ),
         KeyBinding::new("escape", Dismiss, context),
         KeyBinding::new("alt-f1", LeftDrive, context),
         KeyBinding::new("alt-f2", RightDrive, context),
