@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) · [0.6.2](#062---text-appearance) |
+| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **IN PROGRESS** · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.1 - Search and navigation
 
+**IN PROGRESS**
+
 ### A shared search bar for the terminal and text editor
+
+**IN PROGRESS**
 
 Open a compact bar above the active tab’s content so users can refine a query while reading the results.
 
