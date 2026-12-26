@@ -6,18 +6,13 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project refactoring | [0.6.0](#060---project-refactoring) |
-| 0.7.x | Docker and container terminals | [0.7.0](#070---docker-files-and-terminals) · [0.7.1](#071---other-container-runtimes) |
+| 0.6.x | Project structure and plugin SDK | [0.6.0](#060---project-refactoring) · [0.6.1](#061---plugin-sections-in-the-sidebar) |
+| 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
-| 0.9.x | File transfers, editing and storage | [0.9.0](#090---resuming-transfers) · [0.9.1](#091---saving-edits) · [0.9.2](#092---remote-file-operations) · [0.9.3](#093---cloud-storage) |
-| 0.10.x | Folder synchronization | [0.10.0](#0100---scheduled-folder-synchronization) |
-| 0.11.x | Settings protection and synchronization | [0.11.0](#0110---protecting-settings) · [0.11.1](#0111---workspace-settings-in-git) |
-| 0.12.x | Photo, document and table previews | [0.12.0](#0120---photo-previews) · [0.12.1](#0121---document-and-table-previews) |
-| 0.13.x | Media playback | [0.13.0](#0130---playback-in-the-preview-pane) |
-| 0.14.x | SSH and SFTP connections | [0.14.0](#0140---ssh-routes-and-tunnels) · [0.14.1](#0141---sftp-command-tab) |
-| 0.15.x | Automation | [0.15.0](#0150---session-automation) |
-| 0.16.x | Remote desktops | [0.16.0](#0160---remote-desktops-on-windows) |
-| 0.17.x | Update channels after the website launch | [0.17.0](#0170---update-channels) |
+| 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
+| 0.10.x | File previews and editing | [0.10.0](#0100---photo-previews) · [0.10.1](#0101---document-and-table-previews) · [0.10.2](#0102---playback-in-the-preview-pane) · [0.10.3](#0103---saving-edits) |
+| 0.11.x | Remote sessions and automation | [0.11.0](#0110---ssh-routes-and-tunnels) · [0.11.1](#0111---sftp-command-tab) · [0.11.2](#0112---session-automation) · [0.11.3](#0113---remote-desktops-on-windows) |
+| 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
 
@@ -31,13 +26,7 @@ Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspac
 - Make the implementation of each UI element easy to find by name. Check that a search for the tab view leads to its renderer and that the close button's visibility flag is clearly distinct from the close action.
 - Run the affected tests and compare behavior before and after each change. Record any platform checks that still need to run.
 
-## 0.7.0 - Docker files and terminals
-
-### Check and extend the plugin SDK
-
-Before implementing the Docker plugin, check whether the [plugin SDK](PLUGINS.md) lets a native plugin open a virtual folder from the selected pane, list, preview and modify files, reuse the SSH connection behind an SSH or SFTP tab and open an interactive terminal. Keep passwords and private keys out of the plugin.
-
-Reuse the filesystem and SSH APIs. Add only the missing operations to the SDK in this release. If an incompatible change is necessary, document which plugins it affects and how to migrate them.
+## 0.6.1 - Plugin sections in the sidebar
 
 ### Register sidebar sections through the plugin SDK
 
@@ -47,6 +36,14 @@ The app currently creates the **Server list** and **Saved commands** buttons its
 - Let users open, pin and hide each section independently. Respect the existing sidebar visibility setting and keep the order and shortcuts of the two built-in lists.
 
 **Verification.** Pin **Server list** and a plugin section. Disable the plugin and restart Itinavis. Its button and panel should disappear while **Server list** stays pinned. Re-enable the plugin and restart. Its button should appear exactly once.
+
+## 0.7.0 - Docker in the file manager
+
+### Check and extend the plugin SDK
+
+Before implementing the Docker plugin, check whether the [plugin SDK](PLUGINS.md) lets a native plugin open a virtual folder from the selected pane, list, preview and modify files, reuse the SSH connection behind an SSH or SFTP tab and open an interactive terminal. Keep passwords and private keys out of the plugin.
+
+Reuse the filesystem and SSH APIs. Add only the missing operations to the SDK in this release. If an incompatible change is necessary, document which plugins it affects and how to migrate them.
 
 ### Choose a host and connection in the sidebar
 
@@ -80,6 +77,8 @@ Open each item as a folder with the usual file pane controls for navigating dire
 
 **Verification.** Copy a local file into a remote volume, then from the volume into a running container. Edit the file in the container, copy it to the adjacent SFTP pane and compare the contents. Attempt to move a file into a read-only directory and check that the source remains intact. Browse a stopped container and an unused image without starting either.
 
+## 0.7.1 - Container terminals
+
 ### Terminal inside a running container
 
 From **Containers** or the file pane, open an interactive terminal inside the selected container in a separate tab. Use the same local Docker instance or SSH connection as the file pane. Include the host and container names in the tab title.
@@ -88,9 +87,7 @@ Offer a terminal only for a running container with an available shell. For a sto
 
 **Verification.** Open local and remote containers with the same name and different contents in a test file. From an SFTP tab, select the remote container in **Docker** and open a terminal. Switch to a local pane, return to the terminal and read the file. It should show the remote container's contents.
 
-## 0.7.1 - Other container runtimes
-
-### Terminals in running containers
+### Other container runtimes
 
 Explore which other container runtimes can open an interactive terminal in a selected running container. Check whether the Docker workflow for selecting a host and container can be reused locally and over SSH.
 
@@ -142,25 +139,27 @@ Let agents list saved commands, run a command in one or more explicitly selected
 
 **Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
 
-## 0.9.0 - Resuming transfers
+## 0.9.0 - Local network and SMB shares
 
-### Interrupted SFTP transfers and multipart S3 uploads
+### Find computers on the local network
 
-Resume interrupted SFTP transfers and multipart S3 uploads after restarting Itinavis. Verify the source and the parts already transferred before continuing.
+Itinavis already lists mounted network drives and recognizes Windows UNC paths. Let users find file servers without knowing the address or mapping a drive first.
 
-**Verification.** Interrupt a transfer and restart Itinavis. With an unchanged source, resume from the verified parts. If the source changed, stop before combining data from different versions.
+1. Open **Network** in the left sidebar (proposed location). List computers that advertise file sharing on the local network. Let users refresh the list and filter by name.
+2. Select a computer to see its shared folders. If the server requires authentication, ask for credentials when the user requests access.
+3. Open a share in a file pane. Show the server and share name so that folders with the same name on different computers are easy to tell apart.
 
-## 0.9.1 - Saving edits
+### Open SMB shares by name or address
 
-### Draft recovery
+Support Windows file sharing, Linux servers running Samba and Macs with SMB file sharing enabled. Make the same workflow available in Itinavis on Windows, Linux and macOS.
 
-After a crash, offer to restore unsaved drafts the next time Itinavis starts.
+- If discovery is disabled or the server does not advertise itself, keep direct access available by name or IP address, for example `smb://files/projects`. On Windows, also accept `\\files\projects`.
+- Let users browse and preview files, copy them between panes and make changes within their permissions. Keep read-only shares usable and explain when the server is unreachable or access is denied.
+- Keep existing drive mappings and mounted folders available when the network list refreshes.
 
-### Uploading changes from an external editor
+**Verification.** On a network with a Windows share, a Linux Samba share and a Mac sharing files over SMB, open two shares with the same name on different hosts. Check the host labels and copy a file from a read-only share to a writable one. Disable discovery for one server while keeping SMB available. Confirm that its share still opens by address.
 
-When an external editor saves a temporary copy, check the remote version and offer to upload the changes. If the file changed on the server, warn the user before replacing it.
-
-## 0.9.2 - Remote file operations
+## 0.9.1 - Remote file operations
 
 ### FTP and FTPS uploads
 
@@ -174,95 +173,117 @@ Let users lock a WebDAV file while editing and release the lock when finished. E
 
 Let users send and receive selected files over SCP through an SSH connection.
 
-## 0.9.3 - Cloud storage
+## 0.9.2 - Cloud storage
 
 ### Temporary credentials
 
-Renew temporary credentials automatically when the cloud provider supports renewal, so users can finish long transfers without signing in again.
+S3 connections already accept temporary credentials. Renew them during long transfers when the provider supports renewal. If the user needs to sign in again, explain why the transfer stopped.
 
-### S3 buckets and object versions
+### Additional S3 bucket and version actions
 
-Let users manage buckets and object versions from the S3 pane. Offer actions supported by the service and allowed for the current account.
+Itinavis already lists buckets and lets users inspect, compare and export object versions. It can restore a previous version when the service and permissions allow it.
 
-## 0.10.0 - Scheduled folder synchronization
+Identify which management actions are still missing from the S3 pane. Possible additions include creating a bucket and changing its versioning settings. The exact actions for buckets and individual versions are still open.
 
-### Schedules and conflict review
+## 0.9.3 - Resuming remote transfers
 
-Let users choose two folders and set a synchronization schedule in Itinavis. Show conflicting changes on both sides for review before applying them.
+### Interrupted SFTP transfers and multipart S3 uploads
 
-## 0.11.0 - Protecting settings
+After a restart, Itinavis can already resume an interrupted local copy. Extend recovery to SFTP transfers and multipart S3 uploads. Verify the source and previously transferred parts before resuming.
 
-### Master password for settings
+**Verification.** Interrupt a transfer and restart Itinavis. With an unchanged source, resume from the verified parts. If the source changed, stop before combining data from different versions.
 
-Add an optional master password to protect application settings and encrypt exported files, including server profiles and plugin preferences. Importing a protected file will require the password. Existing JSON files will still open without one.
+## 0.9.4 - Scheduled folder synchronization
 
-## 0.11.1 - Workspace settings in Git
+### Set up a schedule in the desktop app
 
-### Syncing settings through Git
+The [CLI](crates/itinavis-cli/README.md) already saves schedules and checks whether a job is due with `--due`. In the desktop app, **Compare folders** lets users resolve conflicts by choosing a version or skipping an item.
 
-Review changes and sync workspace settings through Git. Keys, local paths, logs and live session data will stay on the device.
+Let users save a schedule for the two folders from the desktop app. Reuse the CLI job format and the existing review screen. Leave conflicts for the user to resolve before applying changes and keep confirmations for replacements and deletions.
 
-## 0.12.0 - Photo previews
+## 0.10.0 - Photo previews
 
 ### RAW photo previews and other image formats
 
 - Start with embedded previews for RAW photos in ARW, CR2, CR3, NEF, DNG, RAF, ORF, RW2 and PEF files. When a preview is available, the viewer will show it without processing the full RAW image.
 - Add support for HEIF and HEIC photos, AVIF and JPEG XL (JXL).
 
-## 0.12.1 - Document and table previews
+## 0.10.1 - Document and table previews
 
 ### PDF on macOS and Linux
 
-Extend the PDF viewer to macOS and Linux so users can preview a selected document in the file pane.
+Bring the Windows PDF viewer's page navigation and zoom controls to macOS and Linux.
 
 ### Parquet, ORC and Avro tables
 
-Show rows and columns from Parquet, ORC and Avro files in the table viewer.
+Extend the CSV, TSV and JSON Lines viewer to show rows and columns from Parquet, ORC and Avro files.
 
-## 0.13.0 - Playback in the preview pane
+## 0.10.2 - Playback in the preview pane
 
 ### Video and animated images
 
-Play videos and animated images automatically when you open a preview or select another file with the preview pane open.
+The image viewer currently shows only the first frame of an animated GIF or WebP. Play videos and animated images automatically when the preview opens or the user selects another file in the open pane.
 
 | Media | Playback |
 | --- | --- |
 | Video | A seek bar shows the current position. Drag it to jump to another point in the video. |
 | Animated GIF, WebP and APNG | Frames play with the timing and loop count stored in the file. Animated images have no seek bar. |
 
-## 0.14.0 - SSH routes and tunnels
+## 0.10.3 - Saving edits
 
-### Multiple jump hosts
+### Recover unsaved editor drafts
 
-Let users specify an ordered chain of SSH jump hosts for a connection. Keep the individual host checks and the existing option to connect once through an open session.
+After a crash, offer to restore unsaved drafts the next time Itinavis starts.
 
-### Active tunnels
+### Uploading changes from an external editor
 
-List active tunnels by SSH session and let users manage a selected tunnel without closing the session.
+Itinavis already opens a temporary copy of a remote file in an external editor. When the editor saves it, check the remote version and offer to upload the changes. Warn before replacing a file that has changed on the server.
 
-## 0.14.1 - SFTP command tab
+## 0.11.0 - SSH routes and tunnels
+
+### Save a route through multiple jump hosts
+
+Users can already build a route one connection at a time through an open SSH session. Let them save the ordered list of jump hosts in a profile and open the whole route in one step. Keep the individual host checks and the one-time connection option.
+
+### Manage tunnels without reconnecting
+
+Local, remote and SOCKS5 forwarding rules already start when the profile connects. List active tunnels by SSH session and let users start or stop individual tunnels without closing the session.
+
+## 0.11.1 - SFTP command tab
 
 ### Commands on servers without a shell
 
-Open a command tab for the current SFTP connection even when the server does not allow shell access. Run file commands through SFTP in that session.
+The command line in an SFTP pane currently sends text to a linked SSH terminal draft. Add a dedicated tab that runs file commands through the current SFTP session even when the server does not allow shell access.
 
-## 0.15.0 - Session automation
+## 0.11.2 - Session automation
 
 ### Window and tab control from scripts
 
-Let scripts control windows and tabs and react to session events. For example, a script could open an SFTP tab in the same window when an SSH session connects.
+The CLI already runs batches of file operations. Let scripts control windows and tabs in the desktop app and react to session events. For example, a script could open an SFTP tab in the same window when an SSH session connects.
 
-## 0.16.0 - Remote desktops on Windows
+## 0.11.3 - Remote desktops on Windows
 
 ### RDP tabs
 
 On Windows, open each RDP connection in a separate tab. Let users switch between the remote desktop, files and terminals without disconnecting the desktop session.
 
-## 0.17.0 - Update channels
+## 0.12.0 - Protecting settings
+
+### Master password for settings
+
+A master password can already protect stored credentials and SSH keys. The exported JSON file itself is unencrypted. Let users protect application settings with a master password and choose to encrypt the entire export, including server profiles and plugin preferences. Require the password to import a protected file and continue to accept plain JSON without one.
+
+## 0.12.1 - Workspace settings in Git
+
+### Syncing settings through Git
+
+Review changes and sync workspace settings through Git. Keys, local paths, logs and live session data will stay on the device.
+
+## 0.12.2 - Update channels after the website launch
 
 ### Stable and preview updates
 
-Add the channel selector to settings only after the Itinavis website launches. The stable channel should offer only stable releases. The preview channel should also offer newer prereleases. Show the version and channel before the user starts an update.
+Itinavis already checks for stable releases. After the Itinavis website launches, add a channel selector in settings. Keep the current behavior for the stable channel and also offer newer prereleases in the preview channel. Show the version and channel before the user starts an update.
 
 ## Possible issues
 
