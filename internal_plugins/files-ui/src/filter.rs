@@ -546,12 +546,10 @@ impl FilePane {
 pub(super) fn visible(entry: &Entry, options: PaneOptions) -> bool {
     (options.show_hidden || !entry.hidden)
         && (options.show_system || !entry.system)
-        && (options.show_dots
-            || !cfg!(windows)
-            || !entry
-                .path
-                .file_name()
-                .is_some_and(|s| s.as_encoded_bytes().starts_with(b".")))
+        && entry
+            .path
+            .file_name()
+            .is_none_or(|name| options.shows_name(name))
 }
 
 #[cfg(test)]

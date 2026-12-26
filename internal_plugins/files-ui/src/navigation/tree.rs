@@ -124,10 +124,11 @@ impl FilePane {
                         system: old.is_some_and(|r| r.system),
                         hidden: old.map_or_else(
                             || {
-                                (self.folder.source.is_remote() || !cfg!(windows))
-                                    && path
-                                        .file_name()
-                                        .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."))
+                                !crate::appearance::listing::has_attributes(
+                                    self.folder.source.is_remote(),
+                                ) && path
+                                    .file_name()
+                                    .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."))
                             },
                             |r| r.hidden,
                         ),

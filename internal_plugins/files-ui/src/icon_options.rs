@@ -191,10 +191,7 @@ impl IconRule {
             return false;
         }
         if folder {
-            let rule = Path::new(&self.pattern);
-            return rule == path
-                || (cfg!(windows)
-                    && path.to_string_lossy().to_lowercase() == self.pattern.to_lowercase());
+            return crate::appearance::listing::matches_folder_icon(&self.pattern, path);
         }
         path.extension().is_some_and(|ext| {
             self.pattern.split([',', ';', ' ', '\t']).any(|item| {

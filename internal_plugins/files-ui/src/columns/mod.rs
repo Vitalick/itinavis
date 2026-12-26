@@ -175,8 +175,8 @@ impl ColumnSet {
                 id: id.into(),
                 width,
                 visible: match id {
-                    "attributes" => !remote && cfg!(windows),
-                    "permissions" => remote || cfg!(unix),
+                    "attributes" => crate::appearance::listing::has_attributes(remote),
+                    "permissions" => !crate::appearance::listing::has_attributes(remote),
                     "owner" | "group" => remote,
                     _ => true,
                 },

@@ -1,5 +1,6 @@
 //! File list settings shared by the active listing, tree, columns and settings samples.
 use super::*;
+pub(crate) mod listing;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,10 +202,16 @@ fn read_selection<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Selectio
 }
 
 impl PaneOptions {
+    pub(crate) fn shows_name(&self, name: &std::ffi::OsStr) -> bool {
+        self.show_dots
+            || !listing::SEPARATE_DOT_FILTER
+            || !name.as_encoded_bytes().starts_with(b".")
+    }
+
     pub(super) fn for_source(mut self, remote: bool) -> Self {
         // Unix and SFTP already classify dot names as hidden. Only local Windows
         // listings have a separate switch for ordinary names beginning with a dot.
-        self.show_dots |= remote || !cfg!(windows);
+        self.show_dots |= !listing::has_attributes(remote);
         self
     }
 }

@@ -416,9 +416,7 @@ impl SizeMap {
             let shown = |n: &Node| {
                 (options.show_hidden || !n.hidden)
                     && (options.show_system || !n.system)
-                    && (options.show_dots
-                        || !cfg!(windows)
-                        || !n.name.as_encoded_bytes().starts_with(b"."))
+                    && options.shows_name(&n.name)
             };
             for node in nodes.iter().filter(|n| n.bytes > 0 && !shown(n)) {
                 if let Some(parent) = node.parent.filter(|&id| id != self.root) {
