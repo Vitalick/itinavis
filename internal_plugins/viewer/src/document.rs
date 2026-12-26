@@ -94,6 +94,9 @@ impl Kind {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
+    pub text_font: Option<String>,
+    #[serde(default = "default_ligatures")]
+    pub ligatures: bool,
     #[serde(deserialize_with = "read_formats")]
     pub formats: Vec<Rule>,
     pub external: bool,
@@ -117,9 +120,15 @@ fn read_formats<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Rule>, D::
     Ok(formats)
 }
 
+fn default_ligatures() -> bool {
+    true
+}
+
 impl Default for Rules {
     fn default() -> Self {
         Self {
+            text_font: None,
+            ligatures: default_ligatures(),
             formats: [
                 (Kind::Markdown, "md, markdown, mdown, mkd, README"),
                 (Kind::Json, "json, geojson, ipynb"),

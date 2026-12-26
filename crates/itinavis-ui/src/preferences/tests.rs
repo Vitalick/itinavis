@@ -40,6 +40,44 @@ async fn open_terminal_settings(
 }
 
 #[gpui_kit::test]
+async fn editor_appearance_preview_reset_apply_and_cancel(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (window, w) = open_terminal_settings(cx, dir.path()).await;
+    cx.update_window(window, |_, win, cx| {
+        win.click("editor.appearance.title", cx);
+        win.render_frame(cx);
+        let original = w.read(cx).settings.editor.clone();
+        assert!(win.find("editor-code-sample").visible());
+        win.click("editor.appearance.ligatures", cx);
+        win.click("terminal.design.italic", cx);
+        win.render_frame(cx);
+        assert_eq!(w.read(cx).settings.editor, original);
+        win.click("reset-section", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("terminal.design.italic").checked(), Some(false));
+        win.click("terminal.design.italic", cx);
+        win.click("editor.appearance.ligatures", cx);
+        win.click("apply", cx);
+        win.render_frame(cx);
+        assert!(w.read(cx).settings.editor.italic);
+        assert!(!w.read(cx).settings.editor.ligatures);
+        assert_eq!(Settings::read().editor, w.read(cx).settings.editor);
+        win.click("settings.sections.files", cx);
+        win.render_frame(cx);
+        assert!(win.find("viewer-font").visible());
+        assert_eq!(
+            win.find("editor.appearance.ligatures").checked(),
+            Some(true)
+        );
+        win.click("editor.appearance.ligatures", cx);
+        win.click("cancel", cx);
+        assert!(w.read(cx).settings.viewers.ligatures);
+        assert!(!w.read(cx).settings.terminal_style.options.ligatures);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn terminal_font_settings_search_and_styles_respect_apply_and_cancel(
     cx: &mut TestAppContext,
 ) {

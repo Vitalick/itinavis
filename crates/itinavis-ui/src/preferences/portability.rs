@@ -181,6 +181,8 @@ impl Preferences {
         };
         self.draft = draft;
         self.terminal_design = None;
+        self.editor_controls = None;
+        self.viewer_picker = None;
         self.sync_scroll_speed(win, cx);
         if parts.contains(&Part::Terminal)
             && !terminal::Appearance::preferred(&self.draft, cx).uses_custom_font()

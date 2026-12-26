@@ -1,4 +1,12 @@
 editor:
+  appearance:
+    title: "Text editor"
+    font: "Editor font"
+    viewer_font: "Text viewer font"
+    ligatures: "Ligatures"
+    keyword: "Keywords"
+    string: "Strings"
+    comment: "Comments"
   more: "More"
   undo: "Undo"
   redo: "Redo"

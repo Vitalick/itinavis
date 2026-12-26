@@ -554,10 +554,18 @@ impl PreviewPane {
                 });
             });
         }
-        let raw = div()
-            .id("preview-body")
-            .size_full()
-            .child(Editor::new(&editor).h(relative(1.)).readonly(true).small());
+        let raw = div().id("preview-body").size_full().child(
+            Editor::new(&editor)
+                .h(relative(1.))
+                .readonly(true)
+                .small()
+                .when_some(self.rules.text_font.clone(), |e, family| {
+                    e.font_family(family)
+                })
+                .font_features(itinavis_ui_components::ligature_features(
+                    self.rules.ligatures,
+                )),
+        );
         let mut header = div()
             .flex()
             .flex_shrink_0()

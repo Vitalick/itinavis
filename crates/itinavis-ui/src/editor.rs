@@ -2,6 +2,8 @@ use super::*;
 use gpui_kit::component::input::{Editor, EditorState};
 use itinavis_files::{Publication, document::Document};
 use std::io;
+mod appearance;
+pub(crate) use appearance::EditorAppearance;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -54,6 +56,7 @@ pub(super) struct Documents {
     pub(super) busy: bool,
     notice: String,
     preview: Option<Entity<PreviewPane>>,
+    appearance: EditorAppearance,
     rules: itinavis_viewer::document::Rules,
 }
 
@@ -162,6 +165,7 @@ impl Workspace {
                 busy: false,
                 notice: String::new(),
                 preview: None,
+                appearance: self.settings.editor.clone(),
                 rules: self.settings.viewers.clone(),
             });
             cx.subscribe_in(&editor, win, |w, _, _: &Closed, win, cx| {
@@ -218,9 +222,11 @@ fn first_change(a: &str, b: &str) -> String {
 impl Documents {
     pub(super) fn configure(
         &mut self,
+        appearance: EditorAppearance,
         rules: itinavis_viewer::document::Rules,
         cx: &mut Context<Self>,
     ) {
+        self.appearance = appearance;
         self.rules = rules;
         if let Some(preview) = &self.preview {
             preview.update(cx, |pane, cx| {
@@ -691,11 +697,11 @@ impl Render for Documents {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .child(
-                                Editor::new(&tab.input)
-                                    .h(relative(1.))
-                                    .readonly(!writable || self.busy),
-                            )
+                            .child(self.appearance.render_editor(
+                                &tab.input,
+                                !writable || self.busy,
+                                cx,
+                            ))
                             .when_some(
                                 tab.search.as_ref().filter(|_| writable && !self.busy),
                                 |d, search| d.child(search.replacement_preview()),
@@ -707,7 +713,7 @@ impl Render for Documents {
                                 .flex_1()
                                 .min_w_0()
                                 .h_full()
-                                .child(Editor::new(other).h(relative(1.)).readonly(true)),
+                                .child(self.appearance.render_editor(other, true, cx)),
                         )
                     }),
             )

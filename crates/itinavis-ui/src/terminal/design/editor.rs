@@ -83,7 +83,7 @@ pub(crate) struct Editor {
     display: frame::Display,
     sample: Option<([u32; 16], vt100::Parser)>,
     page: Page,
-    font_picker: Option<font::FontPicker>,
+    font_picker: Option<crate::text_font::FontPicker>,
     font_panel: Option<font_panel::Panel>,
     encodings: encoding::Menu,
     selected_design: Design,
@@ -828,7 +828,7 @@ fn preview(ansi: &[u32; 16]) -> vt100::Parser {
     let mut parser = vt100::Parser::new(6, 64, 0);
     parser.process(b"\x1b[32muser@host\x1b[0m \x1b[36m~/src\x1b[0m $ \x1b[1mls -F\x1b[0m\r\n\
         \x1b[34massets/\x1b[0m  README.md  \x1b[32mbuild*\x1b[0m  \x1b[31mlog.tar\x1b[0m  \x1b[35mlink@\x1b[0m\r\n\
-        Aa  \x1b[1mBold\x1b[0m  \x1b[3mItalic\x1b[0m  \x1b[4mUnderline\x1b[0m  \x1b[2mDim\x1b[0m  \x1b[5mBlink\x1b[0m\r\n");
+        Aa -> != ===  \x1b[1mBold\x1b[0m  \x1b[3mItalic\x1b[0m  \x1b[4mUnderline\x1b[0m  \x1b[2mDim\x1b[0m  \x1b[5mBlink\x1b[0m\r\n");
     for (base, offset) in [(40, 0), (100, 8)] {
         parser.process(b"ANSI  ");
         for i in 0..8 {

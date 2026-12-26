@@ -66,7 +66,7 @@ pub(super) fn bind_input_keys(cx: &mut App) {
     }
 }
 
-const FONT_SAMPLE: &str = "0O 1Il Aa {} ->";
+pub(crate) const FONT_SAMPLE: &str = "0O 1Il Aa {} ->";
 
 #[derive(Clone, Default)]
 pub(crate) struct Appearance {
@@ -212,10 +212,12 @@ impl Appearance {
     }
 
     fn font(&self) -> Font {
-        Self::styled_font(
+        let mut font = Self::styled_font(
             self.family.clone().unwrap_or_else(|| FONT.into()),
             self.face,
-        )
+        );
+        font.features = itinavis_ui_components::ligature_features(self.options.ligatures);
+        font
     }
 
     // Both text drawing and pointer/PTY geometry must use the same cell size.

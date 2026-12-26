@@ -12,6 +12,7 @@ mod portability;
 pub(crate) use portability::write_server_backup;
 mod samples;
 mod start_folders;
+mod text_editor;
 mod transfers;
 mod viewers;
 use pages::Field;
@@ -45,6 +46,7 @@ enum Section {
     Servers,
     Import,
     Terminal,
+    TextEditor,
 }
 
 impl Section {
@@ -58,6 +60,7 @@ impl Section {
         "terminal.design.underline",
         "terminal.design.strike",
         "terminal.design.smooth",
+        "editor.appearance.ligatures",
         "terminal.design.spacing",
         "terminal.design.characters",
         "terminal.design.lines",
@@ -70,6 +73,7 @@ impl Section {
                 Self::General,
                 Self::Startup,
                 Self::Terminal,
+                Self::TextEditor,
                 Self::Tabs,
                 Self::Bars,
             ],
@@ -108,6 +112,7 @@ impl Section {
             Self::General => Icon::Settings,
             Self::Startup => Icon::Power,
             Self::Terminal => Icon::SquareTerminal,
+            Self::TextEditor => Icon::Pencil,
             Self::Tabs => Icon::Keyboard,
             Self::Bars => Icon::PanelTop,
             Self::Listing => Icon::List,
@@ -148,6 +153,7 @@ impl Section {
             Self::Files => "settings.sections.files",
             Self::Associations => "associations.editor",
             Self::Terminal => "settings.sections.terminal",
+            Self::TextEditor => "editor.appearance.title",
         }
     }
 
@@ -178,6 +184,8 @@ struct Preferences {
     owner: WeakEntity<Workspace>,
     draft: Settings,
     terminal_design: Option<Entity<design::Editor>>,
+    editor_controls: Option<text_editor::EditorControls>,
+    viewer_picker: Option<crate::text_font::FontPicker>,
     terminal_page: TerminalPage,
     scroll_speed: Entity<SliderState>,
     original: Option<Vec<u8>>,
@@ -346,7 +354,12 @@ impl Preferences {
                 p.drive_selector = options.drive_selector;
                 p.always_root = options.always_root;
             }),
+            Section::TextEditor => {
+                self.draft.editor = defaults.editor;
+                self.editor_controls = None;
+            }
             Section::Files => {
+                self.viewer_picker = None;
                 let external = self.draft.viewers.external;
                 self.draft.viewers = defaults.viewers;
                 self.draft.viewers.external = external;
@@ -573,6 +586,35 @@ impl Render for Preferences {
                     && !label(group).to_lowercase().contains(&query)
                     && !label(section.key()).to_lowercase().contains(&query)
                 {
+                    if match section {
+                        Section::TextEditor => [
+                            "editor.appearance.font",
+                            "editor.appearance.string",
+                            "editor.appearance.keyword",
+                            "editor.appearance.comment",
+                            "terminal.design.colors",
+                            "terminal.design.background",
+                            "terminal.design.selection",
+                            "terminal.design.text",
+                            "terminal.design.lines",
+                            "terminal.design.weight",
+                            "terminal.design.italic",
+                            "terminal.font_size.title",
+                            "editor.appearance.ligatures",
+                        ]
+                        .iter()
+                        .any(|k| label(k).to_lowercase().contains(&query)),
+                        Section::Files => [
+                            "editor.appearance.viewer_font",
+                            "editor.appearance.ligatures",
+                        ]
+                        .iter()
+                        .any(|k| label(k).to_lowercase().contains(&query)),
+                        _ => false,
+                    } {
+                        pages.push((group, section, fields));
+                        continue;
+                    }
                     if section == Section::Terminal
                         && [
                             "terminal.encoding.title",
@@ -846,6 +888,12 @@ impl Render for Preferences {
                 body = body.child(self.plugin_page(plugin_query, compact, cx));
             } else {
                 let fields = div()
+                    .when(self.section == Section::TextEditor, |d| {
+                        d.child(self.editor_page(win, cx))
+                    })
+                    .when(self.section == Section::Files, |d| {
+                        d.child(self.viewer_font(win, cx))
+                    })
                     .flex()
                     .flex_col()
                     .gap_4()
@@ -934,7 +982,13 @@ impl Workspace {
 
     pub(super) fn configure_viewers(&self, cx: &mut Context<Self>) {
         if let Some(editor) = &self.editor {
-            editor.update(cx, |ed, cx| ed.configure(self.settings.viewers.clone(), cx));
+            editor.update(cx, |ed, cx| {
+                ed.configure(
+                    self.settings.editor.clone(),
+                    self.settings.viewers.clone(),
+                    cx,
+                )
+            });
         }
         if let Some(preview) = &self.preview {
             preview
@@ -1064,6 +1118,8 @@ impl Workspace {
             .detach();
             Preferences {
                 terminal_design: None,
+                editor_controls: None,
+                viewer_picker: None,
                 terminal_page: TerminalPage::Profiles,
                 scroll_speed,
                 transfer_notice: None,

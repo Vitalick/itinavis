@@ -33,6 +33,7 @@ impl Part {
             Self::Interface => &[
                 "language",
                 "appearance",
+                "editor",
                 "bars",
                 "buttons",
                 "command",

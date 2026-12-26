@@ -421,7 +421,8 @@ impl Frame {
             // A non-ASCII process name must not send all the surrounding
             // meters through the system shaper. Keep a complete line when
             // shaping to preserve combining marks, wide text and bidi order.
-            if !line.is_ascii()
+            if faces.font.features.is_calt_enabled() == Some(true)
+                || !line.is_ascii()
                 || face.underline
                 || face.strike
                 || faces.glyphs[0].is_none()
@@ -465,7 +466,9 @@ impl Frame {
                     let origin = point(row.left() + shaped.x_for_index(icon.byte), y);
                     icon.paint(Bounds::new(origin, size(faces.width, height)), win);
                 }
-                if let Some(raster) = &faces.raster {
+                if let Some(raster) = &faces.raster
+                    && faces.font.features.is_calt_enabled() != Some(true)
+                {
                     let mut raster = raster.borrow_mut();
                     let baseline =
                         y + (height - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
@@ -687,6 +690,41 @@ pub(super) mod tests {
         assert_eq!(positions, [0., 10., 20., 30., 50., 52., 60.].map(px));
         assert_eq!(line.width(), px(70.));
         assert_eq!(cached.width(), px(78.));
+    }
+
+    impl Appearance {
+        pub(crate) fn check_ligatures(win: &Window, family: &str) {
+            let text = "-> != ===X";
+            let shape = |enabled| {
+                let mut a = Self {
+                    family: Some(family.to_owned().into()),
+                    ..Default::default()
+                };
+                a.options.ligatures = enabled;
+                let faces = Faces::new(a.font(), px(16.), win);
+                let mut line = win.text_system().shape_line(
+                    text.into(),
+                    faces.size,
+                    &[TextRun {
+                        font: faces.font.clone(),
+                        len: text.len(),
+                        ..Default::default()
+                    }],
+                    None,
+                );
+                align_to_grid(&mut line, &[], faces.width);
+                let glyphs: Vec<_> = line.runs.iter().flat_map(|run| run.glyphs.iter()).collect();
+                assert_eq!(glyphs.last().unwrap().position.x, faces.width * 9.);
+                assert_eq!(line.width(), faces.width * 10.);
+                glyphs.iter().map(|g| g.id).collect::<Vec<_>>()
+            };
+            assert_ne!(
+                shape(false),
+                shape(true),
+                "{family} must change the sample glyphs"
+            );
+            eprintln!("{family}: ligatures changed the glyphs and kept X in column 10");
+        }
     }
 
     #[cfg(windows)]

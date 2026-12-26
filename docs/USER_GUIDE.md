@@ -21,7 +21,7 @@ The file should appear in both panes with the same size. If the destination look
 
 ## Tasks
 
-- [Find and replace text](#find-and-replace-text) · [Search terminal output](#search-terminal-output)
+- [Editor appearance and ligatures](#editor-appearance-and-ligatures) · [Find and replace text](#find-and-replace-text) · [Search terminal output](#search-terminal-output)
 - [Pin a plugin section](#pin-a-plugin-section)
 - [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Resize panes](#resize-four-panes) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
 - [Four tabs in four panes](#turn-four-tabs-into-four-panes) · [Move a pane](#move-a-pane-with-all-its-tabs) · [Detach a tab and bring it back](#move-tabs-between-windows)
@@ -178,6 +178,17 @@ For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the d
 Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **File > Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
 
 [↑ Tasks](#tasks)
+
+### Editor appearance and ligatures
+
+For joined symbols, install a fixed-width font that supports them, such as Cascadia Code. Other fonts keep the individual characters.
+
+1. Open **Settings > Text editor**. Choose a font, **Font size**, **Weight**, **Italic** and **Line spacing, %**. Change the text, background, selection and syntax colors. The sample updates without editing your file.
+2. Toggle **Ligatures** and compare `->`, `!=` and `===`. **Reset section** restores the defaults. Choose **Apply** to save or **Cancel** to discard changes since the last save.
+3. To choose independently for other modes, open **Settings > Viewer > Text viewer font** or the [terminal font controls](#terminal-font-and-style). Choose a family and toggle **Ligatures** there.
+4. Reopen a text file. Search for `!=` and copy just the `!`. Both operations use the original characters. In a terminal, the text after the pair stays in the same column.
+
+![Text editor settings and live code sample](images/editor-appearance-en.png)
 
 ### Find and replace text
 
@@ -401,7 +412,7 @@ Install any additional fixed-width fonts on this computer before opening the pro
 1. In **Settings**, choose **Application > Terminal > Terminal profiles > Font**. You can also type `Font` in **Find a setting**. Clear the query to see all sections again. **Terminal** stays selected under **Application**.
 2. Under **Terminal font**, open the list. Type part of a name in **Search fonts**. Each row shows `0O 1Il Aa {} ->` in that font. The checkmark identifies the current choice. If nothing matches, clear the search. Press **Esc** to close the list without changing the font.
 3. Choose a family or **System monospace** and check the preview. On macOS, **System fonts…** also opens the system font panel. Set **Weight** and [**Font size**](#terminal-font-size) separately.
-4. Under **Style**, combine **Italic**, **Underline** and **Strikethrough**. Each enabled button has a checkmark. Use **Smooth text** independently and adjust character and line spacing under **Spacing**.
+4. Under **Style**, combine **Italic**, **Underline** and **Strikethrough**. Each enabled button has a checkmark. Use **Smooth text** independently and adjust character and line spacing under **Spacing**. Toggle **Ligatures** to compare the examples in the selected font.
 5. Click **OK** and reopen the profile to verify the font and styles. To discard changes made since the last **Apply**, click **Cancel** instead.
 
 ![Installed fonts with a search field and a sample in each family](images/font-picker-en.png)

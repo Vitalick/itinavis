@@ -97,6 +97,15 @@ pub(super) async fn check(
     if installed.len() < 2 {
         return Err("Install at least two fixed-width families to compare samples".into());
     }
+    if let Some(family) = installed
+        .iter()
+        .find(|f| f.as_str() == "Cascadia Code" || f.as_str() == "Fira Code")
+    {
+        cx.update_window(window, |_, win, _| {
+            crate::terminal::Appearance::check_ligatures(win, family)
+        })
+        .map_err(|e| e.to_string())?;
+    }
     let sample = |i: usize| SharedString::from(format!("font-sample-{}", installed[i]));
     let chosen = installed.iter().find(|f| f.as_str() != "Consolas").unwrap();
     for (mode, suffix) in [(Appearance::Light, ""), (Appearance::Dark, "-dark")] {
@@ -114,6 +123,12 @@ pub(super) async fn check(
         .map_err(|e| e.to_string())?;
         settle(cx, window).await?;
         cx.update_window(window, |_, win, cx| {
+            win.click("editor.appearance.title", cx);
+            win.render_frame(cx);
+            save(win, "editor-appearance")?;
+            win.click("settings.sections.files", cx);
+            win.render_frame(cx);
+            save(win, "viewer-font")?;
             win.click("settings.sections.terminal", cx);
             win.render_frame(cx);
             save(win, "terminal-profiles")?;

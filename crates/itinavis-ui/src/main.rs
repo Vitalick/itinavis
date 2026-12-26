@@ -24,6 +24,7 @@ mod tabs;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod text_font;
 mod transfer;
 mod updates;
 mod versions;

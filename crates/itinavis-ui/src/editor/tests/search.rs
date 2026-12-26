@@ -151,6 +151,55 @@ async fn capture_preview_follows_f3_and_ignores_literal_dollars(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+async fn ligatures_preserve_cursor_steps_copy_and_search(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, w) = search_window(cx, folder, 1200., 720.).await;
+    for enabled in [true, false] {
+        let input = cx
+            .update_window(window, |_, win, cx| {
+                win.activate_window();
+                w.update(cx, |w, cx| {
+                    w.settings.editor.family = Some("Cascadia Code".into());
+                    w.settings.editor.ligatures = enabled;
+                    w.configure_viewers(cx);
+                    w.edit_document(true, win, cx);
+                });
+                win.render_frame(cx);
+                win.input("-> != ===", cx);
+                let ed = w.read(cx).editor.as_ref().unwrap().read(cx);
+                let input = ed.tabs[ed.active].input.clone();
+                for index in (0..9).rev() {
+                    win.press("left", cx);
+                    assert_eq!(input.read(cx).selected_range(), index..index);
+                }
+                win.press("shift-right", cx);
+                win.press("secondary-c", cx);
+                assert_eq!(
+                    cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+                    Some("-")
+                );
+                win.press("secondary-f", cx);
+                win.render_frame(cx);
+                win.input("==", cx);
+                input
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            assert_eq!(input.read(cx).selected_range(), 6..8);
+            assert_eq!(input.read(cx).value().as_str(), "-> != ===");
+            win.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn editor_find_and_replace_from_shortcuts_and_edit_menu(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {

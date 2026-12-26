@@ -1,4 +1,12 @@
 editor:
+  appearance:
+    title: "Текстовый редактор"
+    font: "Шрифт редактора"
+    viewer_font: "Шрифт просмотрщика текста"
+    ligatures: "Лигатуры"
+    keyword: "Ключевые слова"
+    string: "Строки"
+    comment: "Комментарии"
   more: "Ещё"
   undo: "Отменить"
   redo: "Повторить"

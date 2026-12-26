@@ -850,6 +850,7 @@ impl Preferences {
             Section::Columns => self.column_page(cx),
             Section::Servers => self.server_page(cx),
             Section::Import => self.import_page(cx),
+            Section::TextEditor => Vec::new(),
             Section::Files => self.viewer_fields(cx),
             Section::Associations => vec![
                 self.check(

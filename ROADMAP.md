@@ -64,7 +64,7 @@ Hide the tooltip for a literal replacement such as `tr`, even when the pattern c
 
 ### Configure the text editor’s appearance in Settings
 
-**IN PROGRESS**
+**DONE**
 
 The terminal lets users preview fonts and colors together. The text editor lacks an equivalent page in the application settings.
 
@@ -73,19 +73,27 @@ The terminal lets users preview fonts and colors together. The text editor lacks
 
 ### Enable font ligatures
 
-**IN PROGRESS**
+**CHECKING**
 
 Add a **Ligatures** switch beside the font controls in the text editor, text file viewer and, where the character grid permits it, terminal profiles. Let users choose independently for each. Show examples such as `->`, `!=` and `===` in the selected font. Keep individual characters visible when the font lacks the corresponding ligature.
 
 **Verification.** Use a font that combines the sample characters. Toggle ligatures, move the cursor through each character and copy part of a sequence. Search and copy must use the original characters. In the terminal, the following text must stay in the same columns.
 
+- [x] Windows - 0.6.2, Cascadia Code changed glyphs with ligatures enabled and kept the next letter in column 10. Cursor movement, partial copy and search passed.
+- [ ] macOS - Core Text shapes glyphs separately from Windows. Toggle ligatures with a supporting font in all three views and check the glyphs and terminal columns.
+- [ ] Linux - check font shaping and column alignment with a supporting font under X11.
+
 ### Show the insertion point when returning a window’s only tab
+
+**IN PROGRESS**
 
 When dragging the only tab of one window back to another window’s tab strip, the existing tabs stay still. Make them move aside as the pointer moves along the strip, just as they do when reordering tabs within one window. Drop the tab into the indicated gap. If the pointer leaves the strip or the user cancels, close the gap and restore the original order.
 
 **Verification.** Start with tabs `A`, `B` and `C`. Detach `B` into its own window, then drag it back. Move the pointer from the end of the strip to the space between `A` and `C`. The gap should follow the pointer before release. On release, the order should be `A`, `B`, `C` and the empty window should close.
 
 ### Drag a whole pane between windows
+
+**IN PROGRESS**
 
 Dragging a pane by its numbered handle currently works within one window. Let users drag the entire pane into another open Itinavis window, including an empty one. Keep the tabs in order, retain the active tab and keep terminal sessions connected.
 

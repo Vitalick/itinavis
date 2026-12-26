@@ -141,6 +141,8 @@ pub struct Settings {
     pub default_ssh_key: String,
     #[serde(default)]
     pub viewers: itinavis_viewer::document::Rules,
+    #[serde(default)]
+    pub editor: crate::editor::EditorAppearance,
     #[serde(serialize_with = "write_scheme", deserialize_with = "read_scheme")]
     pub scheme: Scheme,
     #[serde(default)]
@@ -463,6 +465,7 @@ impl Settings {
             default_ssh_user: String::new(),
             default_ssh_key: String::new(),
             viewers: Default::default(),
+            editor: Default::default(),
             scheme: Scheme::default(),
             terminal_font: None,
             terminal_style: Default::default(),
