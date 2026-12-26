@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Project structure and plugin SDK | [0.6.0](#060---project-refactoring) · [0.6.1](#061---plugin-sections-in-the-sidebar) |
+| 0.6.x | Project structure and plugin SDK | [0.6.0](#060---project-refactoring) **IN PROGRESS** · [0.6.1](#061---plugin-sections-in-the-sidebar) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.0 - Project refactoring
 
+**IN PROGRESS**
+
 ### Review existing code against the project rules
+
+**IN PROGRESS**
 
 Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspace against [the project rules](AGENTS.md). Refactor existing code in small, testable changes that preserve behavior, settings and public contracts.
 
