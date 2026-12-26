@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **CHECKING** · [0.6.2](#062---text-appearance) |
+| 0.6.x | Search, navigation, plugin SDK and text appearance | [0.6.1](#061---search-and-navigation) **IN PROGRESS** · [0.6.2](#062---text-appearance) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,31 +18,31 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.1 - Search and navigation
 
-**CHECKING**
+**IN PROGRESS**
 
 ### Keyboard search, replacement and navigation
 
-**CHECKING**
+**DONE**
 
 Use **Edit** to find in the active area or replace in writable text. Search files, the text viewer and editor with `Ctrl+F`, and the terminal with `Ctrl+Shift+F`. On Mac use `⌘F` throughout. Open replacement with `Ctrl+R` or `⌘R` only in the editor. Keep file refresh and shell `Ctrl+R` input.
 
 On Windows and Linux start cycling tabs with `Ctrl+Tab` in files or `Ctrl+Shift+Tab` in a terminal. Continue across tab types until Ctrl is released. On Mac support `⌘Tab` when the system delivers the shortcut to the window. Switch panes with `Tab` in files and `Shift+Tab` in a terminal. Use `Ctrl+Shift+H` or `⇧⌘F` for **Show files here**.
 
 - [x] Windows - 0.6.1. Verified Edit menu and keyboard search, editor-only replacement, PowerShell and Docker OpenSSH history, pane focus, mouse selection and Ctrl held across file and terminal tabs. Simulated Linux and Mac shortcuts also reached the correct controls.
-- [ ] macOS - 0.6.1. With files and a terminal in one pane, check whether macOS passes `⌘Tab` to Itinavis. Verify that `Ctrl+Tab` cycles if macOS switches apps. Check native **Edit > Find** and `⌘F` in files, text preview, editor and terminal. Check `⌘R` for refresh in files and replacement in the editor. AppKit handles key equivalents before the focused view.
+- [x] macOS 26.3.1 (arm64) - 0.6.1. Native **Edit > Find** and `⌘F` opened search in files, text preview, editor and zsh. `⌘R` refreshed the folder and opened replacement in the editor. Both `⌘Tab` delivered directly to the window and `Ctrl+Tab` switched between file and zsh tabs in the same pane.
 
 ### Choose permanent deletion before confirming
 
-**CHECKING**
+**DONE**
 
 For local items with trash support, leave **Delete permanently** unchecked on `Delete` or `F8`. Start with it checked on `Shift+Delete` (Windows and Linux) or `⌥⌘⌫` (Mac). Allow changing the choice in either direction and never remember it for the next operation.
 
 - [x] Windows - 0.6.1. Checked the default and alternate choices, cancellation, group deletion, the Mac key event and both languages of the confirmation dialog.
-- [ ] macOS - 0.6.1. Select a local test file and press `⌥⌘⌫`. Check that AppKit delivers the Mac Delete key as Backspace and opens one review with **Delete permanently** checked. Cancel and press `F8` to see the unchecked default.
+- [x] macOS 26.3.1 (arm64) - 0.6.1. In AppKit, `⌥⌘⌫` opened one dialog with **Delete permanently** checked. After `Esc`, `F8` opened one with the box unchecked. Cancelling both left the file intact.
 
 ### A shared search bar for the terminal and text editor
 
-**DONE**
+**IN PROGRESS**
 
 Open a compact bar above the active tab’s content so users can refine a query while reading the results.
 
@@ -82,7 +82,7 @@ The editor currently separates plain text search from regular expressions. **Rep
 
 ### Register sidebar sections through the plugin SDK
 
-**DONE**
+**IN PROGRESS**
 
 The app currently creates the **Server list** and **Saved commands** buttons itself. The SDK's `menu` field identifies supported actions but cannot add a section to the left sidebar.
 

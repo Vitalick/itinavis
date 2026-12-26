@@ -4,7 +4,10 @@ use std::path::Path;
 
 #[gpui_kit::test]
 async fn read_only_text_accepts_menu_and_platform_find(cx: &mut gpui_kit::TestAppContext) {
-    use gpui_kit::{AppContext, Focusable, OperatingSystem, PlatformInfo, test::TestWindowExt};
+    use gpui_kit::{
+        AppContext, Focusable, KeyBinding, NoAction, OperatingSystem, PlatformInfo,
+        test::TestWindowExt,
+    };
     let (window, pane) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -16,6 +19,11 @@ async fn read_only_text_accepts_menu_and_platform_find(cx: &mut gpui_kit::TestAp
         .await
         .unwrap();
     let host = cx.update(|cx| cx.platform_info());
+    // GPUI compiles Ctrl+F as MoveRight on Mac. Changing PlatformInfo alone
+    // leaves that binding ahead of the viewer's Windows and Linux key handler.
+    if host.is_mac() {
+        cx.update(|cx| cx.bind_keys([KeyBinding::new("ctrl-f", NoAction, Some("Input"))]));
+    }
     for (os, shortcut) in [
         (OperatingSystem::Windows, "ctrl-f"),
         (OperatingSystem::Linux, "ctrl-f"),
@@ -41,7 +49,10 @@ async fn read_only_text_accepts_menu_and_platform_find(cx: &mut gpui_kit::TestAp
             win.render_frame(cx);
             let previous = editor.read(cx).search_activation_revision();
             win.press(shortcut, cx);
-            assert!(editor.read(cx).search_activation_revision() > previous);
+            assert!(
+                editor.read(cx).search_activation_revision() > previous,
+                "{shortcut} did not open search on {os:?}"
+            );
             let previous = editor.read(cx).search_activation_revision();
             pane.update(cx, |p, cx| p.find_text(win, cx));
             assert!(editor.read(cx).search_activation_revision() > previous);

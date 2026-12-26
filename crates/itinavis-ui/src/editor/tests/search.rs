@@ -121,7 +121,7 @@ async fn editor_search_filters_the_original_selection_and_undoes_one_edit(cx: &m
             input.update(cx, |s, cx| {
                 s.set_selected_range(13..text.rfind('\n').unwrap(), cx)
             });
-            win.press("ctrl-f", cx);
+            win.press("secondary-f", cx);
             input
         })
         .unwrap();
