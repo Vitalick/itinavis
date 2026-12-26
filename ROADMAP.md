@@ -32,7 +32,9 @@ When a query has no matches, the **No matches found** row can appear and disappe
 
 ### Navigate matches with F3 and Shift+F3
 
-Wherever the shared search bar is active, use ↑ or `Shift+F3` for **Previous match** and ↓ or `F3` for **Next match**. Show the action and shortcut in each button’s tooltip. Keep `Enter` and `Shift+Enter` in the search field and the existing terminal shortcuts.
+Wherever the shared search bar is active, use ↑ or `Shift+F3` for **Previous match** and ↓ or `F3` for **Next match**. Show the action and shortcut in each button’s tooltip.
+
+Keep the current behavior in the search field. `Enter` moves to the next match and `Shift+Enter` moves to the previous one. Preserve the existing terminal shortcuts.
 
 Keep the bottom toolbar visible when enabled, with **View** disabled when there is no file to view. While searching text, handle the navigation keys without opening a file or sending keystrokes to the shell. In the file list and file search results, keep `F3` for viewing the selected file.
 
