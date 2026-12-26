@@ -44,8 +44,8 @@ Before adding Docker in 0.7.0 and AI agents in 0.8.0, review the entire workspac
 - [x] macOS - On 0.6.0, AppKit disabled file actions when focus moved to zsh and enabled them on return. `⌃⌘F` entered fullscreen and restored the original window size.
 - [x] macOS - On 0.6.0, tests passed for Finder file URLs on a private pasteboard, native drag items and moving tabs between GPUI test windows while preserving the original pane and draft.
 - [ ] macOS - On 0.6.0, repeat **Choose drive > Trash** on an unlocked desktop. Confirm that Finder shows Trash and Itinavis stays in the original folder. The screen locked before the Finder window could be verified.
-- [ ] macOS - On 0.6.0, after unlocking the desktop, copy a temporary file from Itinavis to Finder and another back. Check the names and contents of both copies.
-- [ ] macOS - On 0.6.0, after unlocking the desktop, drag a tab between two tabs in a second window. Check that it lands at the insertion marker under the pointer.
+- [ ] macOS - On 0.6.0, copy a temporary file from Itinavis to Finder and another back. Compare the names and contents of both copies. The locked session prevented access to both windows (`cgWindowNotFound`).
+- [x] macOS - On 0.6.0, a native GPUI test dragged a tab between two AppKit windows at different heights. The pointer aligned with the center of the insertion marker. The moved tab became active between the two existing tabs and kept its original pane.
 - [x] macOS - On 0.6.0, `cargo test --locked -p itinavis-terminal-local` verified shell input, resize, exit status, session shutdown and bidirectional Unix socket traffic. The new profile picked up the 11-point size from Terminal’s Basic profile.
 - [x] macOS - On 0.6.0, a local zsh session accepted input, played the system alert on BEL and ended after `exit`. A missing font resolved to Menlo and AppKit confirmed its fixed pitch.
 
