@@ -641,6 +641,7 @@ impl Workspace {
                     scroll: Default::default(),
                     marked: Default::default(),
                     anchor: None,
+                    pane_press: None,
                     lifts: Default::default(),
                 },
             );

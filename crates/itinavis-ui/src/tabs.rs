@@ -83,6 +83,7 @@ pub(super) struct Group {
     scroll: strip::TabScroll,
     pub(super) marked: std::collections::BTreeSet<TabId>,
     anchor: Option<TabId>,
+    pane_press: Option<Point<Pixels>>,
     lifts: std::cell::RefCell<lift::Lifts>,
 }
 
@@ -94,6 +95,7 @@ impl Group {
             scroll: Default::default(),
             marked: Default::default(),
             anchor: None,
+            pane_press: None,
             lifts: Default::default(),
         }
     }

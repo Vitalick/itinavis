@@ -679,7 +679,9 @@ Click **+** or choose **File > New tab** for local files, all drives, a local sh
 
 Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. The tab follows the pointer along the strip. Over a pane it floats with rounded corners and shading shows where the content will open. Even compact tabs show an icon, a full badge and the title while floating. The active stripe disappears during the drag. Recipient titles stay underlined. Drag the numbered handle to move a whole pane. Check the miniature tabs and pane number under the pointer. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
 
-To give a pane its own window, open several tabs and select the one you want to see.
+If a window has only one pane, drag its numbered handle to move the window, even with several tabs open. Press **Esc** before releasing to restore its original position. The active tab and tab order stay the same.
+
+To give a pane its own window, start with at least two panes. Select the tab you want to see in the pane you plan to move.
 
 1. Point at the pane number or the dots next to it. The open hand closes when you start dragging.
 2. Drag clear of all Itinavis windows. A full window follows the pointer. Move back over a window to see the miniature tabs again.

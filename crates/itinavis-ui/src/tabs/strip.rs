@@ -161,6 +161,16 @@ impl Badge {
         cx: &mut App,
     ) -> Entity<Self> {
         let whole = match &preview {
+            DragPreview::Pane { owner, group, .. } => owner.upgrade().and_then(|owner| {
+                let w = owner.read(cx);
+                let pane = w.groups.get(group)?;
+                (w.groups.len() == 1).then(|| {
+                    motion::WholeWindow::new(
+                        win,
+                        pane.pane_press.unwrap_or_else(|| win.mouse_position()),
+                    )
+                })
+            }),
             DragPreview::Tabs {
                 owner,
                 bounds,
@@ -456,6 +466,7 @@ impl Workspace {
                     scroll: data.scroll.preview(),
                     marked: Default::default(),
                     anchor: None,
+                    pane_press: None,
                     lifts: Default::default(),
                 };
                 for id in data.moving(tab) {
@@ -792,7 +803,12 @@ impl Workspace {
             .child(surface)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |w, _, win, cx| {
+                cx.listener(move |w, event: &MouseDownEvent, win, cx| {
+                    // GPUI reports the pointer at the drag threshold. Remember
+                    // the original grab point for both ends of the strip.
+                    if let Some(pane) = w.groups.get_mut(&group) {
+                        pane.pane_press = Some(event.position);
+                    }
                     // Esc can cancel a drag without changing the operation source.
                     win.focus(&w.focus, cx);
                 }),

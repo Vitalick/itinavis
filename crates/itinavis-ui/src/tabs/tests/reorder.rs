@@ -230,7 +230,13 @@ async fn preview_spans_opposite_panes_and_restores_offset_dividers(cx: &mut Test
 
 #[gpui_kit::test]
 async fn dragging_a_pane_shows_its_number_and_a_tab_keeps_its_face(cx: &mut TestAppContext) {
-    let strip = Strip::new(cx, 3).await;
+    let strip = Strip::new(cx, 4).await;
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(3, 0, None, Placement::Below, win, cx);
+            w.select_tab(0, win, cx);
+        });
+    });
     let (grip, tab, target) = strip.frame(cx, 0, |win, _| {
         (
             win.find(("grip", 0usize)).bounds().center(),

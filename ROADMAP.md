@@ -38,6 +38,8 @@ Hovering over a background terminal tab can leave a blank area in the tooltip ev
 
 ### Switch the bottom command bar with the active tab
 
+**CHECKING**
+
 After switching from a terminal to a file tab, the bottom bar can still show **Recipients** and the terminal input field. When a file tab becomes active, immediately show its current folder, command field and actions, even if a terminal remains open in another pane. On a local file tab, the menu should include **Open terminal here**, **Choose shell and layout**, **Copy path** and **Clear command history for this tab**.
 
 **Verification.** Select recipients in a terminal, leave a draft and switch to a local file tab. Check that **Copy path** copies the current folder and that a command entered in the file tab runs in that folder without reaching the selected terminals. Switch back to the terminal. The **Recipients** control, selection and terminal draft should be intact.
@@ -49,6 +51,10 @@ After switching from a terminal to a file tab, the bottom bar can still show **R
 When a window has just one pane, dragging its numbered handle outside all Itinavis windows can leave the original window in place and show a second one. Move the window itself, just as when dragging its only tab. This should also work when the only pane contains multiple tabs. Keep the ability to drop the pane into another window. If other panes remain in the source window, keep detaching the dragged pane into a new window when dropped outside.
 
 **Verification.** Detach a tab into a new window and drag its only pane by the numbered handle. The window count should stay the same throughout the drag and after release. Add a second tab to the same pane and repeat. Press **Esc** during a drag and check that the window returns to its original position with the tab order and active tab intact.
+
+- [x] Windows - 0.6.4, native mouse capture and window movement passed with one and two tabs. The window count stayed fixed, Esc restored the position, docking transferred the tabs and detaching a pane from a split window still worked.
+- [x] Linux - 0.6.4, all three native drag tests passed under X11 in Docker. Pointer capture held while the original window moved, Esc restored it and cross-window drops and pane detachment worked.
+- [ ] macOS - 0.6.4, check AppKit window movement and mouse capture. Drag the only pane with one tab, then two. Check that the same window moves, Esc restores it and dropping into another window transfers both tabs in order with the same active tab.
 
 ### Show terminal contents while dragging a tab or pane
 

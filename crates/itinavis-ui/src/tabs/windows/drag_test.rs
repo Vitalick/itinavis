@@ -168,26 +168,38 @@ fn detach_return_and_move_last_tab_on_desktop() {
                             .upgrade()
                             .unwrap()
                     });
-                    let (origin, grab, capture) = cx
-                        .update_window(other, |_, win, cx| {
-                            win.render_frame(cx);
-                            let active = detached.read(cx).active;
-                            assert_eq!(detached.read(cx).files[&active].pane.entity_id(), original);
-                            let origin = win.bounds().origin;
-                            let p = win.find(("tab", active)).bounds().center();
-                            let capture = press(win, p, cx);
-                            drag(win, p + point(px(36.), px(12.)), cx);
-                            (origin, p, capture)
+                    for handle in ["tab", "grip"] {
+                        let (origin, grab, capture) = cx
+                            .update_window(other, |_, win, cx| {
+                                win.render_frame(cx);
+                                let active = detached.read(cx).active;
+                                assert_eq!(
+                                    detached.read(cx).files[&active].pane.entity_id(),
+                                    original
+                                );
+                                let origin = win.bounds().origin;
+                                let id = if handle == "grip" {
+                                    detached.read(cx).group(active)
+                                } else {
+                                    active
+                                };
+                                let p = win.find((handle, id)).bounds().center();
+                                let capture = press(win, p, cx);
+                                drag(win, p + point(px(36.), px(12.)), cx);
+                                (origin, p, capture)
+                            })
+                            .unwrap();
+                        settle(cx).await;
+                        cx.update_window(other, |_, win, cx| {
+                            assert_eq!(cx.windows().len(), 2);
+                            assert_ne!(win.bounds().origin, origin);
+                            release(win, grab, cx);
                         })
                         .unwrap();
-                    settle(cx).await;
-                    cx.update_window(other, |_, win, cx| {
-                        assert_ne!(win.bounds().origin, origin);
-                        release(win, grab, cx);
-                    })
-                    .unwrap();
-                    drop(capture);
-                    settle(cx).await;
+                        drop(capture);
+                        settle(cx).await;
+                        cx.update(|cx| assert_eq!(cx.windows().len(), 2));
+                    }
                     return_last_tab(cx, source, &workspace, other, &detached, pointer).await;
                     cx.update(|cx| {
                         assert_eq!(Workspace::workspaces(cx).count(), 1);
@@ -441,26 +453,36 @@ fn drag_pane(detach: bool) {
                     })
                     .unwrap();
                 for cancel in [true, false] {
-                    let (capture, gap) = cx
+                    let (capture, gap, origin) = cx
                         .update_window(source, |_, win, cx| {
                             win.render_frame(cx);
+                            let origin = win.bounds().origin;
                             let grip = win.find(("grip", 0usize)).bounds().center();
                             let capture = press(win, grip, cx);
                             let gap = point(win.bounds().size.width + px(26.), px(200.));
-                            drag(win, gap, cx);
-                            (capture, gap)
+                            drag(win, origin + gap - win.bounds().origin, cx);
+                            (capture, gap, origin)
                         })
                         .unwrap();
                     settle(cx).await;
-                    let preview = cx.update(|cx| {
+                    let moving = cx.update(|cx| {
+                        if !detach {
+                            assert_eq!(cx.windows().len(), 2);
+                            return source;
+                        }
                         cx.windows()
                             .into_iter()
                             .find(|h| *h != source && *h != target)
                             .expect("full pane window over the desktop")
                     });
                     let start = cx
-                        .update_window(preview, |_, win, cx| {
+                        .update_window(moving, |_, win, cx| {
                             win.render_frame(cx);
+                            if !detach {
+                                assert_ne!(win.bounds().origin, origin);
+                                assert!(win.try_find("detached-content").is_none());
+                                return win.bounds().origin;
+                            }
                             assert!(win.find("detached-content").visible());
                             assert!(win.find(("floating-tab", 0usize)).visible());
                             assert!(win.find(("floating-tab", 1usize)).visible());
@@ -468,14 +490,16 @@ fn drag_pane(detach: bool) {
                         })
                         .unwrap();
                     cx.update_window(source, |_, win, cx| {
-                        drag(win, gap + point(px(34.), px(0.)), cx)
+                        drag(
+                            win,
+                            origin + gap + point(px(34.), px(0.)) - win.bounds().origin,
+                            cx,
+                        )
                     })
                     .unwrap();
                     settle(cx).await;
-                    cx.update_window(preview, |_, win, _| {
-                        assert!(win.bounds().origin.x > start.x)
-                    })
-                    .unwrap();
+                    cx.update_window(moving, |_, win, _| assert!(win.bounds().origin.x > start.x))
+                        .unwrap();
                     cx.update_window(source, |_, win, cx| {
                         drag(win, edge - win.bounds().origin, cx)
                     })
@@ -550,6 +574,13 @@ fn drag_pane(detach: bool) {
                     drop(capture);
                     settle(cx).await;
                     if cancel {
+                        cx.update_window(source, |_, win, cx| {
+                            assert_eq!(win.bounds().origin, origin);
+                            let w = a.read(cx);
+                            assert_eq!(w.files[&w.groups[&0].tabs[0]].pane.entity_id(), first);
+                            assert_eq!(w.files[&w.active].pane.entity_id(), second);
+                        })
+                        .unwrap();
                         cx.update(|cx| {
                             assert_eq!(cx.windows().len(), 2);
                             assert_eq!(
