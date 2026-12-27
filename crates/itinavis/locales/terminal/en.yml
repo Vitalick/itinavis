@@ -111,7 +111,7 @@ terminal:
 
   directory:
     cannot_cd: "Cannot switch to this folder in the current shell."
-    cd_here: "cd here"
+    cd_here: "cd to this folder"
     cd_here_hint: "Go to this folder in the terminal"
     confirm_cd: "Change to the folder in the linked pane? Only send this command at an empty shell prompt."
     confirm_query: "The shell has not reported its folder. To request the path, send this command only at an empty prompt in a compatible shell. Choose Cancel at a password prompt or inside another program."
@@ -160,12 +160,13 @@ terminal:
     below: "Below"
     files_beside: "Show files next to the terminal"
     integration: "Get the folder from PowerShell when launched without arguments"
-    linked_ssh: "Switch to the SSH terminal linked to this tab"
-    open_ssh: "Open SSH"
+    linked_local: "Switch to the linked terminal"
+    linked_ssh: "Switch to the linked SSH terminal"
+    open_ssh: "Open SSH terminal"
     position: "Placement"
     right: "Right"
     tab: "In a tab"
-    use_panel: "Current folder unknown. Use “Show files next to the terminal” to open the pane without requesting a path."
+    use_panel: "The terminal folder is unknown. Press Ctrl+Shift+↑ to switch to files without requesting a path."
 
   local:
     options: "Choose shell and layout"
@@ -218,7 +219,7 @@ terminal:
     title: "Paste"
 
   shell:
-    cd: "Go to pane folder"
-    cd_hint: "Change the terminal directory to the linked pane’s folder"
-    files: "Show files here"
-    files_hint: "Open the terminal’s current folder in a files tab"
+    cd: "cd to pane folder"
+    cd_hint: "Change the terminal directory to the file pane’s folder (cd)"
+    files: "Show in files"
+    files_hint: "Open the terminal’s current folder in the file pane"

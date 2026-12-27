@@ -512,7 +512,27 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(std::fs::read(&path).unwrap(), b"recorded\r\n");
+    let original_size = cx
+        .update_window(window, |_, win, _| win.viewport_size())
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(392.), px(540.)));
+    act(cx, &|win, cx| {
+        assert!(win.try_find(("term-both", shell)).is_none());
+        for (id, key) in [
+            ("term-files", "terminal.shell.files"),
+            ("term-cd", "terminal.shell.cd"),
+        ] {
+            let button = win.find((id, shell));
+            assert_eq!(button.label(), Some(itinavis::label(key).as_str()));
+            assert!(button.visible() && button.bounds().size.width < win.rem_size() * 3.);
+        }
+        workspace.update(cx, |w, cx| {
+            w.solo = true;
+            cx.notify();
+        });
+    });
     act(cx, &|win, cx| win.click(("term-both", shell), cx));
+    cx.simulate_window_resize(window, original_size);
     cx.update(|cx| assert_eq!(workspace.read(cx).active, files));
     act(cx, &|win, cx| win.press("ctrl-alt-p", cx));
     act(cx, &|win, cx| {
@@ -522,6 +542,11 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     act(cx, &|win, cx| {
         let session = win.find(("file-session", files));
         let button = win.find(("tab-terminal", files));
+        assert_eq!(
+            button.label(),
+            Some(itinavis::label("terminal.layout.linked_ssh").as_str())
+        );
+        assert!(win.try_find(("term-both", shell)).is_none());
         assert!(session.bounds().bottom() < win.viewport_size().height / 2.);
         assert!(win.find(("ssh-command", files)).visible());
         assert!(session.visible() && button.visible());
@@ -623,6 +648,7 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     cx.update(|cx| {
         let w = workspace.read(cx);
         assert_eq!(w.display_name(files, cx), "One · /initial/child");
+        assert!(w.notice.is_none(), "the file pane already shows the path");
         assert!(w.tab_tooltip(files, cx).ends_with("/initial/child"));
     });
     assert!(received.is_empty());

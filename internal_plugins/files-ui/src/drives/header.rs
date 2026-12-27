@@ -128,9 +128,9 @@ impl FilePane {
         Self::crumb_name(&self.folder.host_entry().at(root.to_owned()))
     }
 
-    pub(crate) fn drive_header(&self, options: PaneOptions, cx: &Context<Self>) -> Div {
+    pub(crate) fn drive_header(&self, options: PaneOptions, width: f32, cx: &Context<Self>) -> Div {
         let session = (!options.show_path && self.design() == FileDesign::Classic)
-            .then(|| self.header_tools(cx))
+            .then(|| self.header_tools(width, cx).0)
             .flatten();
         let show_row = options.drive_selector || options.drive_bar || session.is_some();
         let overflow = options.drive_bar && !options.drive_selector && self.drives.items.len() > 1;
@@ -369,10 +369,11 @@ impl FilePane {
         if let Some(editor) = self.address_bar(cx) {
             return editor;
         }
-        let session = (self.design() == FileDesign::Classic)
-            .then(|| self.header_tools(cx))
-            .flatten();
-        let room = if session.is_some() { width - 6. } else { width };
+        let (session, room) = if self.design() == FileDesign::Classic {
+            self.header_tools(width, cx)
+        } else {
+            (None, width)
+        };
         let compact = room < 26.;
         let narrow = room < 18.;
 

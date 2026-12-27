@@ -154,7 +154,7 @@ enum Row {
     Entry(usize),
 }
 
-type HeaderTools = Box<dyn Fn(&FilePane, &App) -> Option<AnyElement>>;
+type HeaderTools = Box<dyn Fn(&FilePane, bool, &App) -> Option<AnyElement>>;
 
 pub struct FilePane {
     folder: Location,
@@ -281,15 +281,28 @@ impl EventEmitter<PaneEvent> for FilePane {}
 impl FilePane {
     /// The workspace owns session actions. File panels provide a slot for them
     /// in each browser style, independent of the listing and the status line.
+    /// The second argument indicates whether the row has room for full labels.
     pub fn set_header_tools(
         &mut self,
-        tools: impl Fn(&FilePane, &App) -> Option<AnyElement> + 'static,
+        tools: impl Fn(&FilePane, bool, &App) -> Option<AnyElement> + 'static,
     ) {
         self.header_tools = Some(Box::new(tools));
     }
 
-    fn header_tools(&self, cx: &App) -> Option<AnyElement> {
-        self.header_tools.as_ref().and_then(|tools| tools(self, cx))
+    // Reserve room for the session buttons before choosing which navigation
+    // actions fit. A short pane may share this row with the drive selector.
+    fn header_tools(&self, width: f32, cx: &App) -> (Option<AnyElement>, f32) {
+        let show_labels = width >= 28.;
+        let tools = self
+            .header_tools
+            .as_ref()
+            .and_then(|tools| tools(self, show_labels, cx));
+        let reserved = match (&tools, show_labels) {
+            (None, _) => 0.,
+            (Some(_), true) => 11.,
+            (Some(_), false) => 6.,
+        };
+        (tools, width - reserved)
     }
 
     pub fn new(folder: Location, options: PaneOptions, cx: &mut Context<Self>) -> Self {
@@ -1533,7 +1546,7 @@ impl FilePane {
                             || self.address.is_some(),
                         |d| {
                             d.child(
-                                self.drive_header(options, cx)
+                                self.drive_header(options, width, cx)
                                     .when(share, |d| d.max_w(relative(0.38))),
                             )
                         },

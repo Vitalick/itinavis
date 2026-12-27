@@ -25,8 +25,7 @@ impl FilePane {
         let explorer = self.design() == FileDesign::Explorer;
         let locations = self.design() == FileDesign::Places;
         let split = explorer && !compact && path;
-        let session = self.header_tools(cx);
-        let width = if session.is_some() { width - 6. } else { width };
+        let (session, width) = self.header_tools(width, cx);
         let theme = cx.theme();
         let sidebar = || {
             Button::new("places-toggle")

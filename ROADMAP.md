@@ -49,9 +49,15 @@ When a confirmation dialog opens, keep the “Don’t ask again” option on the
 
 ### Clarify folder actions in terminals and remote connections
 
-**IN PROGRESS**
+**DONE**
 
 Use distinct icons and clear labels or tooltips for opening the terminal’s folder in files, changing the terminal’s directory to match a file pane and showing both panes together. Keep the same meanings in local and SSH terminals and in SFTP panes. Preserve shortcuts and make the controls usable in narrow panes.
+
+### List only the tabs being closed
+
+**IN PROGRESS**
+
+When closing or replacing tabs, show each affected tab once in the confirmation. Omit other tabs sharing the connection and transfers that will continue in the background. Keep warnings about unsaved changes and interrupted transfers.
 
 ## 0.7.0 - Docker in the file manager
 

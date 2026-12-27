@@ -482,11 +482,11 @@ impl Workspace {
         if pane.read(cx).folder().host_entry().source.is_remote() {
             let owner = cx.weak_entity();
             pane.update(cx, |p, _| {
-                p.set_header_tools(move |pane, cx| {
+                p.set_header_tools(move |pane, show_labels, cx| {
                     owner
                         .upgrade()?
                         .read(cx)
-                        .session_tools(id, pane, &owner, cx)
+                        .session_tools(id, pane, show_labels, &owner, cx)
                 });
             });
         }

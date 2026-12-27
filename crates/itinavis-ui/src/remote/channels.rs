@@ -319,13 +319,15 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(crate) fn cd_here_button(&self, id: PaneId, cx: &Context<Self>) -> Button {
+    pub(crate) fn cd_here_button(id: PaneId) -> Button {
         Button::new(("tab-cd", id))
             .small()
+            .compact()
             .ghost()
-            .label(label("terminal.directory.cd_here"))
+            .icon(assets::IconName::Terminal)
+            .label("cd")
+            .accessibility_label(label("terminal.directory.cd_here"))
             .tooltip(label("terminal.directory.cd_here_hint"))
-            .on_click(cx.listener(move |w, _, win, cx| w.cd_here(id, win, cx)))
     }
 
     /// Only this explicit action may propose a command. Switching focus to a
@@ -531,9 +533,6 @@ impl Workspace {
     ) {
         let shell = self.files[&id].shell.clone().unwrap();
         let axis = shell.read(cx).file_axis;
-        let opened = path
-            .as_ref()
-            .map(|p| format!("{} · {}", label("terminal.shell.files"), p.display()));
         self.expanded = false;
         let target = if let Some(target) = self.terminal_target(id, cx).filter(|target| {
             let pane = self.files[target].pane.read(cx);
@@ -572,9 +571,6 @@ impl Workspace {
             }
         }
         self.select_tab(target, win, cx);
-        if !both {
-            self.notice = opened;
-        }
     }
 
     pub(crate) fn open_channel(
@@ -779,9 +775,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> AnyElement {
         let shell = self.files[&id].shell.as_ref().unwrap();
-        let linked = self.terminal_target(id, cx).is_some();
-        let show_files = self.terminal_files_enabled(id) && shell.read(cx).has_files();
-        let files = show_files && !shell.read(cx).loading_files && !shell.read(cx).locked();
+        let owner = cx.entity();
         let focus = shell.read(cx).focus.clone();
         div()
             .size_full()
@@ -841,119 +835,146 @@ impl Workspace {
                 cx.stop_propagation();
             }))
             .child(
-                div()
-                    .h_8()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .px_1()
-                    .flex_shrink_0()
-                    .when(self.expanded && self.files[&id].direct_root(), |bar| {
-                        bar.child(Self::privilege_badge(id, "ROOT", cx))
-                    })
-                    .when(self.expanded, |bar| {
-                        bar.when_some(self.files[&id].tab_badge(cx), |bar, b| {
-                            bar.child(b.view(id, cx))
-                        })
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .id(("terminal-caption", id))
-                            .test_support()
-                            .aria_label(self.display_name(id, cx))
-                            .child(self.display_name(id, cx))
-                            .tooltip(Self::tab_hint(id, cx)),
-                    )
-                    .child(
-                        Button::new(("term-search", id))
-                            .small()
-                            .ghost()
-                            .disabled(shell.read(cx).locked())
-                            .selected(shell.read(cx).find_open())
-                            .toggled(shell.read(cx).find_open())
-                            .icon(assets::IconName::Search)
-                            .accessibility_label(label("terminal.history.find"))
-                            .tooltip(format!(
-                                "{} · {}",
-                                label("terminal.history.find"),
-                                itinavis::shortcut(Shell::find_shortcut(
-                                    cx.platform_info().is_mac()
-                                ))
-                            ))
-                            .on_click(cx.listener(move |w, _, win, cx| {
-                                if let Some(shell) =
-                                    w.files.get(&id).and_then(|slot| slot.shell.clone())
-                                {
-                                    shell.update(cx, |s, cx| s.toggle_search(win, cx));
-                                }
-                            })),
-                    )
-                    .when(show_files, |bar| {
-                        bar.child(
-                            Button::new(("term-files", id))
-                                .disabled(!files)
-                                .small()
-                                .ghost()
-                                .tooltip(format!(
-                                    "{}  {}",
-                                    label("terminal.shell.files_hint"),
-                                    itinavis::shortcut(Shell::files_shortcut(
-                                        cx.platform_info().is_mac()
-                                    ))
-                                ))
-                                .label(label(if shell.read(cx).loading_files {
-                                    "terminal.directory.folder_loading"
-                                } else {
-                                    "terminal.shell.files"
-                                }))
-                                .on_click(cx.listener(move |w, _, win, cx| {
-                                    w.open_linked_files(id, win, cx)
-                                })),
-                        )
-                    })
-                    .when(show_files && linked, |bar| {
-                        bar.child(
-                            Button::new(("term-cd", id))
-                                .disabled(!files || !shell.read(cx).running())
-                                .small()
-                                .ghost()
-                                .icon(IconName::Folder)
-                                .accessibility_label(label("terminal.shell.cd"))
-                                .tooltip(label("terminal.shell.cd_hint"))
-                                .on_click(cx.listener(move |w, _, win, cx| {
-                                    w.terminal_to_pane(id, win, cx)
-                                })),
-                        )
-                    })
-                    .when(show_files, |bar| {
-                        bar.child(
-                            Button::new(("term-both", id))
-                                .disabled(!files)
-                                .small()
-                                .ghost()
-                                .icon(if shell.read(cx).file_axis == SplitAxis::Rows {
-                                    IconName::PanelBottom
-                                } else {
-                                    IconName::PanelRight
-                                })
-                                .accessibility_label(label("terminal.layout.files_beside"))
-                                .tooltip(label("terminal.layout.files_beside"))
-                                .on_click(cx.listener(move |w, _, win, cx| {
-                                    w.show_files_and_terminal(id, win, cx)
-                                })),
-                        )
-                    })
-                    // The expanded terminal has no strip to anchor the keyboard menu.
-                    .when(self.expanded && self.tab_popup.is_some(), |bar| {
-                        bar.child(self.tab_menu_popup(id, div().h_full().w_0(), Anchor::TopRight))
-                    }),
+                container_query(move |size, win, cx| {
+                    let show_labels = size.width >= win.rem_size() * 28.;
+                    owner.update(cx, |w, cx| w.render_terminal_header(id, show_labels, cx))
+                })
+                .h_8()
+                .flex_none(),
             )
             .child(div().min_h_0().flex_1().child(content))
             .into_any_element()
+    }
+
+    fn render_terminal_header(
+        &self,
+        id: tabs::TabId,
+        show_labels: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let shell = self.files[&id].shell.as_ref().unwrap().read(cx);
+        let target = self.terminal_target(id, cx);
+        let show_files = self.terminal_files_enabled(id) && shell.has_files();
+        let files_enabled = !shell.loading_files && !shell.locked();
+        let files_visible = !self.expanded
+            && !self.solo
+            && target.is_some_and(|tab| {
+                let group = self.group(tab);
+                self.groups[&group].active == tab
+                    && !self.preview.as_ref().is_some_and(|p| p.covers(group))
+            });
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .when(self.expanded && self.files[&id].direct_root(), |bar| {
+                bar.child(Self::privilege_badge(id, "ROOT", cx))
+            })
+            .when(self.expanded, |bar| {
+                bar.when_some(self.files[&id].tab_badge(cx), |bar, b| {
+                    bar.child(b.view(id, cx))
+                })
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .id(("terminal-caption", id))
+                    .test_support()
+                    .aria_label(self.display_name(id, cx))
+                    .child(self.display_name(id, cx))
+                    .tooltip(Self::tab_hint(id, cx)),
+            )
+            .child(
+                Button::new(("term-search", id))
+                    .small()
+                    .ghost()
+                    .disabled(shell.locked())
+                    .selected(shell.find_open())
+                    .toggled(shell.find_open())
+                    .icon(assets::IconName::Search)
+                    .accessibility_label(label("terminal.history.find"))
+                    .tooltip(format!(
+                        "{} · {}",
+                        label("terminal.history.find"),
+                        itinavis::shortcut(Shell::find_shortcut(cx.platform_info().is_mac()))
+                    ))
+                    .on_click(cx.listener(move |w, _, win, cx| {
+                        if let Some(shell) = w.files.get(&id).and_then(|slot| slot.shell.clone()) {
+                            shell.update(cx, |s, cx| s.toggle_search(win, cx));
+                        }
+                    })),
+            )
+            .when(show_files, |bar| {
+                let title = label(if shell.loading_files {
+                    "terminal.directory.folder_loading"
+                } else {
+                    "terminal.shell.files"
+                });
+                bar.child(
+                    Button::new(("term-files", id))
+                        .disabled(!files_enabled)
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::FolderOpen)
+                        .loading(shell.loading_files)
+                        .accessibility_label(title.clone())
+                        .when(show_labels, |b| b.label(title))
+                        .tooltip(format!(
+                            "{}  {}",
+                            label("terminal.shell.files_hint"),
+                            itinavis::shortcut(Shell::files_shortcut(cx.platform_info().is_mac()))
+                        ))
+                        .on_click(
+                            cx.listener(move |w, _, win, cx| w.open_linked_files(id, win, cx)),
+                        ),
+                )
+            })
+            .when(show_files && target.is_some(), |bar| {
+                let title = label("terminal.shell.cd");
+                bar.child(
+                    Button::new(("term-cd", id))
+                        .disabled(!files_enabled || !shell.running())
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::Terminal)
+                        .accessibility_label(title.clone())
+                        .when(show_labels, |b| b.label(title))
+                        .when(!show_labels, |b| b.compact().label("cd"))
+                        .tooltip(label("terminal.shell.cd_hint"))
+                        .on_click(
+                            cx.listener(move |w, _, win, cx| w.terminal_to_pane(id, win, cx)),
+                        ),
+                )
+            })
+            .when(show_files && !files_visible, |bar| {
+                bar.child(
+                    Button::new(("term-both", id))
+                        .disabled(!files_enabled)
+                        .small()
+                        .ghost()
+                        .icon(if shell.file_axis == SplitAxis::Rows {
+                            IconName::PanelBottom
+                        } else {
+                            IconName::PanelRight
+                        })
+                        .accessibility_label(label("terminal.layout.files_beside"))
+                        .tooltip(label("terminal.layout.files_beside"))
+                        .on_click(
+                            cx.listener(move |w, _, win, cx| {
+                                w.show_files_and_terminal(id, win, cx)
+                            }),
+                        ),
+                )
+            })
+            // The expanded terminal has no strip to anchor the keyboard menu.
+            .when(self.expanded && self.tab_popup.is_some(), |bar| {
+                bar.child(self.tab_menu_popup(id, div().h_full().w_0(), Anchor::TopRight))
+            })
     }
 }
 

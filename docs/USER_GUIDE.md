@@ -375,10 +375,12 @@ To make the shared bar follow a single terminal again, start with direct input o
 With the command bar visible, open a local folder and a terminal in separate tabs.
 
 1. In the terminal, choose **Recipients** and leave a draft in the field.
-2. Switch to the folder. Click the path or right-click the bar. **Copy path** copies the current folder. The menu also offers **Open terminal here**, **Choose shell and layout** and **Clear command history for this tab**.
+2. Switch to the folder. Click the path or right-click the bar. **Copy path** copies the current path. Choose **Open terminal here** to start a shell or **Switch to the linked terminal** if one is already open. The menu also offers **Choose shell and layout** and **Clear command history for this tab**.
 3. Enter a command in the file tab. It runs in that folder. Return to the terminal and check that the draft and recipients are unchanged.
 
-Use **Ctrl+Shift+M** (**⇧⌘M** on Mac) to open the recipient picker from a file tab. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
+Use **Ctrl+Shift+M** (**⇧⌘M** on Mac) to open the recipient picker from a file tab. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
+
+In the SFTP header, **SSH** opens the linked terminal or switches to it without changing its folder. **cd** asks you to confirm a directory change in the terminal. The shield button controls [sudo access](#request-sudo-in-sftp). To open an independent shell, click the ellipsis on the command bar and choose **New terminal on this connection**.
 
 [↑ Tasks](#tasks)
 
@@ -1459,10 +1461,10 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 Open the shell directory in SFTP, then change the shell directory from the file pane. Use the [middle server button](#open-a-server-with-one-click) to open both views. The example uses a Bash prompt that reports its directory via OSC 7 and an SFTP account with access to the same paths.
 
 1. In SSH, change into a subfolder such as `archive`.
-2. Click **Show files here** in the terminal header.
+2. In the terminal header, click **Show in files** (the open folder).
 3. Check that the SFTP path now ends in `archive`.
 4. In SFTP, press **Backspace** to open the parent folder.
-5. Click **cd** in the file pane header.
+5. Click **cd** in the SFTP header or **cd to pane folder** in the terminal header.
 6. Review the proposed command at an empty shell prompt.
 7. Click **Send command**.
 
@@ -1480,10 +1482,11 @@ Open the shell directory in SFTP, then change the shell directory from the file 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
 - Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘↩** on macOS) to expand it or restore the previous layout without restarting the shell.
-- **Show files here** (Ctrl+Shift+H, **⇧⌘F** on Mac) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
-- In the file pane, use **cd** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
+- **Show in files** (Ctrl+Shift+H, **⇧⌘F** on Mac) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell.
+- When the linked file pane is out of view, click the split pane icon **Show files next to the terminal**. This works even when the shell has not reported its path.
+- **cd to pane folder** changes the terminal’s directory after confirmation. In a narrow terminal, hover over the open folder and prompt icons to read their tooltips. You can also click **cd** in the file pane or right-click its tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt.
 - Paste into the terminal with **Ctrl+Shift+V** or **Shift+Insert** on Windows and Linux, **⌘V** on macOS, or **Paste** in the context menu. **Ctrl+V** goes to the shell. A single line is pasted directly. A line break, including one at the end, opens an editable preview. **Paste** starts focused, so Enter confirms immediately. Click the text to edit it or press Esc to cancel.
-- Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
+- Ctrl+Shift+Up (**⇧⌘↑** on Mac) returns focus to files. While the terminal has focus it receives normal function keys.
 
 [↑ Tasks](#tasks)
 

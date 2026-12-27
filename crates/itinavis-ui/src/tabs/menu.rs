@@ -175,7 +175,7 @@ impl Workspace {
         if w.can_cd_here(id, cx) {
             menu = menu.item(tab.item(
                 "terminal.directory.cd_here_hint",
-                MenuIcon::FolderOpen,
+                MenuIcon::Terminal,
                 Self::cd_here,
             ));
         }

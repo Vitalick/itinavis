@@ -82,6 +82,7 @@ impl Workspace {
         &self,
         id: PaneId,
         pane: &FilePane,
+        show_labels: bool,
         owner: &WeakEntity<Self>,
         cx: &App,
     ) -> Option<AnyElement> {
@@ -147,20 +148,15 @@ impl Workspace {
                             .ghost()
                             .compact()
                             .icon(assets::IconName::SquareTerminal)
+                            .when(show_labels, |b| b.label("SSH"))
                             .accessibility_label(open.clone())
-                            .tooltip(open)
+                            .tooltip(format!("{open}  {}", itinavis::shortcut("Ctrl+↓")))
                             .disabled(offline)
                             .on_click(action(Self::linked_terminal)),
                     )
                     .child(
-                        Button::new(("tab-cd", id))
-                            .small()
-                            .ghost()
-                            .compact()
-                            .label("cd")
+                        Self::cd_here_button(id)
                             .disabled(offline || !pane.ready())
-                            .accessibility_label(label("terminal.directory.cd_here"))
-                            .tooltip(label("terminal.directory.cd_here_hint"))
                             .on_click(action(Self::cd_here)),
                     )
                 })
@@ -169,8 +165,11 @@ impl Workspace {
                         Button::new(("sftp-sudo", id))
                             .small()
                             .compact()
-                            .when(elevated, |b| b.danger().label("SUDO"))
-                            .when(!elevated, |b| b.ghost().label("sudo"))
+                            .when(elevated, |b| b.danger().icon(assets::IconName::ShieldOff))
+                            .when(!elevated, |b| b.ghost().icon(assets::IconName::Shield))
+                            .when(show_labels, |b| {
+                                b.label(if elevated { "SUDO" } else { "sudo" })
+                            })
                             .loading(busy)
                             .disabled(busy || (!elevated && (offline || !pane.ready())))
                             .tooltip(hint.clone())

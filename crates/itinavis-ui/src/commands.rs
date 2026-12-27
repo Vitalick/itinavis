@@ -764,25 +764,53 @@ impl Workspace {
             })
         };
         if slot.session.is_some() {
-            menu.item(action("server.open.new_terminal", Self::open_terminal))
-                .item(
-                    action("terminal.directory.cd_here", Self::cd_here)
-                        .disabled(!self.can_cd_here(id, cx)),
+            menu.when(self.linked_shell(id, cx).is_some(), |menu| {
+                menu.item(
+                    action("terminal.layout.linked_ssh", Self::linked_terminal)
+                        .icon(assets::IconName::SquareTerminal),
                 )
+            })
+            .item(
+                action("server.open.new_terminal", Self::open_terminal)
+                    .icon(assets::IconName::Plus),
+            )
+            .item(
+                action("terminal.directory.cd_here", Self::cd_here)
+                    .icon(assets::IconName::Terminal)
+                    .disabled(!self.can_cd_here(id, cx)),
+            )
         } else {
-            menu.item(action("terminal.directory.here", Self::linked_terminal))
-                .item(action("terminal.local.options", |w, id, win, cx| {
+            menu.item(
+                action(
+                    Self::local_terminal_action(self.linked_shell(id, cx).is_some()),
+                    Self::linked_terminal,
+                )
+                .icon(assets::IconName::SquareTerminal),
+            )
+            .item(
+                action("terminal.local.options", |w, id, win, cx| {
                     w.local_terminal_dialog(id, win, cx)
-                }))
+                })
+                .icon(assets::IconName::Settings),
+            )
         }
     }
 
-    fn ssh_options(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
+    fn local_terminal_action(linked: bool) -> &'static str {
+        if linked {
+            "terminal.layout.linked_local"
+        } else {
+            "terminal.directory.here"
+        }
+    }
+
+    fn ssh_options(&self, id: PaneId, opening_ssh: bool, cx: &Context<Self>) -> AnyElement {
         let owner = cx.weak_entity();
         Button::new(("terminal-options", id))
             .small()
             .ghost()
-            .icon(IconName::ChevronDown)
+            .loading(opening_ssh)
+            .icon(assets::IconName::Ellipsis)
             .accessibility_label(label("command.ssh_options"))
             .tooltip(label("command.ssh_options"))
             .dropdown_menu(move |menu, _, cx| {
@@ -818,16 +846,8 @@ impl Workspace {
     ) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
-        let linked = self.linked_shell(id, cx).is_some();
         let pane = self.files[&id].pane.read(cx);
         let remote = pane.folder().source.is_remote();
-        let terminal = label(if linked {
-            "tabs.terminal"
-        } else if remote {
-            "terminal.layout.open_ssh"
-        } else {
-            "terminal.directory.here"
-        });
         let mut path = self.command_path(id, cx);
         if let Some(session) = self.files[&id].session.as_ref() {
             path = format!("{} · {path}", session.name);
@@ -845,7 +865,7 @@ impl Workspace {
             .small()
             .ghost()
             .w_full()
-            .icon(assets::IconName::SquareTerminal)
+            .icon(IconName::ChevronDown)
             .tooltip(format!("{path}\n{}", label("command.history")))
             .child(
                 div()
@@ -908,21 +928,26 @@ impl Workspace {
             .gap_1()
             .items_center()
             .child(newline_button(&command.input))
-            .when(linked && !remote, |bar| {
-                bar.child(self.cd_here_button(id, cx))
-            })
-            .child(
-                Button::new(("local-terminal", id))
-                    .small()
-                    .ghost()
-                    .loading(command.opening_ssh)
-                    .icon(assets::IconName::SquareTerminal)
-                    .accessibility_label(terminal.clone())
-                    .tooltip(terminal)
-                    .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
-            )
             .when(!remote, |bar| {
-                bar.child(
+                let linked = self.linked_shell(id, cx).is_some();
+                let terminal = label(Self::local_terminal_action(linked));
+                bar.when(linked, |bar| {
+                    bar.child(
+                        Self::cd_here_button(id)
+                            .disabled(!self.can_cd_here(id, cx))
+                            .on_click(cx.listener(move |w, _, win, cx| w.cd_here(id, win, cx))),
+                    )
+                })
+                .child(
+                    Button::new(("local-terminal", id))
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::SquareTerminal)
+                        .accessibility_label(terminal.clone())
+                        .tooltip(terminal)
+                        .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
+                )
+                .child(
                     Button::new(("terminal-options", id))
                         .small()
                         .ghost()
@@ -938,7 +963,9 @@ impl Workspace {
                         ),
                 )
             })
-            .when(remote, |bar| bar.child(self.ssh_options(id, cx)))
+            .when(remote, |bar| {
+                bar.child(self.ssh_options(id, command.opening_ssh, cx))
+            })
             .child(
                 Button::new(("command-history", id))
                     .small()

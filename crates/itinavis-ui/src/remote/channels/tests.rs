@@ -1,7 +1,7 @@
 use super::{Channels, ConnectError, Live, Preferences, Workspace, terminal_location};
 use crate::{SplitAxis, bind_keys};
 use gpui_kit::{
-    App, AppContext, TestAppContext, Window, component::WindowExt, test::TestWindowExt,
+    App, AppContext, TestAppContext, Window, component::WindowExt, px, size, test::TestWindowExt,
 };
 use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::FileDesign;
@@ -73,16 +73,16 @@ async fn file_command_strip_keeps_its_position_and_never_runs_sftp_drafts_locall
     let controls = |win: &mut Window, id| {
         [
             win.find("command-input-slot").bounds(),
-            win.find(("local-terminal", id)).bounds(),
             win.find(("terminal-options", id)).bounds(),
             win.find(("command-history", id)).bounds(),
         ]
     };
-    let baseline = cx
+    let (baseline, original_size) = cx
         .update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.find(("local-command", 0usize)).visible());
-            controls(win, 0usize)
+            assert!(win.find(("local-terminal", 0usize)).visible());
+            (controls(win, 0usize), win.viewport_size())
         })
         .unwrap();
     act(cx, &|win, cx| win.press("tab", cx));
@@ -97,17 +97,32 @@ async fn file_command_strip_keeps_its_position_and_never_runs_sftp_drafts_locall
         act(cx, &|win, _| {
             assert_eq!(controls(win, remote), baseline);
             assert!(win.find(("ssh-command", remote)).visible());
+            assert!(win.try_find(("local-terminal", remote)).is_none());
+        });
+        let check_header = |win: &mut Window, _: &mut App| {
+            assert_eq!(
+                win.find(("tab-terminal", remote)).label(),
+                Some(itinavis::label("terminal.layout.open_ssh").as_str())
+            );
+            assert_eq!(
+                win.find(("tab-cd", remote)).label(),
+                Some(itinavis::label("terminal.directory.cd_here").as_str())
+            );
             let body = win.find(("body", remote)).bounds();
             let tools = win.find(("file-session", remote)).bounds();
             assert!(tools.bottom() < body.center().y);
             assert!(
                 tools.left() >= body.left() && tools.right() <= body.right(),
-                "{design:?}"
+                "{design:?} {tools:?} in {body:?}"
             );
             for key in ["tab-terminal", "tab-cd", "sftp-sudo"] {
                 assert!(win.find((key, remote)).visible(), "{design:?} {key}");
             }
-        });
+        };
+        act(cx, &check_header);
+        cx.simulate_window_resize(window, size(px(740.), px(310.)));
+        act(cx, &check_header);
+        cx.simulate_window_resize(window, original_size);
     }
     for source in ["title", "right", "options"] {
         act(cx, &|win, cx| match source {
@@ -159,7 +174,7 @@ async fn file_command_strip_keeps_its_position_and_never_runs_sftp_drafts_locall
         assert_eq!(w.files.len(), 2);
         assert!(w.notice.as_ref().is_some_and(|s| s.contains("no-shell")));
         assert_eq!(win.find(w.command_input_id(remote)).value(), Some("cd .."));
-        win.click(("local-terminal", remote), cx);
+        win.click(("tab-terminal", remote), cx);
     });
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
 }
