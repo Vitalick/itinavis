@@ -184,6 +184,19 @@ async fn preview_spans_opposite_panes_and_restores_offset_dividers(cx: &mut Test
             .bounds()
     };
     let before = strip.frame(cx, 0, |win, cx| [0, 1, 2, 3].map(|id| bounds(win, cx, id)));
+    let check_numbers = |win: &Window, cx: &App, ids: &[usize]| {
+        let w = strip.workspace.read(cx);
+        for &id in ids {
+            let grip = win.find(("grip", w.group(id)));
+            let expected = format!(
+                "{} {} · {}",
+                itinavis::label("command.dispatch.pane"),
+                id + 1,
+                itinavis::label("pane.drag")
+            );
+            assert_eq!(grip.label(), Some(expected.as_str()));
+        }
+    };
     assert!(before[1].left() > before[3].left());
     strip.frame(cx, 0, |_, cx| {
         strip.workspace.update(cx, |w, cx| w.toggle_preview(cx))
@@ -194,9 +207,23 @@ async fn preview_spans_opposite_panes_and_restores_offset_dividers(cx: &mut Test
         assert_eq!(view.bottom(), before[2].bottom());
         assert_eq!(bounds(win, cx, 1).left(), bounds(win, cx, 3).left());
         assert_eq!(bounds(win, cx, 1).left(), before[1].left());
+        check_numbers(win, cx, &[1, 3]);
         win.press("escape", cx);
     });
     strip.frame(cx, 0, |win, cx| {
+        check_numbers(win, cx, &[0, 1, 2, 3]);
+        strip.workspace.update(cx, |w, cx| {
+            w.select_tab(0, win, cx);
+            w.toggle_preview(cx);
+        });
+    });
+    strip.frame(cx, 0, |win, cx| {
+        assert!(win.find("preview-area").visible());
+        check_numbers(win, cx, &[0, 2]);
+        win.press("escape", cx);
+    });
+    strip.frame(cx, 0, |win, cx| {
+        check_numbers(win, cx, &[0, 1, 2, 3]);
         assert_eq!([0, 1, 2, 3].map(|id| bounds(win, cx, id)), before)
     });
 }

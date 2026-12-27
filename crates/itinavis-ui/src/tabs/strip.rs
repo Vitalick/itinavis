@@ -1027,7 +1027,9 @@ impl Workspace {
             aura,
             ratios,
             isolated,
-            pane_order: if isolated {
+            // A preview can align dividers and cover whole rows or columns.
+            // Number the handles against the same full layout as Recipients.
+            pane_order: if isolated || projected.is_some() {
                 self.tab_pane_order()
             } else {
                 self.tab_groups_in(&grid)

@@ -22,13 +22,15 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### Keep pane numbers stable when a preview opens
 
-**IN PROGRESS**
+**DONE**
 
 When a preview covers other panes, the numbers on the handles beside the tabs can change even though the workspace still uses the original numbers. Keep each pane's original number while the preview is open and after it closes, even if the preview moves or resizes the pane. Keep the numbers of covered panes reserved.
 
 **Verification.** Arrange four panes in two rows, with 1 and 2 above 3 and 4. In pane 1, press **F3** on a file so the preview covers the right column. The left column should still show 1 and 3. Close the preview and check that all four panes show their original numbers.
 
 ### Show live previews only for background terminal tabs
+
+**IN PROGRESS**
 
 Hovering over a background terminal tab can leave a blank area in the tooltip even when the terminal has visible output. Show the terminal screen there and update it as new output arrives. For the active tab in each pane and for locked terminals, keep the text tooltip without reserving space for a thumbnail.
 
@@ -47,6 +49,8 @@ When a window has just one pane, dragging its numbered handle outside all Itinav
 **Verification.** Detach a tab into a new window and drag its only pane by the numbered handle. The window count should stay the same throughout the drag and after release. Add a second tab to the same pane and repeat. Press **Esc** during a drag and check that the window returns to its original position with the tab order and active tab intact.
 
 ### Show terminal contents while dragging a tab or pane
+
+**IN PROGRESS**
 
 When a terminal tab or a pane with an active terminal moves outside all Itinavis windows, the window under the pointer can show a blank area. Show the terminal's current screen there while the mouse button is down. Keep the lock screen visible for locked sessions. Check whether the blank area and the missing thumbnail on hover over a background tab share a cause.
 

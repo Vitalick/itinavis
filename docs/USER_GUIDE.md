@@ -324,7 +324,7 @@ Check the underlines. Merely highlighting tabs leaves recipients unchanged. The 
 | Every available terminal in the window | Click **Select all**. File tabs, locked and disconnected terminals are skipped. |
 | No terminals | Click **Clear all**. |
 
-Right-clicking the bar also opens the picker. Each pane shows the selected count. A dash means some terminals are selected. Collapse a pane with its arrow or hover over a shortened name to see it in full. Drag a numbered handle to another pane's center to swap them. Numbers follow layout order, starting at 1 per window. The same terminals stay checked.
+Right-clicking the terminal command bar also opens the picker. Each pane shows the selected count. A dash means some terminals are selected. Collapse a pane with its arrow or hover over a shortened name to see it in full. Drag a numbered handle to another pane's center to swap them. The same terminals stay checked. Panes are numbered by row, starting at 1 in each window. **F3** keeps those numbers even when the preview covers other panes.
 
 **Send with** offers **Enter** and **Ctrl+Enter** (**↩** and **⌘↩** on Mac). **One at a time · 150 ms** spaces out complete commands. The order is saved across restarts. Changing the send key, delay or input mode keeps the same recipients.
 
