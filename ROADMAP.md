@@ -36,6 +36,18 @@ After switching from a terminal to a file tab, the bottom bar can still show **R
 
 **Verification.** Select recipients in a terminal, leave a draft and switch to a local file tab. Check that **Copy path** copies the current folder and that a command entered in the file tab runs in that folder without reaching the selected terminals. Switch back to the terminal. The **Recipients** control, selection and terminal draft should be intact.
 
+### Move a single-pane window by the pane handle
+
+When a window has just one pane, dragging its numbered handle outside all Itinavis windows can leave the original window in place and show a second one. Move the window itself, just as when dragging its only tab. This should also work when the only pane contains multiple tabs. Keep the ability to drop the pane into another window. If other panes remain in the source window, keep detaching the dragged pane into a new window when dropped outside.
+
+**Verification.** Detach a tab into a new window and drag its only pane by the numbered handle. The window count should stay the same throughout the drag and after release. Add a second tab to the same pane and repeat. Press **Esc** during a drag and check that the window returns to its original position with the tab order and active tab intact.
+
+### Show terminal contents while dragging a tab or pane
+
+When a terminal tab or a pane with an active terminal moves outside all Itinavis windows, the window under the pointer can show a blank area. Show the terminal's current screen there while the mouse button is down. Keep the lock screen visible for locked sessions. Check whether the blank area and the missing thumbnail on hover over a background tab share a cause.
+
+**Verification.** Open two panes with several tabs in one of them. Print a recognizable line in a terminal in that pane. Drag its tab outside the window, check that the line is visible before releasing the mouse button and press **Esc**. With the terminal active, drag the whole pane by its handle. Check that the line is visible both during and after the move and that the same session still responds.
+
 ## 0.7.0 - Docker in the file manager
 
 ### Check and extend the plugin SDK
