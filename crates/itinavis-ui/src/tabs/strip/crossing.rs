@@ -65,6 +65,11 @@ impl DockDrag {
         let single = matches!(drag.source, Drag::Tab(_)) && drag.moving.len() == 1;
         let local = drag.origin == win.window_handle();
         let drop = if local {
+            if let Some(whole) = &badge.read(cx).whole
+                && !whole.accept_drag_move()
+            {
+                return;
+            }
             Self::resolve(win, p, cx)
         } else if let Some(target) = Target::for_handle(win.window_handle(), cx) {
             target.at(p, win, cx)

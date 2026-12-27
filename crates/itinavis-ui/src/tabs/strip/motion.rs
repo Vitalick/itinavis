@@ -46,6 +46,10 @@ trait WindowMotion: Default {
         Self::default()
     }
 
+    fn accept_drag_move(&self) -> bool {
+        true
+    }
+
     fn set_over_target(&mut self, _over: bool) {}
 }
 
@@ -107,6 +111,10 @@ impl WholeWindow {
 
     pub(super) fn set_over_target(&mut self, over: bool) {
         self.motion.0.set_over_target(over);
+    }
+
+    pub(super) fn accept_drag_move(&self) -> bool {
+        self.motion.0.accept_drag_move()
     }
 
     pub(super) fn follow(&self, win: &Window, p: Point<Pixels>) {

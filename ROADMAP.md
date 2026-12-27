@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Panes and tabs | [0.6.4](#064---panes-and-tabs) **CHECKING** |
+| 0.6.x | Panes and tabs | [0.6.4](#064---panes-and-tabs) **DONE** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.4 - Panes and tabs
 
-**CHECKING**
+**DONE**
 
 ### Keep pane numbers stable when a preview opens
 
@@ -46,7 +46,7 @@ After switching from a terminal to a file tab, the bottom bar can still show **R
 
 ### Move a single-pane window by the pane handle
 
-**CHECKING**
+**DONE**
 
 When a window has just one pane, dragging its numbered handle outside all Itinavis windows can leave the original window in place and show a second one. Move the window itself, just as when dragging its only tab. This should also work when the only pane contains multiple tabs. Keep the ability to drop the pane into another window. If other panes remain in the source window, keep detaching the dragged pane into a new window when dropped outside.
 
@@ -54,7 +54,7 @@ When a window has just one pane, dragging its numbered handle outside all Itinav
 
 - [x] Windows - 0.6.4, native mouse capture and window movement passed with one and two tabs. The window count stayed fixed, Esc restored the position, docking transferred the tabs and detaching a pane from a split window still worked.
 - [x] Linux - 0.6.4, all three native drag tests passed under X11 in Docker. Pointer capture held while the original window moved, Esc restored it and cross-window drops and pane detachment worked.
-- [ ] macOS - 0.6.4, check AppKit window movement and mouse capture. Drag the only pane with one tab, then two. Check that the same window moves, Esc restores it and dropping into another window transfers both tabs in order with the same active tab.
+- [x] macOS - 0.6.4, native AppKit tests passed with the tab strip at the top and bottom. With one or two tabs, the original window followed the pointer without drifting during a pause. Esc restored its position. Docking preserved tab order and the active tab. A pane could still detach from a split window.
 
 ### Show terminal contents while dragging a tab or pane
 

@@ -1,12 +1,20 @@
 use super::*;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSView, NSWindow};
+use objc2_app_kit::{NSEventType, NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[derive(Default)]
 pub(super) struct Desktop {
     source: Option<Retained<NSWindow>>,
     saved_alpha: Option<f64>,
+    last_drag_timestamp: Cell<Option<f64>>,
+}
+
+impl Desktop {
+    fn accept_drag_event(&self, kind: NSEventType, timestamp: f64) -> bool {
+        kind == NSEventType::LeftMouseDragged
+            && self.last_drag_timestamp.replace(Some(timestamp)) != Some(timestamp)
+    }
 }
 
 fn native_window(win: &Window) -> Option<Retained<NSWindow>> {
@@ -36,7 +44,20 @@ impl WindowMotion for Desktop {
         Self {
             source: native_window(win),
             saved_alpha: None,
+            last_drag_timestamp: Cell::new(None),
         }
+    }
+
+    fn accept_drag_move(&self) -> bool {
+        let Some(window) = &self.source else {
+            return true;
+        };
+        // GPUI replays the last drag while the button is held. Once the window
+        // moves, reusing those local coordinates would move it again or dock it.
+        window.currentEvent().is_some_and(|event| {
+            event.windowNumber() == window.windowNumber()
+                && self.accept_drag_event(event.r#type(), event.timestamp())
+        })
     }
 
     fn set_over_target(&mut self, over: bool) {
@@ -75,5 +96,19 @@ fn fullscreen_key(event: &gpui_kit::KeyDownEvent, win: &mut Window, cx: &mut App
         win.toggle_fullscreen();
         win.prevent_default();
         cx.stop_propagation();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Desktop, NSEventType};
+
+    #[test]
+    fn a_held_drag_applies_each_appkit_move_once() {
+        let drag = Desktop::default();
+        assert!(drag.accept_drag_event(NSEventType::LeftMouseDragged, 10.0));
+        assert!(!drag.accept_drag_event(NSEventType::MouseMoved, 10.01));
+        assert!(!drag.accept_drag_event(NSEventType::LeftMouseDragged, 10.0));
+        assert!(drag.accept_drag_event(NSEventType::LeftMouseDragged, 10.016));
     }
 }
