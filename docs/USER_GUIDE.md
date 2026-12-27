@@ -307,7 +307,7 @@ Get each server's name with a single command. You need two connected SSH termina
 2. Switch tabs in the first pane. Check that the underline moves to the new terminal and stays in the second pane. **Visible** stays pressed for commands and direct input. It skips file tabs, hidden panes, locked terminals and disconnected sessions.
 3. Choose **Clear all** and switch tabs again. The selection stays empty. Checking a terminal or pane, **Select all** and **Send commands here** also switch to manual selection. Choose **Active** to follow only the focused terminal again.
 
-To check background output, leave a command running and hover over its terminal tab. The tooltip updates without moving focus, changing recipients or clearing unread output. Move away to hide it. Locked sessions show no screen preview.
+To check background output, leave a command running, switch to another tab in the same pane and hover over the first tab. The thumbnail updates without moving focus, changing recipients or clearing unread output. The active tab in each pane and locked terminals show only the text tooltip.
 
 To choose specific sessions in one pane, start with connected terminals. You can leave a command in the draft.
 
@@ -747,7 +747,7 @@ Swap two panes while keeping the tabs in each pane in order. Start with several 
 ### Move tabs between windows
 
 1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
-2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
+2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. A terminal shows its current screen, including when you drag its entire pane. Locked sessions show the lock screen. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
 3. Release outside to keep the new window. Drag its only tab to move the window. When the pointer enters another Itinavis window, the moving window disappears and a floating tab shows the drop location. Move back outside to see the window again. Drop the tab on the destination strip, in a pane or in an empty window opened with **Ctrl+Alt+N** (**⌘N** on macOS).
 4. Check that the same folder or terminal is active at the destination. Moving the last tab into another window closes the emptied window, including the original main window. Unsaved editor work stays accessible. The last window stays open.
 

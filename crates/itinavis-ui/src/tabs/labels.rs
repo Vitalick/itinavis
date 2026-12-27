@@ -79,16 +79,19 @@ impl Workspace {
         let owner = cx.weak_entity();
         move |win, cx| {
             // Directory reports can arrive without re-rendering the tab strip.
-            let full = owner
-                .upgrade()
-                .map(|w| w.read(cx).tab_hint_text(id, cx))
-                .unwrap_or_default();
             use gpui_kit::component::tooltip::Tooltip;
-            let shell = owner.upgrade().and_then(|w| {
-                let slot = w.read(cx).files.get(&id)?;
-                slot.terminal_tab.then(|| slot.shell.clone()).flatten()
-            });
-            let Some(shell) = shell.filter(|s| !s.read(cx).locked()) else {
+            let Some(workspace) = owner.upgrade() else {
+                return Tooltip::new("").build(win, cx);
+            };
+            let w = workspace.read(cx);
+            let full = w.tab_hint_text(id, cx);
+            let shell = w
+                .files
+                .get(&id)
+                .filter(|slot| slot.terminal_tab && w.groups[&w.group(id)].active != id)
+                .and_then(|slot| slot.shell.as_ref())
+                .filter(|s| !s.read(cx).locked());
+            let Some(shell) = shell.cloned() else {
                 return Tooltip::new(full).build(win, cx);
             };
             let thumbnail = cx.new(|cx| crate::terminal::TerminalThumbnail::new(&shell, cx));

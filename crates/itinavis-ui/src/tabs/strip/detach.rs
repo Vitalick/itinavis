@@ -232,7 +232,7 @@ impl Render for DetachedTabs {
             let body = if let Some(resume) = &slot.resume {
                 resume.view(self.active, slot.resume_state.get(), cx)
             } else if slot.terminal_tab {
-                let display = slot.shell.as_ref()?.read(cx).drag_preview(win, cx);
+                let display = Shell::drag_preview(slot.shell.clone()?);
                 w.terminal_tab_frame(self.active, display, cx)
             } else {
                 slot.pane.clone().into_any_element()

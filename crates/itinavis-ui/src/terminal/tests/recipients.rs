@@ -80,6 +80,17 @@ impl Terminals {
         cx.run_until_parked();
     }
 
+    fn split_right(&self, cx: &mut TestAppContext, tab: usize) {
+        self.act(cx, |win, cx| {
+            self.workspace.update(cx, |w, cx| {
+                w.layout.split(0, tab, crate::SplitAxis::Columns);
+                w.groups.get_mut(&0).unwrap().tabs.retain(|id| *id != tab);
+                w.groups.insert(tab, crate::tabs::Group::new(tab));
+                w.select_tab(0, win, cx);
+            });
+        });
+    }
+
     fn toggle_checks(&self, cx: &mut TestAppContext, ids: &[usize]) {
         self.act(cx, |win, cx| {
             win.click("command-targets", cx);
@@ -124,40 +135,50 @@ impl Terminals {
     }
 }
 
+// Test the painted terminal cells, not just the surrounding preview box.
+fn has_screen_color(win: &Window, color: u32) -> bool {
+    win.painted_quads()
+        .iter()
+        .any(|q| q.background.as_solid() == Some(gpui_kit::rgb(color).into()))
+}
+
+fn drag_outside(win: &mut Window, handle: (&'static str, usize), cx: &mut App) {
+    use gpui_kit::{MouseButton, MouseDownEvent, PlatformInput, point, test::TestEventExt};
+    let start = win.find(handle).bounds().center();
+    win.simulate_mouse_move(start, cx);
+    win.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: start,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    for position in [start + point(px(14.), px(0.)), point(px(1400.), px(240.))] {
+        win.pointer_move(position, Some(MouseButton::Left), cx);
+        win.render_frame(cx);
+    }
+}
+
 #[gpui_kit::test]
 async fn previewing_a_terminal_keeps_the_pty_and_recipient_until_drop(cx: &mut TestAppContext) {
-    use gpui_kit::{
-        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
-    };
+    use gpui_kit::{MouseButton, MouseUpEvent, PlatformInput, point};
     let tabs = Terminals::open(cx).await;
+    tabs.split_right(cx, 2);
     let shell = cx.update(|cx| tabs.workspace.read(cx).files[&0].shell.clone().unwrap());
     let original = cx.update(|cx| shell.read(cx).parser.screen().size());
     let outside = point(px(1400.), px(240.));
     let button = MouseButton::Left;
-    for cancel in [true, false] {
+    for (handle, cancel) in [("tab", true), ("grip", true), ("grip", false)] {
         tabs.act(cx, |win, cx| {
-            let start = win.find(("tab", 0usize)).bounds().center();
-            win.simulate_mouse_move(start, cx);
-            win.dispatch_event(
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button,
-                    position: start,
-                    click_count: 1,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            for position in [start + point(px(14.), px(0.)), outside] {
-                win.dispatch_event(
-                    PlatformInput::MouseMove(MouseMoveEvent {
-                        pressed_button: Some(button),
-                        position,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
-                win.render_frame(cx);
-            }
+            shell.update(cx, |s, cx| {
+                s.parser
+                    .process(b"\x1b[H\x1b[48;2;41;53;67mBuild ready\x1b[m");
+                s.display.invalidate();
+                cx.notify();
+            });
+            drag_outside(win, (handle, 0), cx);
         });
         let preview = cx.update(|cx| {
             cx.windows()
@@ -168,6 +189,15 @@ async fn previewing_a_terminal_keeps_the_pty_and_recipient_until_drop(cx: &mut T
         cx.update_window(preview, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.find("detached-content").visible());
+            assert!(has_screen_color(win, 0x293543));
+            shell.update(cx, |s, cx| {
+                s.parser
+                    .process(b"\x1b[H\x1b[48;2;42;53;67mBuild done!\x1b[m");
+                s.display.invalidate();
+                cx.notify();
+            });
+            win.render_frame(cx);
+            assert!(has_screen_color(win, 0x2a3543));
             assert!(win.find(("terminal-caption", 0usize)).visible());
             assert!(win.find("command-footer").visible());
             assert!(win.find(("recipient-underline", 0usize)).visible());
@@ -206,7 +236,15 @@ async fn previewing_a_terminal_keeps_the_pty_and_recipient_until_drop(cx: &mut T
                     .unwrap();
                 let w = target.read(cx);
                 assert_eq!(w.files[&w.active].shell.as_ref(), Some(&shell));
+                assert_eq!(w.files.len(), 2);
             });
+            cx.update_window(preview, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(has_screen_color(win, 0x2a3543));
+                win.press("x", cx);
+            })
+            .unwrap();
+            assert_eq!(tabs.receivers[0].try_recv().unwrap(), b"x");
         }
     }
 }
@@ -750,6 +788,30 @@ async fn pane_recipients_skip_closed_locked_and_file_tabs_and_recheck_open_menus
         }
     });
     assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.read(cx).files[&3]
+            .shell
+            .clone()
+            .unwrap()
+            .update(cx, |s, _| {
+                s.parser.process(b"\x1b[48;2;41;53;67mprivate");
+            });
+        win.press("escape", cx);
+        drag_outside(win, ("tab", 3), cx);
+    });
+    let preview = cx.update(|cx| {
+        cx.windows()
+            .into_iter()
+            .find(|h| *h != tabs.window)
+            .unwrap()
+    });
+    cx.update_window(preview, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("terminal-drag-locked").visible());
+        assert!(!has_screen_color(win, 0x293543));
+    })
+    .unwrap();
+    tabs.act(cx, |win, cx| win.press("escape", cx));
 }
 
 #[gpui_kit::test]
@@ -1039,7 +1101,7 @@ async fn hover_observes_an_unread_terminal_without_activating_it(cx: &mut TestAp
         win.press("escape", cx);
         shell.update(cx, |s, cx| {
             s.unread = true;
-            s.parser.process(b"12:00:00");
+            s.parser.process(b"\x1b[48;2;41;53;67m12:00:00");
             cx.notify();
         });
         win.hover(("tab", 1usize), cx);
@@ -1050,12 +1112,15 @@ async fn hover_observes_an_unread_terminal_without_activating_it(cx: &mut TestAp
     for second in [1, 2] {
         tabs.act(cx, |win, cx| {
             assert!(win.find("terminal-thumbnail").visible());
+            assert!(has_screen_color(win, 0x293543 + (second - 1) * 0x10000));
             assert!(shell.read(cx).unread);
             assert_eq!(tabs.workspace.read(cx).active, 0);
             assert!(win.find(("recipient-underline", 0usize)).visible());
             assert!(win.try_find(("recipient-underline", 1usize)).is_none());
             shell.update(cx, |s, cx| {
-                s.parser.process(format!("\r12:00:0{second}").as_bytes());
+                s.parser.process(
+                    format!("\r\x1b[48;2;{};53;67m12:00:0{second}", 41 + second).as_bytes(),
+                );
                 cx.notify();
             });
         });
@@ -1064,19 +1129,22 @@ async fn hover_observes_an_unread_terminal_without_activating_it(cx: &mut TestAp
     tabs.act(cx, |win, _| {
         assert!(win.try_find("terminal-thumbnail").is_none())
     });
+    tabs.split_right(cx, 1);
+    for active in [0usize, 1] {
+        tabs.act(cx, |win, cx| win.hover(("tab", active), cx));
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        tabs.act(cx, |win, _| {
+            assert!(win.try_find("terminal-thumbnail").is_none())
+        });
+    }
 }
 
 #[gpui_kit::test]
 async fn visible_follows_displayed_tabs_until_manual_or_active_selection(cx: &mut TestAppContext) {
     let tabs = Terminals::open_count(cx, 4).await;
-    tabs.act(cx, |win, cx| {
-        tabs.workspace.update(cx, |w, cx| {
-            w.layout.split(0, 3, crate::SplitAxis::Columns);
-            w.groups.get_mut(&0).unwrap().tabs.retain(|id| *id != 3);
-            w.groups.insert(3, crate::tabs::Group::new(3));
-            w.select_tab(0, win, cx);
-        });
-    });
+    tabs.split_right(cx, 3);
     let mode = |cx: &mut TestAppContext, button: &'static str| {
         tabs.act(cx, |win, cx| {
             win.click("command-targets", cx);
