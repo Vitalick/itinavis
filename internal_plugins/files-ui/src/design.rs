@@ -39,6 +39,7 @@ impl FilePane {
         if self.design != design {
             self.design = design;
             self.places_hidden = false;
+            self.reconcile_parent_cursor(cx);
             self.reset_cursor_motion();
             self.scroll_to_cursor();
             cx.notify();

@@ -165,7 +165,7 @@ fn browser_design_snapshots() {
                     w.update_pane(cx, |pane, cx| pane.step(8, cx));
                 });
                 let output =
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/browser-design");
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/browser-design");
                 std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
                 for (theme, shade) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
                     for (design, name, toolbar) in [
@@ -282,6 +282,7 @@ fn browser_design_snapshots() {
                             win.render_frame(cx);
                             assert!(win.find(marker).visible(), "{name}");
                             if name == "icons" || name == "gallery" {
+                                assert!(win.try_find("parent-row").is_none(), "{name}");
                                 assert!(!win.find_all("system-folder-icon").is_empty(), "{name}");
                                 assert!(!win.find_all("system-file-icon").is_empty(), "{name}");
                             }

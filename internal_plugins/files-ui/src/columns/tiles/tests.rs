@@ -66,10 +66,8 @@ async fn icon_grid_reflows_keeps_marks_scrolls_and_opens_folders(cx: &mut TestAp
     let compact = cx
         .update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            let up = win.find("parent-row").bounds();
-            let item = win.find(first.clone()).bounds();
-            assert!(item.left() >= up.right());
-            assert_eq!(item.top(), up.top());
+            assert!(win.try_find("parent-row").is_none());
+            assert_eq!(pane.read(cx).current().unwrap().path, folder);
             assert!(win.try_find(last.clone()).is_none());
             win.click(first.clone(), cx);
             let stride = pane.read(cx).table.tiles.stride.get();
@@ -111,6 +109,60 @@ async fn icon_grid_reflows_keeps_marks_scrolls_and_opens_folders(cx: &mut TestAp
     .unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(pane.read(cx).folder.path, folder));
+}
+
+#[gpui_kit::test]
+async fn parent_tile_follows_style_and_keyboard_cursor(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("albums");
+    fs::create_dir(&child).unwrap();
+    fs::write(dir.path().join("readme.txt"), b"sample").unwrap();
+    let (window, pane) = open(dir.path(), FileDesign::Classic, cx).await;
+    for layout in [
+        FileLayout::SmallIcons,
+        FileLayout::LargeIcons,
+        FileLayout::Gallery,
+    ] {
+        if !layout.available() {
+            continue;
+        }
+        for design in [FileDesign::Explorer, FileDesign::Finder, FileDesign::Places] {
+            cx.update_window(window, |_, win, cx| {
+                pane.update(cx, |p, cx| {
+                    p.set_design(None, cx);
+                    p.set_layout(layout, cx);
+                    p.step(isize::MIN, cx);
+                    assert!(p.on_parent());
+                });
+                win.render_frame(cx);
+                assert!(win.find("parent-row").visible());
+                pane.update(cx, |p, cx| p.set_design(Some(design), cx));
+                win.render_frame(cx);
+                assert!(win.try_find("parent-row").is_none());
+                assert!(win.find(Arc::<Path>::from(child.as_path())).visible());
+                pane.update(cx, |p, cx| {
+                    assert_eq!(p.current().unwrap().path, child);
+                    assert_eq!(p.tile_cursor(), 0);
+                    p.navigate_side(false, cx);
+                    assert!(!p.on_parent());
+                    p.navigate_side(true, cx);
+                    assert_eq!(p.tile_cursor(), 1);
+                    p.step(isize::MIN, cx);
+                    p.open(cx);
+                });
+            })
+            .unwrap();
+            cx.run_until_parked();
+            pane.update(cx, |p, cx| {
+                assert_eq!(p.folder.path, child);
+                assert!(!p.on_parent() && p.current().is_none());
+                assert!(p.can_parent());
+                p.parent(cx);
+            });
+            cx.run_until_parked();
+            cx.update(|cx| assert_eq!(pane.read(cx).folder.path, dir.path()));
+        }
+    }
 }
 
 #[gpui_kit::test]
@@ -168,7 +220,8 @@ async fn gallery_decodes_selected_picture_reuses_it_and_releases_it_on_exit(
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("gallery-strip").visible());
-        assert!(pane.read(cx).table.tiles.preview.is_none());
+        assert!(win.try_find("parent-row").is_none());
+        assert_eq!(pane.read(cx).table.tiles.preview.as_ref().unwrap().0, photo);
         win.click(Arc::<Path>::from(photo.as_path()), cx);
         win.render_frame(cx);
     })

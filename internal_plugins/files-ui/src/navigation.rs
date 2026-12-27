@@ -212,6 +212,7 @@ impl FilePane {
             Navigation::Tree => Side::Tree(Default::default()),
             Navigation::Columns => Side::Columns(Default::default()),
         };
+        self.reconcile_parent_cursor(cx);
         self.reveal_tree(true);
         self.preview_folder(cx);
         self.scroll_to_cursor();

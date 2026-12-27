@@ -414,12 +414,12 @@ impl FilePane {
         let refilter = self.options.show_hidden != options.show_hidden
             || self.options.show_dots != options.show_dots
             || self.options.show_system != options.show_system;
+        let old_design = self.design();
         self.options = options;
-        if self.on_parent() && !self.can_parent() {
-            self.selected = (!self.entries.is_empty()).then_some(Row::Entry(0));
+        if self.design() != old_design {
             self.scroll_to_cursor();
-            cx.emit(PaneEvent::Selection);
         }
+        self.reconcile_parent_cursor(cx);
         if refilter
             && self
                 .load
@@ -445,7 +445,7 @@ impl FilePane {
             if self.marked.is_empty()
                 && (marked || cursor.as_ref() != self.current().map(|e| &e.path))
             {
-                self.selected = self.can_parent().then_some(Row::Parent);
+                self.selected = self.parent_cursor();
                 self.scroll_to_cursor();
                 self.preview_folder(cx);
                 cx.emit(PaneEvent::Selection);
@@ -814,7 +814,7 @@ impl FilePane {
             }
             self.marked.clear();
             self.folder = target.folder;
-            self.selected = self.can_parent().then_some(Row::Parent);
+            self.selected = self.parent_cursor();
             self.history_ix =
                 ix.unwrap_or_else(|| self.push_visit(Visit::new(self.folder.clone(), None)));
         }
@@ -1043,8 +1043,29 @@ impl FilePane {
         }
     }
 
+    // The toolbar and parent-folder shortcuts work independently of the
+    // navigation row. In list layouts a disabled root row can still be visible.
+    fn parent_row_in_layout(&self) -> bool {
+        self.design() == FileDesign::Classic || self.layout() == FileLayout::List
+    }
+
+    fn parent_cursor(&self) -> Option<Row> {
+        (self.parent_row_in_layout() && self.can_parent()).then_some(Row::Parent)
+    }
+
+    fn reconcile_parent_cursor(&mut self, cx: &mut Context<Self>) {
+        if self.selected == Some(Row::Parent)
+            && (!self.parent_row_in_layout() || (self.on_parent() && !self.can_parent()))
+        {
+            self.selected = (!self.entries.is_empty()).then_some(Row::Entry(0));
+            self.scroll_to_cursor();
+            cx.emit(PaneEvent::Selection);
+        }
+    }
+
     fn has_parent_row(&self) -> bool {
-        !self.history.is_empty()
+        self.parent_row_in_layout()
+            && !self.history.is_empty()
             && (self.folder.path.parent().is_some()
                 || self.folder.source.archive_file().is_some()
                 || self.options.parent_at_root)
@@ -1090,7 +1111,7 @@ impl FilePane {
             self.step_computer(delta, cx);
             return;
         }
-        let offset = usize::from(self.can_parent());
+        let offset = usize::from(self.parent_cursor().is_some());
         let count = self.entries.len() + offset;
         if count == 0 {
             return;

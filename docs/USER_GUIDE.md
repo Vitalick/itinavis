@@ -573,6 +573,8 @@ Window size, position, display and maximized or full-screen state are remembered
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
 
+In **Small icons**, **Large icons** and **Gallery**, only the **Itinavis** style shows an up-arrow tile. If the cursor is on that tile when you choose **File Explorer**, **Finder** or **Places** under **View > File browser style**, it moves to the first item. Press **Enter** to open it. In any style, use the up button or press **Backspace** (**⌘↑** on macOS) to open the parent folder.
+
 [↑ Tasks](#tasks)
 
 ### Pin a plugin section

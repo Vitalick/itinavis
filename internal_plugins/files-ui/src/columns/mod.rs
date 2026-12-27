@@ -322,6 +322,7 @@ impl FilePane {
         }
         let old = self.set().sort.clone();
         self.columns = settings;
+        self.reconcile_parent_cursor(cx);
         self.table.brief_layout.get_mut().clear();
         if old != self.set().sort {
             self.reorder(cx);
@@ -369,6 +370,7 @@ impl FilePane {
         }
         self.set_mut().layout = layout;
         self.set_mut().brief = brief;
+        self.reconcile_parent_cursor(cx);
         self.reset_cursor_motion();
         self.commit_columns(cx);
     }

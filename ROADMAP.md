@@ -66,7 +66,7 @@ When a terminal tab or a pane with an active terminal moves outside all Itinavis
 
 ### Show the up-arrow tile only in the Itinavis style
 
-**CHECKING**
+**DONE**
 
 The tile for navigating to the parent folder currently takes the first slot in every style. Keep it for keyboard navigation only in the **Itinavis** style. In **File Explorer**, **Finder** and **Places**, remove the tile from the icon grid and gallery strip. The first file or folder should take its place. Keep the navigation buttons and keyboard shortcuts for going up one level.
 
