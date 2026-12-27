@@ -267,11 +267,11 @@ Itinavis already checks for stable releases. After the Itinavis website launches
 
 ### Signature checks before publication
 
-**CHECKING**
+**DONE**
 
 - [x] Release host - `uv run packaging/distribute.py verify v0.5.0` on `526a65d` reported `4 update signatures`. SHA-256 matched all eight GitHub assets. All four published signatures passed `--signed-packages` verification.
 - [x] In the test, `publish` downloaded the draft and stopped on a corrupt signature. With valid signatures, publication followed verification.
-- [ ] Release host - at the next release, check the `publish` log for `Verified 4 update signatures and matched all 8 GitHub draft files` before publication. GitHub Actions skipped both v0.5.0 and v0.5.1. No local publication log was available.
+- [x] Release host - on Windows, `publish v0.6.4` (`6ddbf33`) logged `Verified 4 update signatures and matched all 8 GitHub draft files` before publication. The SHA-256 digests of all four published packages matched the local builds.
 
 ### Pinch to zoom in a terminal on Windows
 
