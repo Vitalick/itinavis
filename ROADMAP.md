@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Pane layout during file preview | [0.6.4](#064---pane-layout-during-file-preview) |
+| 0.6.x | File and terminal tab previews | [0.6.4](#064---file-and-terminal-tab-previews) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -16,13 +16,19 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 [Possible issues](#possible-issues)
 
-## 0.6.4 - Pane layout during file preview
+## 0.6.4 - File and terminal tab previews
 
 ### Keep pane numbers stable when a preview opens
 
 When a preview covers other panes, the numbers on the handles beside the tabs can change even though the workspace still uses the original numbers. Keep each pane's original number while the preview is open and after it closes, even if the preview moves or resizes the pane. Keep the numbers of covered panes reserved.
 
 **Verification.** Arrange four panes in two rows, with 1 and 2 above 3 and 4. In pane 1, press **F3** on a file so the preview covers the right column. The left column should still show 1 and 3. Close the preview and check that all four panes show their original numbers.
+
+### Show live previews only for background terminal tabs
+
+Hovering over a background terminal tab can leave a blank area in the tooltip even when the terminal has visible output. Show the terminal screen there and update it as new output arrives. For the active tab in each pane and for locked terminals, keep the text tooltip without reserving space for a thumbnail.
+
+**Verification.** Open two terminal tabs in one pane. Start a command that prints new lines periodically in the first tab, switch to the second and hover over the first. The thumbnail should show new lines without moving focus, changing command recipients or clearing the unread indicator. Switch back to the first tab and hover over it again. Only the text should appear, with no empty space below it.
 
 ## 0.7.0 - Docker in the file manager
 
