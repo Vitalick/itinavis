@@ -6,7 +6,6 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Panes and tabs | [0.6.4](#064---panes-and-tabs) **DONE** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -15,62 +14,6 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
-
-## 0.6.4 - Panes and tabs
-
-**DONE**
-
-### Keep pane numbers stable when a preview opens
-
-**DONE**
-
-When a preview covers other panes, the numbers on the handles beside the tabs can change even though the workspace still uses the original numbers. Keep each pane's original number while the preview is open and after it closes, even if the preview moves or resizes the pane. Keep the numbers of covered panes reserved.
-
-**Verification.** Arrange four panes in two rows, with 1 and 2 above 3 and 4. In pane 1, press **F3** on a file so the preview covers the right column. The left column should still show 1 and 3. Close the preview and check that all four panes show their original numbers.
-
-### Show live previews only for background terminal tabs
-
-**DONE**
-
-Hovering over a background terminal tab can leave a blank area in the tooltip even when the terminal has visible output. Show the terminal screen there and update it as new output arrives. For the active tab in each pane and for locked terminals, keep the text tooltip without reserving space for a thumbnail.
-
-**Verification.** Open two terminal tabs in one pane. Start a command that prints new lines periodically in the first tab, switch to the second and hover over the first. The thumbnail should show new lines without moving focus, changing command recipients or clearing the unread indicator. Switch back to the first tab and hover over it again. Only the text should appear, with no empty space below it.
-
-### Switch the bottom command bar with the active tab
-
-**DONE**
-
-After switching from a terminal to a file tab, the bottom bar can still show **Recipients** and the terminal input field. When a file tab becomes active, immediately show its current folder, command field and actions, even if a terminal remains open in another pane. On a local file tab, the menu should include **Open terminal here**, **Choose shell and layout**, **Copy path** and **Clear command history for this tab**.
-
-**Verification.** Select recipients in a terminal, leave a draft and switch to a local file tab. Check that **Copy path** copies the current folder and that a command entered in the file tab runs in that folder without reaching the selected terminals. Switch back to the terminal. The **Recipients** control, selection and terminal draft should be intact.
-
-### Move a single-pane window by the pane handle
-
-**DONE**
-
-When a window has just one pane, dragging its numbered handle outside all Itinavis windows can leave the original window in place and show a second one. Move the window itself, just as when dragging its only tab. This should also work when the only pane contains multiple tabs. Keep the ability to drop the pane into another window. If other panes remain in the source window, keep detaching the dragged pane into a new window when dropped outside.
-
-**Verification.** Detach a tab into a new window and drag its only pane by the numbered handle. The window count should stay the same throughout the drag and after release. Add a second tab to the same pane and repeat. Press **Esc** during a drag and check that the window returns to its original position with the tab order and active tab intact.
-
-- [x] Windows - 0.6.4, native mouse capture and window movement passed with one and two tabs. The window count stayed fixed, Esc restored the position, docking transferred the tabs and detaching a pane from a split window still worked.
-- [x] Linux - 0.6.4, all three native drag tests passed under X11 in Docker. Pointer capture held while the original window moved, Esc restored it and cross-window drops and pane detachment worked.
-- [x] macOS - 0.6.4, native AppKit tests passed with the tab strip at the top and bottom. With one or two tabs, the original window followed the pointer without drifting during a pause. Esc restored its position. Docking preserved tab order and the active tab. A pane could still detach from a split window.
-
-### Show terminal contents while dragging a tab or pane
-
-**DONE**
-
-When a terminal tab or a pane with an active terminal moves outside all Itinavis windows, the window under the pointer can show a blank area. Show the terminal's current screen there while the mouse button is down. Keep the lock screen visible for locked sessions. Check whether the blank area and the missing thumbnail on hover over a background tab share a cause.
-
-**Verification.** Open two panes with several tabs in one of them. Print a recognizable line in a terminal in that pane. Drag its tab outside the window, check that the line is visible before releasing the mouse button and press **Esc**. With the terminal active, drag the whole pane by its handle. Check that the line is visible both during and after the move and that the same session still responds.
-
-### Show the up-arrow tile only in the Itinavis style
-
-**DONE**
-
-The tile for navigating to the parent folder currently takes the first slot in every style. Keep it for keyboard navigation only in the **Itinavis** style. In **File Explorer**, **Finder** and **Places**, remove the tile from the icon grid and gallery strip. The first file or folder should take its place. Keep the navigation buttons and keyboard shortcuts for going up one level.
-
-**Verification.** In a subfolder, use the **Itinavis** style, move the cursor to the up-arrow tile and switch styles. The cursor should no longer be on the hidden tile. Check that the first visible item can be selected and opened with the keyboard.
 
 ## 0.7.0 - Docker in the file manager
 
