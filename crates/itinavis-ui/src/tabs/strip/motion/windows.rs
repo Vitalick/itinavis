@@ -94,6 +94,27 @@ fn native_window(win: &Window) -> Option<HWND> {
 mod grip;
 
 impl WindowMotion for Desktop {
+    #[cfg(test)]
+    fn expose_receiver(win: &Window) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOMOVE};
+        let hwnd = native_window(win).unwrap();
+        // SAFETY: raise only the temporary test window without activating it.
+        unsafe {
+            assert_ne!(
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE
+                ),
+                0
+            );
+        }
+    }
+
     fn pane_handle(handle: gpui_kit::Stateful<Div>) -> gpui_kit::Stateful<Div> {
         handle
             .on_hover(|over, _, cx| {

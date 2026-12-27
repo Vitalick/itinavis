@@ -5,7 +5,7 @@ use super::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, QuitMode, Settings, Target, Window,
     WindowBounds, Workspace, application, point, px, size,
 };
-use crate::tabs::strip::motion::PointerGrab;
+use crate::tabs::strip::motion::{PointerGrab, expose_receiver};
 use gpui_kit::test::TestWindowExt;
 use std::{sync::mpsc, time::Duration};
 
@@ -242,6 +242,7 @@ async fn return_last_tab(
     settle(cx).await;
     let (target, end, original) = cx
         .update_window(source, |_, win, cx| {
+            expose_receiver(win);
             win.render_frame(cx);
             let last = win.find(("tab", c)).bounds();
             let cursor = win.bounds().origin + last.center();
@@ -447,6 +448,7 @@ fn drag_pane(detach: bool) {
                 settle(cx).await;
                 let edge = cx
                     .update_window(target, |_, win, cx| {
+                        expose_receiver(win);
                         win.render_frame(cx);
                         let pane = b.read(cx).window_areas.bounds(0).unwrap();
                         win.bounds().origin + point(pane.left() + px(40.), pane.center().y)
@@ -552,7 +554,13 @@ fn drag_pane(detach: bool) {
                                 assert!(pane.marked.contains(&pane.tabs[0]));
                             });
                             verify_moved_shell(other, shell.as_ref(), cx).await;
-                            for handle in [other, target, source] {
+                            return_detached_pane(cx, source, &a, other).await;
+                            cx.update(|cx| {
+                                let w = a.read(cx);
+                                assert_eq!(w.files[&w.active].pane.entity_id(), second);
+                                assert_eq!(w.files[&w.active].shell, shell);
+                            });
+                            for handle in [target, source] {
                                 cx.update_window(handle, |_, win, _| win.remove_window())
                                     .unwrap();
                             }
@@ -619,6 +627,84 @@ fn drag_pane(detach: bool) {
             .detach();
         });
     receive.try_recv().expect("native pane drag did not finish");
+}
+
+async fn return_detached_pane(
+    cx: &mut AsyncApp,
+    original: gpui_kit::AnyWindowHandle,
+    workspace: &gpui_kit::Entity<Workspace>,
+    detached: gpui_kit::AnyWindowHandle,
+) {
+    let (origin, group, pane) = cx
+        .update_window(original, |_, win, cx| {
+            expose_receiver(win);
+            let w = workspace.read(cx);
+            let group = w.group(w.active);
+            (
+                win.bounds().origin,
+                group,
+                w.window_areas.bounds(group).unwrap(),
+            )
+        })
+        .unwrap();
+    let capture = cx
+        .update_window(detached, |_, win, cx| {
+            let w = Target::for_handle(detached, cx)
+                .unwrap()
+                .owner
+                .upgrade()
+                .unwrap();
+            let group = w.read(cx).group(w.read(cx).active);
+            let grip = win.find(("grip", group)).bounds().center();
+            press(win, grip, cx)
+        })
+        .unwrap();
+    let bottom = point(pane.center().x, pane.bottom() - px(48.));
+    for p in [
+        pane.center(),
+        point(pane.left() + px(40.), pane.center().y),
+        bottom,
+    ] {
+        cx.update_window(detached, |_, win, cx| {
+            drag(win, origin + p - win.bounds().origin, cx);
+            capture.assert_concealed(true);
+        })
+        .unwrap();
+        settle(cx).await;
+        cx.update_window(original, |_, win, cx| {
+            // Do not force a frame. Only the captured window gets pointer events.
+            let preview = win.find("pane-drag-preview").bounds();
+            assert!(
+                (preview.left() - p.x).abs() < px(16.),
+                "{preview:?} at {p:?}"
+            );
+            assert!(
+                (preview.top() - p.y).abs() < px(16.),
+                "{preview:?} at {p:?}"
+            );
+            assert_eq!(workspace.read(cx).files.len(), 1);
+            assert!(cx.has_active_drag());
+        })
+        .unwrap();
+    }
+    cx.update_window(detached, |_, win, cx| {
+        release(win, origin + bottom - win.bounds().origin, cx);
+    })
+    .unwrap();
+    drop(capture);
+    settle(cx).await;
+    cx.update_window(original, |_, win, cx| {
+        assert!(win.try_find("pane-drag-preview").is_none());
+        let w = workspace.read(cx);
+        assert_eq!(w.groups.len(), 2);
+        let returned = w.group(w.active);
+        assert_eq!(w.groups[&returned].tabs.len(), 3);
+        assert!(
+            w.window_areas.bounds(returned).unwrap().top()
+                >= w.window_areas.bounds(group).unwrap().bottom()
+        );
+    })
+    .unwrap();
 }
 
 fn check_preview(win: &Window, bottom: bool, pointer: Point<Pixels>) {

@@ -22,13 +22,15 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ### Keep dragging a pane when it returns to the original window
 
-**IN PROGRESS**
+**DONE**
 
 When users drag a pane back from a separate window, the drag stalls as the pointer enters the original window. To choose another drop target, users have to release the mouse button and grab the numbered handle again. Highlight the drop target under the pointer as it moves. Place the pane only when the user releases the button.
 
 **Verification.** Detach one of several panes into a separate window. Drag its numbered handle back into the original window. Without releasing the mouse button, move the pointer from the center of a remaining pane to its left edge and then to its bottom edge. Release at the bottom edge. The pane should dock below it.
 
 ### Open context menus with the Menu key
+
+**IN PROGRESS**
 
 The dedicated context menu key (`Menu`) does nothing on files and other items. Pressing `Menu` should open the focused item's context menu wherever one is available. In file panes, respect the current selection and the setting for system or Itinavis menus. Preserve **Shift+F10** and mouse controls.
 

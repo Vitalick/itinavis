@@ -694,6 +694,7 @@ To give a pane its own window, start with at least two panes. Select the tab you
 1. Point at the pane number or the dots next to it. The open hand closes when you start dragging.
 2. Drag clear of all Itinavis windows. A full window follows the pointer. Move back over a window to see the miniature tabs again.
 3. Release outside. Check that the new window contains one pane with the same active tab, tab order and selection. Press **Esc** before releasing to cancel.
+4. To return the pane, drag its number back into the original window. Keep holding the button and move from the center to an edge. The highlight follows the pointer. Release at the bottom edge to dock the pane below the other one.
 
 To move a whole pane between windows, start with a folder tab and a connected terminal in the same pane.
 

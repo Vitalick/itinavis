@@ -32,10 +32,17 @@ impl DockDrag {
         {
             drag.foreign_receivers.borrow_mut().clear();
         }
+        let origin = drag.origin;
+        // The source has pointer capture. The receiving window draws the
+        // badge in its own overlay, independently of the workspace below it.
+        cx.notify(drag.badge.entity_id());
         if old.is_some() != next.is_some()
-            && let Some(source) = Target::for_handle(drag.origin, cx)
+            && let Some(source) = Target::for_handle(origin, cx)
         {
             cx.notify(source.owner.entity_id());
+        }
+        if old.map(|t| (t.handle, t.insertion)) == next.map(|t| (t.handle, t.insertion)) {
+            return;
         }
         for window in old.into_iter().chain(next) {
             if let Some(target) = Target::for_handle(window.handle, cx) {

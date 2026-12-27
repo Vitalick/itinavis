@@ -21,6 +21,9 @@ pub(in crate::tabs) use linux::PointerGrab;
 pub(in crate::tabs) use windows::PointerGrab;
 
 trait WindowMotion: Default {
+    #[cfg(all(test, any(windows, target_os = "linux")))]
+    fn expose_receiver(_win: &Window) {}
+
     fn place(&self, win: &Window, origin: Point<Pixels>);
 
     fn pane_handle(handle: gpui_kit::Stateful<Div>) -> gpui_kit::Stateful<Div> {
@@ -51,6 +54,11 @@ trait WindowMotion: Default {
     }
 
     fn set_over_target(&mut self, _over: bool) {}
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+pub(in crate::tabs) fn expose_receiver(win: &Window) {
+    Desktop::expose_receiver(win);
 }
 
 pub(super) fn pane_handle(handle: gpui_kit::Stateful<Div>) -> gpui_kit::Stateful<Div> {
