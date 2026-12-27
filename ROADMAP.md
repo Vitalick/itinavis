@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Panes and tabs | [0.6.4](#064---panes-and-tabs) **IN PROGRESS** |
+| 0.6.x | Panes and tabs | [0.6.4](#064---panes-and-tabs) **CHECKING** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.4 - Panes and tabs
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Keep pane numbers stable when a preview opens
 
@@ -38,7 +38,7 @@ Hovering over a background terminal tab can leave a blank area in the tooltip ev
 
 ### Switch the bottom command bar with the active tab
 
-**CHECKING**
+**DONE**
 
 After switching from a terminal to a file tab, the bottom bar can still show **Recipients** and the terminal input field. When a file tab becomes active, immediately show its current folder, command field and actions, even if a terminal remains open in another pane. On a local file tab, the menu should include **Open terminal here**, **Choose shell and layout**, **Copy path** and **Clear command history for this tab**.
 
@@ -65,6 +65,8 @@ When a terminal tab or a pane with an active terminal moves outside all Itinavis
 **Verification.** Open two panes with several tabs in one of them. Print a recognizable line in a terminal in that pane. Drag its tab outside the window, check that the line is visible before releasing the mouse button and press **Esc**. With the terminal active, drag the whole pane by its handle. Check that the line is visible both during and after the move and that the same session still responds.
 
 ### Show the up-arrow tile only in the Itinavis style
+
+**CHECKING**
 
 The tile for navigating to the parent folder currently takes the first slot in every style. Keep it for keyboard navigation only in the **Itinavis** style. In **File Explorer**, **Finder** and **Places**, remove the tile from the icon grid and gallery strip. The first file or folder should take its place. Keep the navigation buttons and keyboard shortcuts for going up one level.
 

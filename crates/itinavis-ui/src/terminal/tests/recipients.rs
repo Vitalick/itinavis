@@ -250,6 +250,138 @@ async fn previewing_a_terminal_keeps_the_pty_and_recipient_until_drop(cx: &mut T
 }
 
 #[gpui_kit::test]
+async fn file_command_bar_uses_its_folder_and_preserves_terminal_recipients(
+    cx: &mut TestAppContext,
+) {
+    crate::settings::write_json(
+        &crate::settings::config_file("terminal-commands.json").unwrap(),
+        &serde_json::json!({"Local":"echo saved>saved.txt"}),
+    )
+    .unwrap();
+    let tabs = Terminals::open(cx).await;
+    tabs.split_right(cx, 2);
+    let path = tabs._dir.path().join("working folder");
+    cx.simulate_window_resize(tabs.window, size(px(1800.), px(840.)));
+    std::fs::create_dir(&path).unwrap();
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.create_tab(
+                0,
+                Some(Location {
+                    source: Arc::new(LocalFiles),
+                    path: path.clone(),
+                }),
+                win,
+                cx,
+            );
+        });
+    });
+    let file = cx.update(|cx| tabs.workspace.read(cx).active);
+    tabs.act(cx, |win, cx| {
+        // An explicit request on a file tab must end when we switch tabs.
+        win.press("ctrl-shift-m", cx);
+    });
+    tabs.act(cx, |win, cx| {
+        assert!(win.find("command-recipients").visible());
+        win.press("escape", cx);
+        win.click(("tab", 0usize), cx);
+    });
+    tabs.toggle_checks(cx, &[1, 2]);
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.input("terminal draft", cx);
+        win.click(("tab", file), cx);
+    });
+    for right in [false, true] {
+        tabs.act(cx, |win, cx| {
+            assert!(win.try_find("terminal-command").is_none());
+            assert!(win.try_find("command-audience").is_none());
+            assert_eq!(win.find(("cwd", file)).label(), path.to_str());
+            if right {
+                win.right_click(("local-command", file), cx);
+            } else {
+                win.click(("cwd", file), cx);
+            }
+        });
+        tabs.act(cx, |win, cx| {
+            let menu = win.within("popup-menu");
+            for key in [
+                "terminal.directory.here",
+                "terminal.local.options",
+                "properties.copy_path",
+                "command.history_clear",
+            ] {
+                assert!(menu.find_by_label(&itinavis::label(key)).visible());
+            }
+            win.click(("command-copy-path", file), cx);
+        });
+        cx.update(|cx| {
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                path.to_str()
+            )
+        });
+    }
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    });
+    tabs.act(cx, |win, cx| win.double_click("saved-command-Local", cx));
+    assert_eq!(
+        std::fs::read_to_string(path.join("saved.txt"))
+            .unwrap()
+            .trim(),
+        "saved"
+    );
+    tabs.act(cx, |win, cx| win.right_click("saved-command-Local", cx));
+    tabs.act(cx, |win, cx| {
+        let mut menu = win.within("popup-menu");
+        let insert = menu.find_by_label(&itinavis::label("snippet.insert"));
+        menu.click(insert.path().last().unwrap().clone(), cx);
+    });
+    tabs.act(cx, |win, cx| {
+        assert_eq!(
+            win.find(tabs.workspace.read(cx).command_input_id(file))
+                .value(),
+            Some("echo saved>saved.txt")
+        );
+        win.press("ctrl-down", cx);
+        win.press(crate::tests::SELECT_ALL_TEXT, cx);
+        win.input("echo local>result.txt", cx);
+        win.press("enter", cx);
+    });
+    assert_eq!(
+        std::fs::read_to_string(path.join("result.txt"))
+            .unwrap()
+            .trim(),
+        "local"
+    );
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    tabs.act(cx, |win, cx| win.click(("tab", 0usize), cx));
+    tabs.act(cx, |win, cx| {
+        assert_eq!(tabs.workspace.read(cx).active, 0);
+        win.click("command-targets", cx);
+        for id in 0usize..3 {
+            assert_eq!(win.find(("destination", id)).checked(), Some(id != 0));
+        }
+        win.press("escape", cx);
+    });
+    tabs.act(cx, |win, cx| {
+        assert!(win.find("command-audience").visible());
+        win.click("terminal-command", cx);
+        win.press("enter", cx);
+    });
+    for id in [1, 2] {
+        assert_eq!(tabs.receivers[id].try_recv().unwrap(), b"terminal draft\r");
+    }
+    assert!(tabs.receivers[0].is_empty());
+}
+
+#[gpui_kit::test]
 async fn renaming_a_recipient_updates_the_command_bar(cx: &mut TestAppContext) {
     let tabs = Terminals::open(cx).await;
     tabs.act(cx, |win, cx| win.double_click(("tab", 0usize), cx));

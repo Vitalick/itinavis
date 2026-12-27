@@ -85,7 +85,7 @@ impl Workspace {
         if !self.settings.command || self.files.is_empty() {
             return None;
         }
-        let input = if let Some(dispatch) = &self.command_dispatch {
+        let input = if let Some(dispatch) = self.visible_dispatch(cx) {
             let form = dispatch.read(cx);
             if form.active != self.active || form.direct || form.sending() || !form.valid_draft(cx)
             {
@@ -106,7 +106,7 @@ impl Workspace {
             input.replace(text.to_owned(), win, cx);
             input.focus(win, cx);
         });
-        if let Some(dispatch) = &self.command_dispatch {
+        if let Some(dispatch) = self.visible_dispatch(cx) {
             dispatch.update(cx, |form, cx| {
                 form.picker = false;
                 cx.notify();

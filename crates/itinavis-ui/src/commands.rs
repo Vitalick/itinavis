@@ -510,9 +510,7 @@ impl Workspace {
         if self.sending_commands(cx) {
             return;
         }
-        if self.command_dispatch.take().is_some() {
-            cx.notify();
-        }
+        self.hide_recipient_bar(cx);
         if let Some(line) = self.file_command(self.active, cx) {
             line.input.update(cx, |field, cx| field.focus(win, cx));
         }
@@ -827,7 +825,6 @@ impl Workspace {
         if let Some(session) = self.files[&id].session.as_ref() {
             path = format!("{} · {path}", session.name);
         }
-        let available = self.has_command_targets(cx);
         let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
             let Some(owner) = context.upgrade() else {
                 return menu;
@@ -842,14 +839,7 @@ impl Workspace {
             .ghost()
             .w_full()
             .icon(assets::IconName::SquareTerminal)
-            .tooltip(format!(
-                "{path}\n{}",
-                label(if available {
-                    "command.dispatch.recipients"
-                } else {
-                    "command.history"
-                })
-            ))
+            .tooltip(format!("{path}\n{}", label("command.history")))
             .child(
                 div()
                     .id(("cwd", id))
@@ -861,16 +851,8 @@ impl Workspace {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .child(format!("{path} >")),
-            );
-        let title = if available {
-            title
-                .on_click(cx.listener(|w, _, win, cx| {
-                    w.show_recipients(Some(win.mouse_position().x), win, cx)
-                }))
-                .into_any_element()
-        } else {
-            title.dropdown_menu(menu.clone()).into_any_element()
-        };
+            )
+            .dropdown_menu(menu.clone());
         let editor = div()
             .id((
                 if remote {
@@ -964,18 +946,10 @@ impl Workspace {
                         owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
                     }),
             );
-        let row = command_strip(title, editor, actions).id(("command-bar", id));
-        if available {
-            row.on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|w, event: &MouseDownEvent, win, cx| {
-                    w.show_recipients(Some(event.position.x), win, cx)
-                }),
-            )
+        command_strip(title, editor, actions)
+            .id(("command-bar", id))
+            .context_menu(menu)
             .into_any_element()
-        } else {
-            row.context_menu(menu).into_any_element()
-        }
     }
 
     pub(super) fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {

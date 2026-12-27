@@ -1426,17 +1426,12 @@ async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
     act(cx, &|win, cx| {
         win.click(("local-command", 0usize), cx);
         win.input("local draft", cx);
-        win.right_click(("local-command", 0usize), cx);
+        win.press("cmd-shift-m", cx);
     });
     act(cx, &|win, cx| {
         assert!(!win.has_active_dialog(cx));
         assert!(win.try_find(("local-command", 0usize)).is_none());
         let popup = win.find("command-recipients").bounds();
-        let x = win.mouse_position().x;
-        assert!(
-            (popup.right() - x).abs() <= win.rem_size(),
-            "{popup:?} {x:?}"
-        );
         assert!(popup.bottom() <= win.find("command-footer").bounds().top());
         win.click(("group", 1usize), cx);
         win.render_frame(cx);

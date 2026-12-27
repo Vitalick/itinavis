@@ -372,7 +372,13 @@ To make the shared bar follow a single terminal again, start with direct input o
 
 ### Use the bar in file tabs
 
-In file tabs, click the path or right-click the bar to open its menu. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
+With the command bar visible, open a local folder and a terminal in separate tabs.
+
+1. In the terminal, choose **Recipients** and leave a draft in the field.
+2. Switch to the folder. Click the path or right-click the bar. **Copy path** copies the current folder. The menu also offers **Open terminal here**, **Choose shell and layout** and **Clear command history for this tab**.
+3. Enter a command in the file tab. It runs in that folder. Return to the terminal and check that the draft and recipients are unchanged.
+
+Use **Ctrl+Shift+M** (**⇧⌘M** on Mac) to open the recipient picker from a file tab. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
 
 [↑ Tasks](#tasks)
 

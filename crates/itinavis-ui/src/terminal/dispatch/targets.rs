@@ -282,6 +282,30 @@ impl Workspace {
         cx.notify();
     }
 
+    // Keep the terminal draft and selection alive between tabs. Only the
+    // visible command bar can receive saved commands or insertions.
+    pub(super) fn visible_dispatch(&self, cx: &App) -> Option<&Entity<Dispatch>> {
+        let form = self.command_dispatch.as_ref()?;
+        let bar = form.read(cx);
+        (bar.active == self.active
+            && !self.dispatch_blocked(cx)
+            && (self.files[&self.active].terminal_tab || bar.manual)
+            && !bar.targets.is_empty())
+        .then_some(form)
+    }
+
+    pub(crate) fn hide_recipient_bar(&self, cx: &mut App) {
+        if let Some(form) = &self.command_dispatch
+            && form.read(cx).manual
+        {
+            form.update(cx, |bar, cx| {
+                bar.manual = false;
+                bar.picker = false;
+                cx.notify();
+            });
+        }
+    }
+
     pub(crate) fn terminal_command_bar(
         &mut self,
         win: &mut Window,
@@ -291,7 +315,7 @@ impl Workspace {
         let blocked = self.dispatch_blocked(cx);
         // A linked terminal is a possible recipient, never a reason to replace
         // the folder's command field or its draft when the user changes sides.
-        let terminal = slot.shell.is_some();
+        let terminal = slot.terminal_tab;
         if let Some(form) = &self.command_dispatch {
             let bar = form.read(cx);
             let draft_owner = bar.targets.iter().find(|r| Some(r.id) == bar.current);
@@ -345,6 +369,7 @@ impl Workspace {
                     s.current = current;
                     if switched || blocked {
                         s.picker = false;
+                        s.manual = false;
                     }
                     cx.notify();
                 });
@@ -353,11 +378,7 @@ impl Workspace {
         if !blocked && self.command_dispatch.is_none() && terminal {
             self.command_dispatch = self.create_dispatch(false, win, cx);
         }
-        self.command_dispatch
-            .as_ref()
-            .filter(|form| {
-                !blocked && (terminal || form.read(cx).manual) && !form.read(cx).targets.is_empty()
-            })
+        self.visible_dispatch(cx)
             .cloned()
             .map(|form| form.into_any_element())
     }

@@ -41,6 +41,7 @@ impl Dispatch {
             .and_then(|owner| {
                 let w = owner.read(cx);
                 if w.active != self.active
+                    || (!self.manual && !w.files.get(&self.active)?.terminal_tab)
                     || w.command_dispatch
                         .as_ref()
                         .is_none_or(|bar| bar.entity_id() != cx.entity_id())

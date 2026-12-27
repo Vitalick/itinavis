@@ -102,6 +102,7 @@ impl Workspace {
         let targets = self.recipients(bar.current, cx);
         form.update(cx, |bar, cx| {
             bar.sync_targets(targets);
+            bar.manual |= !self.files[&self.active].terminal_tab;
             // Leave focus alone. Focusing a paused direct input field would
             // start forwarding the next keystroke.
             bar.picker = false;

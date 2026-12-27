@@ -64,7 +64,7 @@ impl Workspace {
         // An open prompt must not follow a reconnect or a changed set of recipients.
         let target = |w: &Workspace, cx: &App| {
             let pane = w.files.get(&w.active).map(|s| s.pane.entity_id());
-            let route = w.command_dispatch.as_ref().map(|form| {
+            let route = w.visible_dispatch(cx).map(|form| {
                 let bar = form.read(cx);
                 (
                     bar.input.entity_id(),
@@ -180,7 +180,7 @@ impl Workspace {
         if !self.settings.command || self.dispatch_blocked(cx) {
             return Err(UNAVAILABLE);
         }
-        let Some(form) = self.command_dispatch.clone() else {
+        let Some(form) = self.visible_dispatch(cx).cloned() else {
             let input = self.file_draft(cx).cloned().ok_or(UNAVAILABLE)?;
             if input.read(cx).is_composing() {
                 return Err(UNAVAILABLE);
