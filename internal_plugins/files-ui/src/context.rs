@@ -278,13 +278,19 @@ impl FilePane {
         }
     }
 
+    // Route ShowContextMenu through the trigger without giving it mouse focus.
+    // The current row is the list's active descendant and must not focus itself.
+    pub(super) fn cursor_menu_target(&self) -> Div {
+        div().absolute().track_focus(&self.cursor_menu)
+    }
+
     pub(super) fn folder_context(&self, body: impl IntoElement, cx: &Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let folder = self.folder.path.clone();
         let layer = div()
             .id("files-background")
             .when(self.current().is_none(), |d| {
-                d.track_focus(&self.cursor_menu)
+                d.child(self.cursor_menu_target())
             })
             .test_support()
             .size_full()

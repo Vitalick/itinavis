@@ -12,7 +12,7 @@ async fn linux_paste_and_insert(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn mac_command_paste(cx: &mut TestAppContext) {
+async fn mac_command_paste_and_context_menu(cx: &mut TestAppContext) {
     check(cx, OperatingSystem::Mac).await;
 }
 
@@ -90,6 +90,11 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
     });
     assert_eq!(received.try_recv().unwrap(), b"first\rsecond\r");
     closed(cx);
+    for key in ["menu", "shift-f10", "right-click"] {
+        paste(cx, key, "from menu");
+        assert_eq!(received.try_recv().unwrap(), b"from menu");
+        closed(cx);
+    }
     if os == OperatingSystem::Mac {
         return;
     }
@@ -101,11 +106,6 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
     closed(cx);
     if os != OperatingSystem::Windows {
         return;
-    }
-    for key in ["menu", "shift-f10", "right-click"] {
-        paste(cx, key, "from menu");
-        assert_eq!(received.try_recv().unwrap(), b"from menu");
-        closed(cx);
     }
     step(cx, &|_, cx| {
         shell.update(cx, |s, _| s.parser.process(b"\x1b[?2004h"))

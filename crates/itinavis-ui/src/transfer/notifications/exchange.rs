@@ -530,6 +530,7 @@ async fn context_copy_uses_all_marked_local_paths(cx: &mut TestAppContext) {
     let unmarked = from.path.join("other.txt");
     fs::write(&unmarked, b"other").unwrap();
     let (window, w) = workspace(cx, &from).await;
+    gpui_kit::VisualTestContext::from_window(window, cx).simulate_accessibility_activation();
     cx.update(|cx| {
         w.update(cx, |w, cx| {
             w.update_pane(cx, |p, cx| {
@@ -552,16 +553,29 @@ async fn context_copy_uses_all_marked_local_paths(cx: &mut TestAppContext) {
         .unwrap();
         cx.run_until_parked();
     }
+    let current = Arc::<Path>::from(paths[0].as_path());
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.is_a11y_active());
+        win.click(current.clone(), cx);
+        win.render_frame(cx);
+        win.right_click(current, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("popup-menu").is_some());
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
     for key in ["menu", "shift-f10"] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.click(Arc::<Path>::from(paths[0].as_path()), cx);
-            win.render_frame(cx);
-            let hover = win
-                .find(Arc::<Path>::from(unmarked.as_path()))
-                .bounds()
-                .center();
-            win.simulate_mouse_move(hover, cx);
+            assert!(win.try_find("popup-menu").is_none());
+            assert!(w.read(cx).focus.is_focused(win), "before {key}");
+            win.hover(Arc::<Path>::from(unmarked.as_path()), cx);
             win.press(key, cx);
         })
         .unwrap();

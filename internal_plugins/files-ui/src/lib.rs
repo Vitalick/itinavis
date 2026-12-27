@@ -1296,7 +1296,7 @@ impl FilePane {
             .role(Role::ListBoxOption)
             .aria_selected(marked || (selected && self.marked.is_empty()))
             .when(selected, |d| {
-                d.aria_active_descendant().track_focus(&self.cursor_menu)
+                d.aria_active_descendant().child(self.cursor_menu_target())
             })
             .when(marked, |d| {
                 d.aria_description(label("settings.style.marked_row"))

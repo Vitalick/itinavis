@@ -37,7 +37,9 @@ The dedicated context menu key (`Menu`) does nothing on files and other items. P
 **Verification.** Mark several files, keep focus on one of them and hover over an unmarked file. Press `Menu`. The menu should apply to the marked files without changing the selection. Also test a control with a context menu outside the file list.
 
 - [x] Windows - in 0.6.5, pressing `Menu` with two marked files and the pointer over a third opened the configured Explorer or Itinavis menu without changing the selection. The address field opened its editing menu.
-- [ ] macOS - AppKit handles the physical key separately. In 0.6.5, use an external keyboard with a `Menu` key. Focus one of two marked local files, hover over a third and press `Menu` with each menu setting. Check that the marks stay intact and the chosen menu opens. Focus the terminal and press `Menu` to open its own menu.
+- [x] macOS 26.3.1 (Apple Silicon) - in the 0.6.5 debug build with accessibility active, **Esc** closed the menu after a right-click on the current marked file. Arrow keys moved the cursor and both files stayed marked.
+- [x] macOS 26.3.1 - with two files marked and the pointer over a third, simulated `Menu` and **Shift+F10** opened the configured AppKit or Itinavis menu in 0.6.5. Both marks stayed intact. The local terminal opened its own menu.
+- [ ] macOS - only the built-in keyboard was available. To check how AppKit handles the physical `Menu` key in 0.6.5, connect an external keyboard with that key. Focus one of two marked local files, hover over a third and press `Menu` with each menu setting. Check that the marks stay intact and the chosen menu opens. Focus the terminal and press `Menu` to open its own menu.
 
 ## 0.7.0 - Docker in the file manager
 
