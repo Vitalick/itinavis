@@ -6,6 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
+| 0.6.x | Mouse and keyboard controls | [0.6.5](#065---pane-dragging-and-context-menus) |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -14,6 +15,20 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
+
+## 0.6.5 - Pane dragging and context menus
+
+### Keep dragging a pane when it returns to the original window
+
+When users drag a pane back from a separate window, the drag stalls as the pointer enters the original window. To choose another drop target, users have to release the mouse button and grab the numbered handle again. Highlight the drop target under the pointer as it moves. Place the pane only when the user releases the button.
+
+**Verification.** Detach one of several panes into a separate window. Drag its numbered handle back into the original window. Without releasing the mouse button, move the pointer from the center of a remaining pane to its left edge and then to its bottom edge. Release at the bottom edge. The pane should dock below it.
+
+### Open context menus with the Menu key
+
+The dedicated context menu key (`Menu`) does nothing on files and other items. Pressing `Menu` should open the focused item's context menu wherever one is available. In file panes, respect the current selection and the setting for system or Itinavis menus. Preserve **Shift+F10** and mouse controls.
+
+**Verification.** Mark several files, keep focus on one of them and hover over an unmarked file. Press `Menu`. The menu should apply to the marked files without changing the selection. Also test a control with a context menu outside the file list.
 
 ## 0.7.0 - Docker in the file manager
 
