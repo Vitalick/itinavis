@@ -150,7 +150,6 @@ server:
     remote: "Server folder"
     remote_error: "Enter an absolute server folder path starting with /."
     split: "Split right"
-    stays_open: "Stays open"
     tab: "New tab"
     target: "Destination"
     terminal: "Terminal"

@@ -200,16 +200,12 @@ async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
                 w.transfers.add_test_operation(&folder.source, "upload.zip");
                 w.transfers
                     .add_test_operation(&second_source.source, "another.zip");
-                let description = w.closing_details(&[first], cx);
-                assert!(
-                    description.contains("primary")
-                        && description.contains("linked")
-                        && description.contains("upload.zip"),
-                    "{description}"
-                );
-                assert!(
-                    !description.contains("unrelated") && !description.contains("another.zip"),
-                    "{description}"
+                let primary = format!("SFTP · {}", w.display_name(first, cx));
+                let linked = format!("SFTP · {}", w.display_name(duplicate, cx));
+                assert_eq!(w.closing_details(&[first], cx), primary);
+                assert_eq!(
+                    w.closing_details(&[duplicate, first], cx),
+                    format!("{linked}\n{primary}")
                 );
                 w.connect_dialog(win, cx);
                 (first, duplicate, other)

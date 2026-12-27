@@ -1479,7 +1479,7 @@ Open the shell directory in SFTP, then change the shell directory from the file 
 
 ### Open another session on the same connection
 
-Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
+Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. The confirmation lists only the tabs that will close. Transfers continue in the background while Itinavis is open.
 
 - Press **Ctrl+Shift+Enter** in the terminal (**⇧⌘↩** on macOS) to expand it or restore the previous layout without restarting the shell.
 - **Show in files** (Ctrl+Shift+H, **⇧⌘F** on Mac) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell.

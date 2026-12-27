@@ -431,6 +431,12 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
                 assert_eq!(w.terminal_target(shell, cx), Some(files));
                 assert_eq!(w.display_name(shell, cx), "One");
                 assert_eq!(w.display_name(files, cx), "One · /initial");
+                assert_eq!(w.closing_details(&[shell], cx), "SSH · One");
+                assert_eq!(w.closing_details(&[files], cx), "SFTP · One · /initial");
+                assert_eq!(
+                    w.closing_details(&[files, shell], cx),
+                    "SFTP · One · /initial\nSSH · One"
+                );
                 assert_eq!(w.tab_tooltip(shell, cx), "One\nuser@server:22");
                 assert_eq!(w.tab_tooltip(files, cx), "One\nuser@server:22\n/initial");
                 for (id, tag) in [(shell, "SSH"), (files, "SFTP")] {

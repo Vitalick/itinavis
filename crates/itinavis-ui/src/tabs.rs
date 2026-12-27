@@ -447,70 +447,26 @@ impl Workspace {
     }
 
     pub(crate) fn closing_details(&self, ids: &[TabId], cx: &App) -> String {
-        let mut lines = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for &id in ids {
-            let slot = &self.files[&id];
-            let folder = slot.pane.read(cx).folder();
-            let Some(live) = &slot.session else {
-                lines.push(if slot.shell.is_some() {
-                    self.display_name(id, cx)
-                } else {
-                    self.describe(folder, cx)
-                });
-                continue;
-            };
-            if !seen.insert(Arc::as_ptr(live)) {
-                continue;
-            }
-            lines.push(live.title.clone());
-            let mut elevated = Vec::new();
-            for (&tab, other) in self.files.iter().filter(|(_, slot)| slot.belongs_to(live)) {
-                let state = label(if ids.contains(&tab) {
-                    "tabs.close"
-                } else {
-                    "server.layout.stays_open"
-                });
-                let kind = if other.terminal_tab {
-                    label("server.layout.terminal")
-                } else if other.is_elevated(cx) {
-                    let folder = other.pane.read(cx).folder();
-                    if !elevated
-                        .iter()
-                        .any(|source| Arc::ptr_eq(source, &folder.source))
-                    {
-                        elevated.push(folder.source.clone());
-                    }
-                    self.describe(folder, cx)
-                } else {
-                    other
-                        .pane
-                        .read(cx)
-                        .folder()
-                        .path
-                        .to_string_lossy()
-                        .replace('\\', "/")
-                };
-                lines.push(format!(
-                    "  {state} · {} · {kind}",
-                    self.display_name(tab, cx)
-                ));
-            }
-            for source in live
-                .files
-                .get()
-                .map(|location| &location.source)
-                .into_iter()
-                .chain(&elevated)
-            {
-                let transfers = self.transfers.active_for(source);
-                if !transfers.is_empty() {
-                    lines.push(label("transfer.continues"));
-                    lines.extend(transfers);
+        ids.iter()
+            .map(|&id| {
+                let slot = &self.files[&id];
+                if slot.session.is_none() && slot.shell.is_none() {
+                    return self.describe(slot.pane.read(cx).folder(), cx);
                 }
-            }
-        }
-        lines.join("\n")
+                let name = self.display_name(id, cx);
+                if slot.session.is_some()
+                    && let Some(badge) = slot.tab_badge(cx)
+                {
+                    let tag = badge.tag;
+                    return match slot.privilege_marker(cx) {
+                        Some(marker) => format!("{marker} · {tag} · {name}"),
+                        None => format!("{tag} · {name}"),
+                    };
+                }
+                name
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     pub(super) fn close_tab_selection(
