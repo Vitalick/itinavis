@@ -189,7 +189,6 @@ pub(crate) struct Checkbox {
     accessibility_label: Option<SharedString>,
     checked: bool,
     mixed: bool,
-    tree_check: bool,
     disabled: bool,
     change: Option<Change<bool>>,
 }
@@ -202,7 +201,6 @@ impl Checkbox {
             accessibility_label: None,
             checked: false,
             mixed: false,
-            tree_check: false,
             disabled: false,
             change: None,
         }
@@ -217,10 +215,6 @@ impl Checkbox {
     }
     pub(crate) fn mixed(mut self, value: bool) -> Self {
         self.mixed = value;
-        self
-    }
-    pub(crate) fn tree_check(mut self) -> Self {
-        self.tree_check = true;
         self
     }
     pub(crate) fn checked(mut self, value: bool) -> Self {
@@ -241,11 +235,7 @@ impl Disableable for Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = win
-            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         base::Checkbox::new(self.id)
             .state(if self.mixed {
                 base::CheckboxState::Indeterminate
@@ -258,8 +248,6 @@ impl RenderOnce for Checkbox {
                 self.accessibility_label
                     .unwrap_or_else(|| self.name.clone()),
             )
-            .track_focus(&focus)
-            .tab_stop(true)
             .disabled(self.disabled)
             .when_some(self.change, |c, cb| {
                 c.on_change(move |state, _, win, cx| {
@@ -272,15 +260,10 @@ impl RenderOnce for Checkbox {
             .min_h(rems(1.35))
             .text_sm()
             .when(self.disabled, |c| c.opacity(0.55))
-            .when(self.tree_check, |c| {
-                c.rounded_sm()
-                    .border_1()
-                    .border_color(transparent_black())
-                    .focus_visible(|c| c.border_color(cx.theme().ring))
-            })
-            .when(!self.tree_check && focus.is_focused(win), |c| {
-                c.rounded_sm().bg(cx.theme().accent)
-            })
+            .rounded_sm()
+            .border_1()
+            .border_color(transparent_black())
+            .focus_visible(|c| c.border_color(cx.theme().ring))
             .child(if self.mixed {
                 indicator(false, false, cx)
                     .border_color(cx.theme().primary)

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Settings, remote::Live};
-use gpui_kit::VisualTestContext;
+use gpui_kit::{VisualTestContext, component::ActiveTheme};
 
 async fn sessions(
     cx: &mut TestAppContext,
@@ -222,7 +222,20 @@ async fn exit_tab_choice_does_not_weaken_batch_or_pinned_protection(cx: &mut Tes
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.click("dont-ask-again", cx);
+            let choice = win.find("dont-ask-again");
+            let row = choice.bounds().scale(win.scale_factor());
+            assert_eq!(choice.focused(), Some(true));
+            assert!(!win.painted_quads().iter().any(|q| {
+                q.bounds == row && q.background.as_solid() == Some(cx.theme().accent)
+            }));
+            win.press("tab", cx);
+            assert_eq!(win.find("cancel").focused(), Some(true));
+            win.press("shift-tab", cx);
+            assert_eq!(win.find("dont-ask-again").focused(), Some(true));
+            assert!(win.painted_quads().iter().any(|q| {
+                q.bounds == row && q.border_color == cx.theme().ring && q.border_widths.top.0 > 0.
+            }));
+            win.press("space", cx);
         })
         .unwrap();
         cx.run_until_parked();

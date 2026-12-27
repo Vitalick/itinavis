@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Mouse and keyboard controls | [0.6.5](#065---pane-dragging-and-context-menus) **CHECKING** |
+| 0.6.x | Mouse and keyboard controls | [0.6.5](#065---pane-dragging-and-context-menus) **IN PROGRESS** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.5 - Pane dragging and context menus
 
-**CHECKING**
+**IN PROGRESS**
 
 ### Keep dragging a pane when it returns to the original window
 
@@ -40,6 +40,18 @@ The dedicated context menu key (`Menu`) does nothing on files and other items. P
 - [x] macOS 26.3.1 (Apple Silicon) - in the 0.6.5 debug build with accessibility active, **Esc** closed the menu after a right-click on the current marked file. Arrow keys moved the cursor and both files stayed marked.
 - [x] macOS 26.3.1 - with two files marked and the pointer over a third, simulated `Menu` and **Shift+F10** opened the configured AppKit or Itinavis menu in 0.6.5. Both marks stayed intact. The local terminal opened its own menu.
 - [ ] macOS - only the built-in keyboard was available. To check how AppKit handles the physical `Menu` key in 0.6.5, connect an external keyboard with that key. Focus one of two marked local files, hover over a third and press `Menu` with each menu setting. Check that the marks stay intact and the chosen menu opens. Focus the terminal and press `Menu` to open its own menu.
+
+### Remove the gray highlight on confirmation options
+
+**DONE**
+
+When a confirmation dialog opens, keep the “Don’t ask again” option on the same background as the rest of the dialog. Keep keyboard focus visible and let users toggle the option with the keyboard or by clicking its label.
+
+### Clarify folder actions in terminals and remote connections
+
+**IN PROGRESS**
+
+Use distinct icons and clear labels or tooltips for opening the terminal’s folder in files, changing the terminal’s directory to match a file pane and showing both panes together. Keep the same meanings in local and SSH terminals and in SFTP panes. Preserve shortcuts and make the controls usable in narrow panes.
 
 ## 0.7.0 - Docker in the file manager
 

@@ -53,7 +53,7 @@ pub(crate) fn row(selected: bool, checkbox: Option<Checkbox>, cx: &App) -> Div {
         .rounded_sm()
         .px_1()
         .when(selected, |d| d.bg(cx.theme().list_active))
-        .children(checkbox.map(Checkbox::tree_check))
+        .children(checkbox)
 }
 
 pub(crate) enum Item {
