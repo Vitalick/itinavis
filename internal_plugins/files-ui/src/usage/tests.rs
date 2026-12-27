@@ -251,6 +251,21 @@ async fn space_dialog_preserves_zoom_and_selection_across_background_and_recheck
     action(cx, "size-map");
     assert_eq!(source.scans.load(Relaxed), 0);
     action(cx, "activity.current");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("space-row", 0usize), cx);
+        win.render_frame(cx);
+        win.press("shift-f10", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("popup-menu").is_some());
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
     action(cx, "row");
     let small = cx
         .update_window(window, |_, win, cx| {

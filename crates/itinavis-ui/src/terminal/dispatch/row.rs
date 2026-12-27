@@ -250,6 +250,13 @@ impl Render for Dispatch {
             .child(controls)
             .child(editor.flex_basis(rems(17.)))
             .id("terminal-command-bar")
+            .on_action(cx.listener(
+                |s, _: &gpui_kit::component::menu::ShowContextMenu, win, cx| {
+                    if !s.picker {
+                        s.toggle_picker(win, cx);
+                    }
+                },
+            ))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|s, event: &MouseDownEvent, win, cx| {

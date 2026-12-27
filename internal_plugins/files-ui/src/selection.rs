@@ -214,16 +214,48 @@ impl FilePane {
             return;
         }
         self.interrupt_navigation(cx);
-        if self.ready() && self.current().is_some() && !self.nested_map_selection() {
-            self.gestures.reset_range();
-            if Self::KEYBOARD_SYSTEM_MENU && self.use_system_menu() {
-                let path = self.current().map(|e| e.path.clone());
-                if self.system_menu(path.as_deref(), win, cx) {
+        if !self.ready() || self.nested_map_selection() {
+            return;
+        }
+        self.gestures.reset_range();
+        // Scrolling with the mouse can leave the keyboard cursor outside
+        // the virtual list. Paint its row before dispatching to its menu.
+        if let Some(entry) = self.current()
+            && self.context_menu_anchor().is_none()
+        {
+            let path = entry.path.clone();
+            let pane = cx.weak_entity();
+            let focus = win.focused(cx);
+            self.scroll_to_cursor();
+            cx.notify();
+            let show = move |win: &mut Window, cx: &mut App| {
+                if win.focused(cx) != focus {
                     return;
                 }
-            }
-            self.cursor_menu.dispatch_action(&ShowContextMenu, win, cx);
+                let _ = pane.update(cx, |p, cx| {
+                    if p.ready()
+                        && !p.nested_map_selection()
+                        && p.current().is_some_and(|e| e.path == path)
+                    {
+                        p.show_cursor_menu(win, cx);
+                    }
+                });
+            };
+            // GPUI runs frame callbacks before drawing the newly visible rows.
+            win.on_next_frame(move |win, _| win.on_next_frame(show));
+            return;
         }
+        self.show_cursor_menu(win, cx);
+    }
+
+    fn show_cursor_menu(&self, win: &mut Window, cx: &mut Context<Self>) {
+        // The background trigger handles the folder menu itself.
+        if let Some(entry) = self.current()
+            && self.system_menu(Some(&entry.path), win, cx)
+        {
+            return;
+        }
+        self.cursor_menu.dispatch_action(&ShowContextMenu, win, cx);
     }
 
     pub(super) fn start_right(
@@ -249,10 +281,7 @@ impl FilePane {
             let _ = pane.update_in(cx, |p, win, cx| {
                 p.gestures.reset_range();
                 cx.notify();
-                if p.ready()
-                    && p.current().is_some_and(|e| e.path == path)
-                    && !p.system_menu(Some(&path), win, cx)
-                {
+                if p.ready() && p.current().is_some_and(|e| e.path == path) {
                     p.open_context(win, cx);
                 }
             });

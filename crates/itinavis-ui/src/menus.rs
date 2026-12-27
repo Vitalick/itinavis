@@ -9,6 +9,8 @@ use itinavis_plugins::{Plugin, enabled};
 use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 mod bars;
+mod context;
+pub(super) use context::bind_context_menu;
 mod desktop;
 mod dialogs;
 mod layout;

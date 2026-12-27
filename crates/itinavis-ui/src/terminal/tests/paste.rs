@@ -36,13 +36,13 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
         step(cx, &|win, cx| {
             assert!(shell.read(cx).focus.is_focused(win), "before {shortcut}");
             cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-            if shortcut == "menu" {
+            if shortcut == "right-click" {
                 win.right_click("terminal-screen", cx);
             } else {
                 win.press(shortcut, cx);
             }
         });
-        if shortcut == "menu" {
+        if matches!(shortcut, "menu" | "right-click" | "shift-f10") {
             step(cx, &|win, cx| {
                 let badge = if cfg!(target_os = "macos") {
                     "shortcut-Ctrl+V"
@@ -102,13 +102,15 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
     if os != OperatingSystem::Windows {
         return;
     }
-    paste(cx, "menu", "from menu");
-    assert_eq!(received.try_recv().unwrap(), b"from menu");
-    closed(cx);
+    for key in ["menu", "shift-f10", "right-click"] {
+        paste(cx, key, "from menu");
+        assert_eq!(received.try_recv().unwrap(), b"from menu");
+        closed(cx);
+    }
     step(cx, &|_, cx| {
         shell.update(cx, |s, _| s.parser.process(b"\x1b[?2004h"))
     });
-    paste(cx, "menu", "replace\nme");
+    paste(cx, "right-click", "replace\nme");
     check_dialog(cx);
     step(cx, &|win, cx| win.click("paste-editor", cx));
     step(cx, &|win, cx| win.press(crate::tests::SELECT_ALL_TEXT, cx));
@@ -128,7 +130,7 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
         "\x1b[200~edited\nтекст\x1b[201~".as_bytes()
     );
     closed(cx);
-    paste(cx, "menu", "do not\nsend");
+    paste(cx, "right-click", "do not\nsend");
     check_dialog(cx);
     step(cx, &|win, cx| win.click("cancel", cx));
     closed(cx);

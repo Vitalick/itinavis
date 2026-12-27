@@ -109,6 +109,24 @@ impl Search {
         cx.stop_propagation();
     }
 
+    fn result_key(&mut self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers != Modifiers::default() {
+            return;
+        }
+        let Some(i) = self.cursor.or_else(|| self.first_result()) else {
+            return;
+        };
+        match event.keystroke.key.as_str() {
+            "enter" => self.reveal(i, win, cx),
+            "up" | "down" => {
+                self.cursor = Some(i);
+                self.step(event.keystroke.key == "up", cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
     fn update_results(&mut self, cx: &mut Context<Self>) {
         if let Some(v) = &mut self.result_view {
             let result = rows(
@@ -377,6 +395,13 @@ impl Search {
                             .cursor_pointer()
                             .border_l_2()
                             .border_color(cx.theme().transparent)
+                            // Keep one tab stop in the virtual list. An input
+                            // that still owns focus keeps its own editing menu.
+                            .when(selected || (row == 0 && s.cursor.is_none()), |d| {
+                                d.track_focus(&s.result_focus)
+                                    .focus_visible(|d| d.border_color(cx.theme().ring))
+                                    .on_key_down(cx.listener(Self::result_key))
+                            })
                             .when(selected, |d| {
                                 d.bg(cx.theme().list_active)
                                     .border_color(cx.theme().list_active_border)

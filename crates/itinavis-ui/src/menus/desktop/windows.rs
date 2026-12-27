@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(test)]
+mod context_test;
+
 pub(in crate::menus) struct NativeMenu;
 impl DesktopMenu for NativeMenu {
     fn shortcut(item: Item) -> Option<&'static str> {

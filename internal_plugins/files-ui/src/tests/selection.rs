@@ -122,6 +122,64 @@ async fn right_click_opens_item_or_background_actions_in_both_modes(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn keyboard_menu_reveals_the_file_cursor_after_scrolling_away(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    for i in 0..50 {
+        std::fs::write(temp.path().join(format!("{i:02}.txt")), b"test").unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let options = PaneOptions {
+        system_context_menu: false,
+        ..Default::default()
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, options, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(620.), px(480.)));
+    cx.run_until_parked();
+    let path = temp.path().join("00.txt");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(Arc::<Path>::from(path.as_path()), cx);
+        win.render_frame(cx);
+        pane.read(cx)
+            .scroll
+            .scroll_to_item(45, gpui_kit::ScrollStrategy::Top);
+        win.render_frame(cx);
+        assert!(pane.read(cx).context_menu_anchor().is_none());
+        assert!(win.try_find(Arc::<Path>::from(path.as_path())).is_none());
+        pane.update(cx, |p, cx| p.open_context(win, cx));
+        win.simulate_next_frame(cx);
+        win.render_frame(cx);
+    })
+    .unwrap();
+    for _ in 0..2 {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.simulate_next_frame(cx);
+            win.render_frame(cx);
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, win, cx| {
+        assert_eq!(pane.read(cx).current().unwrap().path, path);
+        assert!(pane.read(cx).context_menu_anchor().is_some());
+        assert!(win.try_find("popup-menu").is_some());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn right_click_measures_a_newly_marked_local_folder(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("Documents");

@@ -321,6 +321,15 @@ impl FilePane {
         if !Self::SPECIAL_MENUS && !matches!(target, DriveTarget::Volume(_)) {
             return row;
         }
+        let keyboard_owner = owner.clone();
+        let keyboard_target = target.clone();
+        row.interactivity().on_action(
+            move |_: &gpui_kit::component::menu::ShowContextMenu, win, cx| {
+                let _ = keyboard_owner.update(cx, |pane, cx| {
+                    pane.open_drive_menu(&keyboard_target, win, cx)
+                });
+            },
+        );
         // Wait for a complete secondary click on the same element. Opening
         // a native menu on press lets the triggering release dismiss it.
         row.interactivity().on_aux_click(move |event, win, cx| {

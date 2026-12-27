@@ -727,6 +727,13 @@ impl Workspace {
         });
         command_strip(title, editor, actions)
             .id("offline-command-bar")
+            .on_action(cx.listener(
+                move |w, _: &gpui_kit::component::menu::ShowContextMenu, win, cx| {
+                    if available {
+                        w.show_recipients(None, win, cx)
+                    }
+                },
+            ))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |w, _, win, cx| {

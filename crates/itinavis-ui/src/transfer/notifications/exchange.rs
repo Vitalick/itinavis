@@ -527,7 +527,22 @@ async fn context_copy_uses_all_marked_local_paths(cx: &mut TestAppContext) {
     for path in &paths {
         fs::write(path, b"example").unwrap();
     }
-    let (window, _w) = workspace(cx, &from).await;
+    let unmarked = from.path.join("other.txt");
+    fs::write(&unmarked, b"other").unwrap();
+    let (window, w) = workspace(cx, &from).await;
+    cx.update(|cx| {
+        w.update(cx, |w, cx| {
+            w.update_pane(cx, |p, cx| {
+                p.set_options(
+                    itinavis_files_ui::PaneOptions {
+                        system_context_menu: false,
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            });
+        });
+    });
     for path in &paths {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -537,23 +552,39 @@ async fn context_copy_uses_all_marked_local_paths(cx: &mut TestAppContext) {
         .unwrap();
         cx.run_until_parked();
     }
-    cx.update_window(window, |_, win, cx| win.press("shift-f10", cx))
+    for key in ["menu", "shift-f10"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(Arc::<Path>::from(paths[0].as_path()), cx);
+            win.render_frame(cx);
+            let hover = win
+                .find(Arc::<Path>::from(unmarked.as_path()))
+                .bounds()
+                .center();
+            win.simulate_mouse_move(hover, cx);
+            win.press(key, cx);
+        })
         .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        win.within("popup-menu").click("shortcut-Ctrl+C", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update(|cx| {
-        let clip = cx.read_from_clipboard().unwrap();
-        let [ClipboardEntry::ExternalPaths(files)] = clip.entries() else {
-            panic!("expected native files");
-        };
-        assert_eq!(files.paths().len(), paths.len());
-        assert!(paths.iter().all(|p| files.paths().contains(p)));
-    });
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let pane = w.read(cx).active_pane(cx);
+            assert_eq!(pane.current().unwrap().path, paths[0]);
+            assert_eq!(pane.selected_items().len(), paths.len());
+            assert!(win.try_find("popup-menu").is_some(), "{key}");
+            win.within("popup-menu").click("shortcut-Ctrl+C", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let clip = cx.read_from_clipboard().unwrap();
+            let [ClipboardEntry::ExternalPaths(files)] = clip.entries() else {
+                panic!("expected native files");
+            };
+            assert_eq!(files.paths().len(), paths.len());
+            assert!(paths.iter().all(|p| files.paths().contains(p)));
+        });
+    }
 }
 
 #[gpui_kit::test]

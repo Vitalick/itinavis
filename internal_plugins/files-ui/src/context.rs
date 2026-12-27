@@ -12,7 +12,6 @@ pub(crate) mod windows;
 pub(super) trait FileContextMenu: Sized + 'static {
     const DEFAULT_SYSTEM_MENU: bool = false;
     const COPY_LOCAL_FILES: bool = false;
-    const KEYBOARD_SYSTEM_MENU: bool = false;
 
     fn preload_menu() {}
     fn app_bundle(&self, _entry: &Entry) -> bool {
@@ -103,7 +102,7 @@ impl FilePane {
     }
 
     pub(super) fn system_menu(
-        &mut self,
+        &self,
         path: Option<&Path>,
         win: &mut Window,
         cx: &mut Context<Self>,
@@ -284,6 +283,9 @@ impl FilePane {
         let folder = self.folder.path.clone();
         let layer = div()
             .id("files-background")
+            .when(self.current().is_none(), |d| {
+                d.track_focus(&self.cursor_menu)
+            })
             .test_support()
             .size_full()
             .flex()

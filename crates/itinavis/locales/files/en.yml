@@ -140,7 +140,7 @@ selection:
   range_hint: "Ctrl+click toggles a mark. Shift+click or Shift+arrows select a range. Shift+Space selects from the last mark to the cursor."
   right_button: "Right mouse button"
   right_marks: "Selection"
-  right_marks_hint: "Right-click or drag across rows to mark them. With “Mark and calculate size”, folder scans start when you release the button. Hold until the circle fills or press Shift+F10 for the menu."
+  right_marks_hint: "Right-click or drag across rows to mark them. With “Mark and calculate size”, folder scans start when you release the button. To open the menu, hold until the circle fills or press Menu or Shift+F10."
   right_menu: "Context menu"
   unknown: "Size unknown"
   unmark_mask: "Unmark by mask"

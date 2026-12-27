@@ -2,12 +2,13 @@
 //! Each COM object stays in the apartment that created it.
 use super::{FileContextMenu, FilePane};
 use crate::drives::DriveTarget;
-use gpui_kit::Window;
+use gpui_kit::{Pixels, Point, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::Path;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Graphics::Gdi::ClientToScreen,
         System::Com::CoTaskMemFree,
         UI::{
             Shell::{self, Common::ITEMIDLIST, *},
@@ -39,7 +40,11 @@ impl FileContextMenu for FilePane {
         use gpui_kit::component::ActiveTheme;
         let paths = self.menu_paths(path);
         let folder = self.folder.path.clone();
-        let Some(show) = prepare(&folder, &paths, win, cx.theme().is_dark()) else {
+        let anchor = win
+            .last_input_was_keyboard()
+            .then(|| self.context_menu_anchor())
+            .flatten();
+        let Some(show) = prepare(&folder, &paths, win, anchor, cx.theme().is_dark()) else {
             return false;
         };
         // TrackPopupMenu spins a native message loop. Release all GPUI window
@@ -115,23 +120,33 @@ struct Menu {
     _view: Option<IShellView>,
 }
 
-fn owner_at_cursor(win: &Window) -> Option<(HWND, POINT)> {
+fn menu_owner(win: &Window, anchor: Option<Point<Pixels>>) -> Option<(HWND, POINT)> {
     let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(win).ok()?.as_raw() else {
         return None;
     };
+    let hwnd = HWND(handle.hwnd.get() as _);
     let mut at = POINT::default();
-    // SAFETY: the screen point is writable for the duration of this call.
-    unsafe { GetCursorPos(&mut at).ok()? };
-    Some((HWND(handle.hwnd.get() as _), at))
+    // SAFETY: win keeps the HWND alive. Both calls write to a local POINT.
+    unsafe {
+        if let Some(anchor) = anchor {
+            at.x = (f32::from(anchor.x) * win.scale_factor()).round() as i32;
+            at.y = (f32::from(anchor.y) * win.scale_factor()).round() as i32;
+            ClientToScreen(hwnd, &mut at).ok().ok()?;
+        } else {
+            GetCursorPos(&mut at).ok()?;
+        }
+    }
+    Some((hwnd, at))
 }
 
 fn prepare(
     dir: &Path,
     paths: &[&Path],
     win: &Window,
+    anchor: Option<Point<Pixels>>,
     dark: bool,
 ) -> Option<impl Future<Output = bool> + use<>> {
-    let (hwnd, at) = owner_at_cursor(win)?;
+    let (hwnd, at) = menu_owner(win, anchor)?;
     let menu = build(dir, paths, hwnd)?;
     Some(async move { menu.show(at, dark) })
 }
@@ -162,7 +177,7 @@ pub(crate) fn prepare_drive(
     win: &Window,
     dark: bool,
 ) -> Option<impl Future<Output = bool> + use<>> {
-    let (hwnd, at) = owner_at_cursor(win)?;
+    let (hwnd, at) = menu_owner(win, None)?;
     let menu = build_drive(target, hwnd)?;
     Some(async move { menu.show(at, dark) })
 }

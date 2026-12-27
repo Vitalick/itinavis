@@ -238,7 +238,6 @@ impl FilePane {
 
 impl FileContextMenu for FilePane {
     const COPY_LOCAL_FILES: bool = true;
-    const KEYBOARD_SYSTEM_MENU: bool = true;
 
     fn show_system_menu(
         &self,

@@ -187,7 +187,7 @@ impl Workspace {
                 ("search.files", "Alt+F7", Some(Item::Search)),
                 ("common.find", "Ctrl+F", Some(Item::FindText)),
                 ("editor.search.replace", "Ctrl+R", Some(Item::ReplaceText)),
-                ("selection.right_menu", "Shift+F10", Some(Item::Open)),
+                ("selection.right_menu", "Menu / Shift+F10", Some(Item::Open)),
                 ("menu.items.delete", "Delete", Some(Item::Delete)),
                 ("drives.choose", "Alt+F1 / Alt+F2", Some(Item::Drive)),
                 ("settings.tabs.switch", "Ctrl+Tab / Ctrl+Shift+Tab", None),

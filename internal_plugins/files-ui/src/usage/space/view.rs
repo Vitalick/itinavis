@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::{
+    menu::ShowContextMenu,
     progress::Progress,
     resizable::{resizable_panel, v_resizable},
 };
@@ -541,6 +542,13 @@ impl Render for SpaceAnalysis {
             .id("space-analysis")
             .test_support()
             .track_focus(&self.focus)
+            .on_action(cx.listener(|view, action: &ShowContextMenu, win, cx| {
+                if view.focus.is_focused(win) {
+                    view.cursor_menu.dispatch_action(action, win, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .flex()
             .flex_col()
             .capture_key_down(cx.listener(Self::key))

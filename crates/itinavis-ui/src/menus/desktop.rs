@@ -14,6 +14,8 @@ mod linux;
 pub(super) use linux::NativeMenu;
 
 pub(super) trait DesktopMenu {
+    fn bind_context_menu_key(_cx: &mut gpui_kit::App) {}
+
     fn sample_alt() -> AltSnapshot {
         AltSnapshot::default()
     }

@@ -102,6 +102,7 @@ pub(crate) struct Search {
     root: Scope,
     _source_events: [Subscription; 2],
     focus_handle: FocusHandle,
+    result_focus: FocusHandle,
     reveal_from: PathBuf,
     options: PaneOptions,
     fields: [SearchInput; FIELDS.len()],
@@ -249,6 +250,7 @@ impl FilePane {
                     title: self.folder.display_path(),
                 },
                 focus_handle: cx.focus_handle(),
+                result_focus: cx.focus_handle().tab_stop(true),
                 _source_events: [
                     cx.observe_release(&owner, |s, _, cx| s.source_closed(cx)),
                     cx.subscribe(&owner, |s, _, _: &SearchOffline, cx| s.source_closed(cx)),

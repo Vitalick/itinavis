@@ -218,6 +218,7 @@ impl SpaceAnalysis {
             .test_support()
             .role(Role::ListBoxOption)
             .aria_selected(selected)
+            .when(selected && folder, |row| row.track_focus(&self.cursor_menu))
             .aria_label(format!("{hint} · {size} · {metric} {share}"))
             .w_full()
             .h_7()

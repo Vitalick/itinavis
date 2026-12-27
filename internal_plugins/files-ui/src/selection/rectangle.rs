@@ -19,6 +19,17 @@ pub(super) struct Rectangle {
 }
 
 impl FilePane {
+    pub(crate) fn context_menu_anchor(&self) -> Option<Point<Pixels>> {
+        let visible = self.table.selection_bounds.0.borrow();
+        if self.current().is_none() {
+            return Some(visible.viewport.center());
+        }
+        visible.items.iter().find_map(|&(index, bounds)| {
+            (index.map(Row::Entry) == self.selected && bounds.intersects(&visible.viewport))
+                .then(|| bounds.intersect(&visible.viewport).bottom_left())
+        })
+    }
+
     // All layouts, including the horizontal gallery and variable-width brief
     // columns, report the actual rendered cells. Padding between tiles stays empty.
     pub(crate) fn measure_selection_item(

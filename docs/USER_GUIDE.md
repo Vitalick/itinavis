@@ -463,7 +463,7 @@ Start a local terminal and, if available, open an SSH terminal alongside it.
 
 1. In **Settings > Application > Terminal > Terminal profiles**, click **Font** and set **Font size**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. On macOS, **Restore default** and the first launch use the font size of the default system terminal profile when available. Otherwise the default is 14 pixels. Previously saved sizes remain in effect until changed.
 2. Compare the open terminals. The size changes without reconnecting and persists across restarts. An explicit size in the SSH profile takes priority over the server list defaults. Both take priority over the application setting.
-3. Right-click the terminal to see the current size and its source. Use **Increase font size** or **Decrease font size**. Only this tab changes. **Reset font size** restores the latest configured size.
+3. Right-click the terminal or press **Menu** while it has focus to see the current font size and its source. Use **Increase font size** or **Decrease font size**. Only this tab changes. **Reset font size** restores the latest configured size.
 4. On a Mac or a Windows PC with a compatible trackpad, point at the terminal. Spread two fingers to enlarge the text or pinch them together to reduce it. No modifier key is needed. Right-click inside the terminal to check the size.
 
 ![Font size set to 16 pixels with Italic enabled and spacing controls below](images/font-en.png)
@@ -874,7 +874,8 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
 | Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
 | ⌘⇧. (macOS) / Ctrl+Shift+. (Windows) | Show or hide hidden files and folders in the active file tab. The default for other tabs stays the same. |
-| Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. On Windows and Linux, **File and folder context menu** lets you choose **System menu** or **Itinavis menu**. On macOS, use **File, folder and drive context menu**. Remote folders always use the Itinavis menu. Shift+F10 opens the menu for the current item. |
+| Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. On Windows and Linux, **File and folder context menu** lets you choose **System menu** or **Itinavis menu**. On macOS, use **File, folder and drive context menu**. Remote folders always use the Itinavis menu. |
+| Menu / Shift+F10 | Open the context menu of the focused item. If the file cursor is on a marked item, the menu applies to all marked items. Moving the pointer over another file leaves the selection intact. |
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F (Mac **⌘F**) / Alt+F7 | Open a file search from the file list. With a text preview open, use Alt+F7 to search files. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
@@ -954,7 +955,7 @@ Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You c
 
 ### Work with search results
 
-**Results and background tasks.** Stop a search to keep partial results. Sort or filter the results and use **Show in pane** to place a copy of the visible rows above the file list. Right-click a result to copy paths or remove the row without deleting its file. Opening a result clears the pane's name filter.
+**Results and background tasks.** Stop a search to keep partial results. Sort or filter the results and use **Show in pane** to place a copy of the visible rows above the file list. Right-click a result to copy paths or remove the row without deleting its file. From the keyboard, use **Tab** to focus the results, select a row with **↑** or **↓** and press **Menu** or **Shift+F10**. Opening a result clears the pane's name filter.
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
@@ -991,7 +992,7 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 In a local pane you can open a drive menu without changing folders. On Linux, device operations require GIO and the `gio` utility.
 
 1. Press **Alt+D** to open **Choose drive**. In **Places** and **File Explorer**, the button to the left of the path opens the same list. You can also find the drive on the tile strip, in the sidebar or in **This computer**.
-2. Right-click or two-finger click the drive. In **This computer**, you can also select a drive with the arrow keys and press **Shift+F10**. The gear on the right opens the Itinavis settings for the drive name and icon.
+2. Right-click or two-finger click the drive. In **This computer**, you can also select a drive with the arrow keys and press **Menu** or **Shift+F10**. The gear on the right opens the Itinavis settings for the drive name and icon.
 3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, the Itinavis menu offers **Open in New Tab**, **Properties** and **Open System Menu**. With **macOS menu** selected, the native volume menu appears over Itinavis. Check the volume name next to **Eject** before ejecting. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
 4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
 
@@ -1058,7 +1059,7 @@ Close **Operations** with **×**. Check that the right pane contains `website.zi
 
 ### Copy local files through the clipboard
 
-1. Select a local file or mark several files. Press **Ctrl+C** on Windows or **⌘C** on macOS. To use the menu, right-click a selected file and choose **Copy**. If the right button marks files, hold it down or press **Shift+F10** on a marked file. **Copy path** copies text only.
+1. Select a local file or mark several files. Press **Ctrl+C** on Windows or **⌘C** on macOS. To use the menu, right-click a selected file and choose **Copy**. If the right button marks files, hold it down or press **Menu** or **Shift+F10** on a marked file. **Copy path** copies text only.
 2. Open another writable folder in Itinavis, File Explorer or Finder. Press **Ctrl+V** on Windows or **⌘V** on macOS. You can also right-click an empty area and choose **Paste** if the menu offers it.
 3. If Itinavis asks for confirmation, check the destination and press **Enter**. Verify that every selected file appears in the destination.
 

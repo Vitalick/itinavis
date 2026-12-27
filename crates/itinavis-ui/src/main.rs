@@ -70,7 +70,6 @@ actions!(
         PageForward,
         ExtendPageBack,
         ExtendPageForward,
-        EntryMenu,
         FindFiles,
         NextEntry,
         MainMenu,
@@ -877,7 +876,12 @@ impl Workspace {
                 div()
                     .absolute()
                     .track_focus(&self.focus)
-                    .key_context(WORKSPACE_CONTEXT),
+                    .key_context(WORKSPACE_CONTEXT)
+                    .on_action(
+                        cx.listener(|w, _: &component::menu::ShowContextMenu, win, cx| {
+                            w.update_pane(cx, |p, cx| p.open_context(win, cx))
+                        }),
+                    ),
             )
             .on_action(cx.listener(|w, _: &PreviousEntry, _, cx| {
                 w.update_pane(cx, |p, cx| p.step_vertical(false, false, cx))
@@ -917,9 +921,6 @@ impl Workspace {
             }))
             .on_action(cx.listener(|w, _: &ExtendPageForward, _, cx| {
                 w.update_pane(cx, |p, cx| p.page(true, true, cx))
-            }))
-            .on_action(cx.listener(|w, _: &EntryMenu, win, cx| {
-                w.update_pane(cx, |p, cx| p.open_context(win, cx))
             }))
             .on_action(
                 cx.listener(|w, _: &FindFiles, win, cx| w.perform(menus::Item::Search, win, cx)),
@@ -1315,6 +1316,7 @@ impl Render for Workspace {
 
 fn bind_keys(cx: &mut App) {
     terminal::bind_input_keys(cx);
+    menus::bind_context_menu(cx);
     // Keep workspace navigation in a search tab, but leave editing and
     // result navigation (including Enter, arrows and F3) to the search.
     let search = Some(SEARCH_CONTEXT);
@@ -1348,7 +1350,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", PageForward, context),
         KeyBinding::new("shift-pageup", ExtendPageBack, context),
         KeyBinding::new("shift-pagedown", ExtendPageForward, context),
-        KeyBinding::new("shift-f10", EntryMenu, context),
         KeyBinding::new("alt-f7", FindFiles, context),
         KeyBinding::new("left", NavigateLeft, context),
         KeyBinding::new("right", NavigateRight, context),

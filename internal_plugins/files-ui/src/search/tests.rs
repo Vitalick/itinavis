@@ -796,9 +796,10 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
         win.input("*.txt", cx);
         win.press("enter", cx);
     });
-    let menu_action = |cx: &mut TestAppContext, row, action| {
-        frame(cx, window, |win, cx| {
-            win.right_click(("search-result", row), cx)
+    let menu_action = |cx: &mut TestAppContext, row: Option<usize>, action| {
+        frame(cx, window, |win, cx| match row {
+            Some(row) => win.right_click(("search-result", row), cx),
+            None => win.press("shift-f10", cx),
         });
         frame(cx, window, |win, cx| {
             let mut menu = win.within("popup-menu");
@@ -811,7 +812,7 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
         let first = win.find(("search-result", 0usize));
         assert!(first.label().unwrap().ends_with("result.TXT"));
     });
-    menu_action(cx, 0usize, "search.results.copy_all");
+    menu_action(cx, Some(0), "search.results.copy_all");
     let base = Path::new("/root");
     let first = base.join("sub").join("result.TXT");
     let second = base.join("root.txt");
@@ -832,7 +833,27 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
             Some("root.txt")
         );
     });
-    menu_action(cx, 1usize, "search.results.copy");
+    frame(cx, window, |win, cx| {
+        // Sorting kept the cursor on result.TXT, now the second row.
+        win.click("result-filter", cx);
+        for _ in 0..8 {
+            win.press("tab", cx);
+            win.render_frame(cx);
+            if win.find(("search-result", 1usize)).focused() == Some(true) {
+                break;
+            }
+        }
+        assert_eq!(win.find(("search-result", 1usize)).focused(), Some(true));
+        win.press("up", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find(("search-result", 0usize)).focused(), Some(true));
+        win.press("down", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert_eq!(win.find(("search-result", 1usize)).focused(), Some(true));
+    });
+    menu_action(cx, None, "search.results.copy");
     frame(cx, window, |win, cx| {
         let text = cx
             .read_from_clipboard()
@@ -862,7 +883,7 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
         win.click("result-filter", cx);
         win.input("sub/res", cx);
     });
-    menu_action(cx, 0usize, "search.results.remove");
+    menu_action(cx, Some(0), "search.results.remove");
     frame(cx, window, |win, cx| {
         assert!(win.try_find(("search-result", 0usize)).is_none());
         assert_eq!(pane.read(cx).folder.path, base);
