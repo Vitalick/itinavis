@@ -48,6 +48,12 @@ When a terminal tab or a pane with an active terminal moves outside all Itinavis
 
 **Verification.** Open two panes with several tabs in one of them. Print a recognizable line in a terminal in that pane. Drag its tab outside the window, check that the line is visible before releasing the mouse button and press **Esc**. With the terminal active, drag the whole pane by its handle. Check that the line is visible both during and after the move and that the same session still responds.
 
+### Show the up-arrow tile only in the Itinavis style
+
+The tile for navigating to the parent folder currently takes the first slot in every style. Keep it for keyboard navigation only in the **Itinavis** style. In **File Explorer**, **Finder** and **Places**, remove the tile from the icon grid and gallery strip. The first file or folder should take its place. Keep the navigation buttons and keyboard shortcuts for going up one level.
+
+**Verification.** In a subfolder, use the **Itinavis** style, move the cursor to the up-arrow tile and switch styles. The cursor should no longer be on the hidden tile. Check that the first visible item can be selected and opened with the keyboard.
+
 ## 0.7.0 - Docker in the file manager
 
 ### Check and extend the plugin SDK
