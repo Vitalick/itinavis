@@ -82,9 +82,9 @@ impl Library {
         if key.imported || self.busy {
             return;
         }
-        let sources = if self.marked.contains(&key.name)
-            || (key.name.is_empty() && !self.marked.is_empty())
-        {
+        let use_marks =
+            self.marked.contains(&key.name) || (key.name.is_empty() && !self.marked.is_empty());
+        let sources = if use_marks {
             self.marked.iter().cloned().collect()
         } else if key.name.is_empty() {
             return;
@@ -96,6 +96,11 @@ impl Library {
             snapshot: self.saved.clone(),
             cut,
         });
+        if use_marks {
+            // Return to normal navigation so clicking a folder selects the paste target.
+            self.clear_marks();
+            self.show_checks = false;
+        }
         self.status = Some(if cut {
             "snippet.cut_ready"
         } else {
@@ -114,6 +119,9 @@ impl Library {
         match clip.paste(&self.saved, folder) {
             Ok(change) if change.entries != self.saved => self.commit_tree(change, win, cx),
             Ok(_) => {
+                if clip.cut {
+                    self.clipboard = None;
+                }
                 self.status = None;
                 cx.notify();
             }

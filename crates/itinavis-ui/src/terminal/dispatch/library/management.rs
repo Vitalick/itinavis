@@ -259,6 +259,14 @@ impl Library {
             }),
             (true, false, "n") => self.new_command(&target, win, cx),
             (true, true, "f") => self.new_folder(&target, win, cx),
+            (false, false, "escape")
+                if self.list_focus.is_focused(win)
+                    && self.clipboard.as_ref().is_some_and(|clip| clip.cut) =>
+            {
+                self.clipboard = None;
+                self.status = None;
+                cx.notify();
+            }
             (false, false, "down") if self.filter.focus_handle(cx).is_focused(win) => {
                 self.step_row(false, win, cx);
             }

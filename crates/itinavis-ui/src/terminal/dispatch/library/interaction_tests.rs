@@ -435,6 +435,82 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+async fn marked_commands_paste_into_the_clicked_folder(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let path = settings::config_file("terminal-commands.json").unwrap();
+    let data = serde_json::json!({"A/One":"1","A/Two":"2","B/Other":"3","C/Two":"keep"});
+    settings::write_json(&path, &data).unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(840.)));
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        workspace.update(cx, |w, cx| {
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (action, dest) in [("ctrl-x", "C"), ("ctrl-c", "C"), ("ctrl-x", "B")] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let library = workspace.read(cx).command_library.clone().unwrap();
+            if !library.read(cx).show_checks {
+                win.click("snippet.check-mode", cx);
+                win.render_frame(cx);
+            }
+            win.click("check-folder-A", cx);
+            assert_eq!(library.read(cx).marked.len(), 2);
+            win.press(action, cx);
+            win.render_frame(cx);
+            win.click(format!("saved-folder-{dest}"), cx);
+            assert_eq!(
+                library.read(cx).current_key(cx).folder(),
+                format!("{dest}/")
+            );
+            win.press("ctrl-v", cx);
+            if action == "ctrl-x" && dest == "C" {
+                assert_eq!(library.read(cx).status, Some("snippet.exists"));
+                win.press("escape", cx);
+                assert!(library.read(cx).clipboard.is_none());
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let saved: serde_json::Value = settings::read_json(&path).unwrap();
+        assert_eq!(saved["C/Two"], "keep");
+        assert_eq!(saved["B/Other"], "3");
+        assert!(saved.get("One").is_none() && saved.get("Two").is_none());
+        if dest == "B" {
+            assert!(saved.get("A/One").is_none() && saved.get("A/Two").is_none());
+            assert_eq!(saved["B/One"], "1");
+            assert_eq!(saved["B/Two"], "2");
+        } else if action == "ctrl-c" {
+            assert_eq!(saved["A/One"], "1");
+            assert_eq!(saved["A/Two"], "2");
+            assert_eq!(saved["C/One"], "1");
+            assert_eq!(saved["C/Two (2)"], "2");
+        } else {
+            assert_eq!(saved, data);
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn command_tree_drag_rename_clipboard_and_properties(cx: &mut TestAppContext) {
     use gpui_kit::{Modifiers, MouseButton, test::TestEventExt};
     use std::time::Duration;
