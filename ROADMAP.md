@@ -63,11 +63,15 @@ Click an already selected name once or press F2 to rename it in place. Enter acc
 
 ### Identify pinned commands and use the same menu everywhere
 
+**IN PROGRESS**
+
 Only show the folder path if another pinned command has the same name. Pinning both copies shows `Default/SomeCommand` and `Extended/SomeCommand`. Unpinning either leaves `SomeCommand`. Right-clicking a pin opens the same menu for that command as in the list, even when the sidebar is closed.
 
 Show full labels whenever space allows. If the pins overflow, scroll horizontally as in the tab strip, with the scrollbar at the bottom. Truncate only labels wider than the space available for a single command.
 
 ### Manage and send saved commands
+
+**IN PROGRESS**
 
 Keep existing command and folder actions, including insertion into the draft. Offer sending to the active session, all sessions, selected tab groups or visible sessions. Include new command and folder, cut, copy, paste, delete, rename, expand and collapse all and command properties. Add common actions to the toolbar with shortcuts and tooltips.
 
@@ -98,6 +102,12 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 **DONE**
 
 Search section names, control labels and descriptions. Reveal matching branches and highlight the matching settings on the selected page. Clearing the search restores the normal tree. Allow nested sections to be expanded and collapsed. List each plugin under **Plugins** and open its settings directly from the tree. Keep access to plugin management and pending edits when switching pages.
+
+### Limit update downloads to the current platform
+
+**DONE**
+
+Check for updates using release metadata and the required signature data. Fetch the selected installer for this OS and architecture only when needed. Do not fetch installers for other platforms or download the same file twice as part of one update. Keep integrity and signature checks before installation.
 
 ## 0.7.0 - Docker in the file manager
 

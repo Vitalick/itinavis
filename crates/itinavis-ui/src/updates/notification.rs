@@ -44,7 +44,6 @@ impl Checks {
                     CheckPhase::Metadata => "update.metadata",
                     CheckPhase::MetadataSignature => "update.metadata_signature",
                     CheckPhase::PackageSignature => "update.package_signature",
-                    CheckPhase::Availability => "update.availability",
                     CheckPhase::Available => "update.found",
                     CheckPhase::Current => "update.current",
                     CheckPhase::Manual => "update.manual_only",

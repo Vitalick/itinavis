@@ -14,7 +14,6 @@ update:
   metadata: "Fetching release details…"
   metadata_signature: "Verifying the release metadata signature…"
   package_signature: "Verifying package signature…"
-  availability: "Checking package availability…"
   found: "Update found."
   manual_only: "Manual update only."
   source_failed: "Could not check this source."

@@ -18,7 +18,6 @@ pub(super) enum CheckPhase {
     Metadata,
     MetadataSignature,
     PackageSignature,
-    Availability,
     Current,
     Available,
     Manual,
@@ -97,7 +96,7 @@ impl Http {
         })
     }
 
-    fn request(&self, method: reqwest::Method, url: &str) -> Result<Response, &'static str> {
+    pub(super) fn get(&self, url: &str) -> Result<Response, &'static str> {
         #[cfg(test)]
         let url = self.local_server.as_ref().map_or_else(
             || url.to_owned(),
@@ -109,7 +108,7 @@ impl Http {
             .ok_or(CHECK_ERROR)?;
         let response = self
             .client
-            .request(method, url)
+            .get(url)
             .timeout(timeout)
             .send()
             .map_err(|_| CHECK_ERROR)?;
@@ -117,10 +116,6 @@ impl Http {
             return Err(CHECK_ERROR);
         }
         Ok(response)
-    }
-
-    pub(super) fn get(&self, url: &str) -> Result<Response, &'static str> {
-        self.request(reqwest::Method::GET, url)
     }
 
     fn bytes(&self, url: &str, limit: u64) -> Result<Vec<u8>, &'static str> {
@@ -133,15 +128,6 @@ impl Http {
             return Err(CHECK_ERROR);
         }
         Ok(bytes)
-    }
-
-    // Only read the headers. Static servers and GitHub both support HEAD.
-    fn available(&self, url: &str, size: u64) -> bool {
-        self.request(reqwest::Method::HEAD, url).is_ok_and(|r| {
-            r.headers()
-                .get(reqwest::header::CONTENT_LENGTH)
-                .is_none_or(|length| length == size.to_string().as_str())
-        })
     }
 }
 
@@ -180,10 +166,8 @@ fn probe(
     if verify_hash(&package.sha256, &name, &signature, key).is_err() {
         return unavailable(notes);
     }
-    report(CheckPhase::Availability);
-    if !http.available(&url, package.size) {
-        return unavailable(notes);
-    }
+    // Never contact an installer URL during discovery. Its signed digest
+    // identifies the package. Verify size and bytes when the user installs.
     Ok(Some(Offer::Automatic(Update {
         version,
         target: target.clone(),

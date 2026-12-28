@@ -215,16 +215,85 @@ fn reports_each_sources_progress_and_only_probes_newer_versions() {
                 }
             }
             if origin == source {
-                expected.extend([PackageSignature, Availability, Available]);
+                expected.extend([PackageSignature, Available]);
                 let path = package(origin, "42.0.0");
                 assert!(requests.contains(&format!("GET {path}.sig")));
-                assert!(requests.contains(&format!("HEAD {path}")));
+                assert!(!requests.iter().any(|request| request.ends_with(&path)));
             } else {
                 expected.push(Current);
                 assert!(!requests.iter().any(|request| request.contains("0.0.2")));
             }
             assert_eq!(phases, expected);
         }
+    }
+}
+
+#[test]
+fn discovery_never_contacts_an_installer_and_download_gets_one_native_package() {
+    const VERSION: &str = "42.1.0";
+    let suffixes = [
+        MSI,
+        "x86_64-unknown-linux-gnu.AppImage",
+        "aarch64-apple-darwin.dmg",
+        "x86_64-apple-darwin.dmg",
+    ];
+    let mut routes = feed(VERSION, VERSION);
+    let meta = format!("/itinavis.com/updates/v{VERSION}/metadata.json");
+    let mut metadata: Value = serde_json::from_slice(&routes[&meta].1).unwrap();
+    let mut github: Value = serde_json::from_slice(&routes[GITHUB].1).unwrap();
+    for suffix in &suffixes[1..] {
+        let mut other = release(VERSION, suffix);
+        other["assets"][0]["digest"] = json!(format!("sha256:{}", sha(b"package")));
+        github[0]["assets"]
+            .as_array_mut()
+            .unwrap()
+            .append(other["assets"].as_array_mut().unwrap());
+        let name = format!("Itinavis-{VERSION}-stable-{suffix}");
+        metadata["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":name,"size":7,"sha256":sha(b"package")}));
+        for source in [Source::Website, Source::GitHub] {
+            let url = package(source, VERSION).replace(MSI, suffix);
+            routes.insert(format!("{url}.sig"), (200, sign(b"package", &name)));
+            routes.insert(url, (200, b"package".to_vec()));
+        }
+    }
+    let body = metadata.to_string().into_bytes();
+    routes.insert(format!("{meta}.sig"), (200, sign(&body, "metadata.json")));
+    routes.insert(meta.clone(), (200, body));
+    routes.insert(GITHUB.into(), (200, github.to_string().into_bytes()));
+    for suffix in suffixes {
+        let (result, mut requests) = record_requests(routes.clone(), |http| {
+            check_sources(
+                http,
+                Some(&target(suffix)),
+                key().public_key().as_ref(),
+                |_, _| {},
+            )
+        });
+        let Ok(Some(Offer::Automatic(update))) = result else {
+            panic!("no offer for {suffix}");
+        };
+        let site = package(Source::Website, VERSION).replace(MSI, suffix);
+        let gh = package(Source::GitHub, VERSION).replace(MSI, suffix);
+        let mut expected = vec![
+            format!("GET {INDEX}"),
+            format!("GET {INDEX}.sig"),
+            format!("GET {meta}"),
+            format!("GET {meta}.sig"),
+            format!("GET {GITHUB}"),
+            format!("GET {site}.sig"),
+            format!("GET {gh}.sig"),
+        ];
+        requests.sort();
+        expected.sort();
+        assert_eq!(requests, expected);
+        let (download, requests) = record_requests(routes.clone(), |http| {
+            update.download_with(http, key().public_key().as_ref(), |_| {})
+        });
+        assert!(download.is_ok());
+        assert_eq!(requests, [format!("GET {site}")]);
     }
 }
 
@@ -266,8 +335,14 @@ fn download_uses_only_the_chosen_version_and_checks_the_actual_bytes() {
     let staged = download(&update, routes.clone()).unwrap();
     assert_eq!(staged.job.version, "42.1.0");
     routes.insert(github, (200, b"package".to_vec()));
-    routes.insert(site.clone(), (503, vec![]));
-    assert!(download(&update, routes.clone()).is_ok());
+    for failure in [
+        (503, vec![]),
+        (403, b"package".to_vec()),
+        (200, b"wrong size".to_vec()),
+    ] {
+        routes.insert(site.clone(), failure);
+        assert!(download(&update, routes.clone()).is_ok());
+    }
     routes.insert(site, (200, b"changed".to_vec()));
     assert_eq!(download(&update, routes).err(), Some("update.invalid"));
     let newer_site = automatic(feed("42.2.0", "42.1.0"));
@@ -322,8 +397,6 @@ fn each_source_works_alone_and_rejects_bad_signatures_and_http_failures() {
             (index.to_string(), 200, b"<html>parked</html>".to_vec()),
             (format!("{path}.sig"), 200, vec![0; 64]),
             (format!("{path}.sig"), 404, vec![]),
-            (path.clone(), 403, b"package".to_vec()),
-            (path.clone(), 200, b"wrong size".to_vec()),
         ] {
             let mut routes = feed("42.1.0", "42.1.0");
             routes.insert(url, (status, body));

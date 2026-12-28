@@ -121,7 +121,7 @@ The default profile is already outside the app. These steps apply only if you us
 
 Itinavis compares stable `vX.Y.Z` versions across release branches. Drafts, Preview builds and release candidates are excluded.
 
-The app checks GitHub and the **Alternative source** in parallel. Each connection has a two-second timeout. Signature checks and downloads can take longer. If a source lists the installed version or an older one, the app skips the package check. It picks the newest verified version for your installation. If both have that version, the alternative source takes priority. If either source is unavailable, the other can still provide the update.
+The app checks GitHub and the **Alternative source** in parallel. Each connection has a two-second timeout. Signature checks and downloads can take longer. If a source lists the installed version or an older one, the app skips the package check. It picks the newest verified version for your installation. If both have that version, the alternative source takes priority. If either source is unavailable, the other can still provide the update. Until you confirm installation, Itinavis requests only metadata and signatures. For a newer release it checks the package signature for your OS and architecture. The installer downloads after confirmation.
 
 - If automatic installation is unavailable, **Update to 0.5.1** opens an explanation. Choose **Open release** to read the instructions for your platform on GitHub, or close the dialog to keep your current version.
 - If the check fails, choose **Check for updates** again or **GitHub releases**. If the download fails, **Open release** takes you to the selected version on GitHub. If the app could not confirm that page, **GitHub releases** opens the full list.
