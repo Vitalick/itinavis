@@ -107,6 +107,8 @@ fn installed_modules_route_commands_and_handle_partial_installations() {
         if e.native_plugin().is_some() {
             assert_ne!(e.name("en"), e.id);
             assert!(!e.description("ru").is_empty());
+            assert_eq!(e.name("zh-CN"), e.metadata.name["zh"]);
+            assert_eq!(e.description("zh-CN"), e.metadata.description["zh"]);
         }
     }
     let analysis = loaded
@@ -186,10 +188,10 @@ fn corrupt_plugins_are_isolated_and_sdk_ids_cannot_be_shadowed() {
 }
 
 #[test]
-fn builtin_names_and_schema_validation_support_both_languages() {
+fn builtin_names_and_schema_validation_support_all_languages() {
     for &plugin in Plugin::ALL.iter().filter(|p| p.builtin()) {
         let metadata = Metadata::builtin(plugin);
-        for language in ["ru", "en"] {
+        for language in ["ru", "en", "zh"] {
             assert!(metadata.name.contains_key(language), "{}", plugin.id());
             assert!(
                 metadata.description.contains_key(language),
@@ -245,6 +247,8 @@ fn installed_viewers_require_their_manifest_program_and_enabled_id() {
         assert_eq!(addon.kind, "viewer");
         assert!(addon.can_launch());
         assert_ne!(addon.name("ru"), addon.name("en"));
+        assert_ne!(addon.name("zh-CN"), addon.name("en"));
+        assert_eq!(addon.name("zh-CN"), addon.name("zh"));
         let disabled = Registry::load(temp.path().into(), &BTreeSet::from([id.into()]));
         assert!(!disabled.viewer_enabled(&program));
         assert!(!disabled.addons().iter().any(|a| a.id == id));
