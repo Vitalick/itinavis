@@ -1,4 +1,4 @@
-use super::{Kind, Mode, parse_address};
+use super::{Kind, Mode, Protocol, StreamKind, parse_address, parse_ssh_address};
 use crate::{Arc, LocalFiles, Location, Workspace, bind_keys, menus};
 use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 #[test]
@@ -11,16 +11,145 @@ fn quick_connect_parses_host_without_accepting_passwords() {
     let a = parse_address("sftp://dev@[::1]:2200").unwrap();
     assert_eq!(a.kind, Kind::Ssh(Mode::Files));
     assert_eq!(a.host, "::1");
+    assert_eq!(
+        parse_ssh_address("sftp://dev@[::1]:2200").unwrap(),
+        (Mode::Files, "::1".into(), "dev".into(), 2200)
+    );
+    for (address, protocol, port) in [
+        ("tcp://host:2020", Protocol::Raw, 2020),
+        ("telnet://host", Protocol::Telnet, 23),
+        ("telnets://host", Protocol::TelnetTls, 992),
+    ] {
+        let parsed = parse_address(address).unwrap();
+        assert_eq!(parsed.kind, Kind::Stream(StreamKind::Tcp(protocol)));
+        assert_eq!(parsed.port, port);
+        assert!(parse_ssh_address(address).is_err());
+    }
     for bad in [
         "u:p@host",
         "ssh://u:p@host",
         "https://host",
         "host:0",
         "host:70000",
+        "host:+22",
+        "telnet://user@host",
         "a@@b",
     ] {
         assert!(parse_address(bad).is_err());
     }
+}
+
+#[gpui_kit::test]
+async fn quick_connect_streams_share_the_protocol_picker_and_keep_their_settings(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1100.), px(760.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        win.render_frame(cx);
+        assert!(win.try_find("empty-stream").is_none());
+        win.click("enter-host", cx);
+        win.input("telnets://vm.test", cx);
+        win.click("empty-ssh", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("quick-protocol").label(), Some("Telnet/TLS"));
+        assert_eq!(win.find("ssh.host").value(), Some("vm.test"));
+        assert_eq!(win.find("ssh.port").value(), Some("992"));
+    })
+    .unwrap();
+    let mut edited_speed = false;
+    for kind in StreamKind::ALL.into_iter().chain([StreamKind::Serial]) {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("quick-protocol", cx);
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let item = menu.find_by_label(kind.name());
+            menu.click(item.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find("quick-protocol").label(), Some(kind.name()));
+            for id in ["terminal.emulation", "stream.ending", "quick-startup", "ok"] {
+                assert!(win.find(id).visible(), "{id}");
+            }
+            assert!(win.try_find("ssh.user").is_none());
+            assert!(win.try_find("quick-save").is_none());
+            assert!(win.try_find("quick-tab").is_none());
+            match kind {
+                StreamKind::Tcp(protocol) => {
+                    let port = match protocol {
+                        Protocol::TelnetTls => "992",
+                        Protocol::Telnet => "23",
+                        Protocol::Raw => "",
+                    };
+                    assert_eq!(win.find("ssh.host").value(), Some("vm.test"));
+                    assert_eq!(win.find("ssh.port").value(), Some(port));
+                }
+                StreamKind::Serial => {
+                    assert!(win.try_find("ssh.host").is_none());
+                    for id in [
+                        "stream.device",
+                        "stream.bits",
+                        "stream.parity",
+                        "stream.stop",
+                        "stream.flow",
+                    ] {
+                        assert!(win.find(id).visible(), "{id}");
+                    }
+                    if !edited_speed {
+                        assert_eq!(win.find("stream.speed").value(), Some("115200"));
+                        win.click("stream.speed", cx);
+                        win.press(crate::tests::SELECT_ALL_TEXT, cx);
+                        win.input("9600", cx);
+                        edited_speed = true;
+                    }
+                    win.render_frame(cx);
+                    assert_eq!(win.find("stream.speed").value(), Some("9600"));
+                }
+                StreamKind::Pipe => {
+                    assert!(win.try_find("ssh.host").is_none());
+                    assert_eq!(
+                        win.find("stream.pipe").value(),
+                        Some(itinavis_local::transport::PIPE_PREFIX)
+                    );
+                    win.click("ok", cx);
+                    win.render_frame(cx);
+                    assert!(win.find("stream.pipe").visible());
+                }
+            }
+            assert!(workspace.read(cx).server_queue.is_empty());
+            assert!(workspace.read(cx).files.is_empty());
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.click("cancel", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("enter-host").value(), Some("telnets://vm.test"));
+        assert!(win.try_find("quick-protocol").is_none());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -125,7 +254,7 @@ async fn both_connection_actions_keep_the_split_requested_by_the_tab_menu(cx: &m
             win.render_frame(cx);
             if action == "ssh.sidebar.quick_connect" {
                 assert!(win.find("enter-host-dialog").visible());
-                win.input("dev@vm.test", cx);
+                win.input("dev@", cx);
                 win.press("enter", cx);
             } else {
                 assert!(win.find("quick-protocol").visible());
@@ -134,6 +263,18 @@ async fn both_connection_actions_keep_the_split_requested_by_the_tab_menu(cx: &m
         })
         .unwrap();
         cx.run_until_parked();
+        if action == "ssh.sidebar.quick_connect" {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find("quick-dialog-error").visible());
+                assert!(workspace.read(cx).server_queue.is_empty());
+                win.press(crate::tests::SELECT_ALL_TEXT, cx);
+                win.input("dev@vm.test", cx);
+                win.press("enter", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             if action == "ssh.sidebar.quick_connect" {

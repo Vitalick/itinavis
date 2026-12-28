@@ -44,24 +44,16 @@ impl ConnectionForm {
 impl Render for ConnectionForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let key = self.key.clone();
-        let kinds = [
-            Kind::Ssh(Mode::Terminal),
-            Kind::Ssh(Mode::Files),
-            Kind::Ssh(Mode::Both),
-            Kind::Tls,
-            Kind::Telnet,
-            Kind::Raw,
-        ]
-        .into_iter()
-        .filter(|k| k.available() || *k == self.kind)
-        .map(|k| (k, k.title()))
-        .collect();
+        let kinds = Kind::all()
+            .filter(|k| k.available() || *k == self.kind)
+            .map(|k| (k, k.title()))
+            .collect();
         let row = |name: &'static str| {
             div()
                 .flex()
                 .gap_2()
                 .items_center()
-                .child(div().w(rems(10.)).child(label(name)))
+                .child(div().w(rems(11.)).flex_shrink_0().child(label(name)))
         };
         div()
             .flex()
@@ -73,6 +65,9 @@ impl Render for ConnectionForm {
                 self.kind,
                 kinds,
                 |form, kind, win, cx| {
+                    if matches!(kind, Kind::Stream(_)) && form.stream.is_none() {
+                        form.stream = Some(StreamFields::for_connection(win, cx));
+                    }
                     let p = form.port.read(cx).value();
                     if p.is_empty() || p.parse::<u16>().ok() == Some(form.kind.port()) {
                         form.port.update(cx, |f, cx| {
@@ -91,26 +86,28 @@ impl Render for ConnectionForm {
                 },
                 cx,
             )))
-            .child(
-                row("ssh.host")
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.host)
-                                .id("ssh.host")
-                                .small()
-                                .aria_label(label("ssh.host")),
+            .when(self.kind.uses_host(), |d| {
+                d.child(
+                    row("ssh.host")
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&self.host)
+                                    .id("ssh.host")
+                                    .small()
+                                    .aria_label(label("ssh.host")),
+                            ),
+                        )
+                        .child(label("ssh.port"))
+                        .child(
+                            div().w(rems(5.)).child(
+                                Input::new(&self.port)
+                                    .id("ssh.port")
+                                    .small()
+                                    .aria_label(label("ssh.port")),
+                            ),
                         ),
-                    )
-                    .child(label("ssh.port"))
-                    .child(
-                        div().w(rems(5.)).child(
-                            Input::new(&self.port)
-                                .id("ssh.port")
-                                .small()
-                                .aria_label(label("ssh.port")),
-                        ),
-                    ),
-            )
+                )
+            })
             .when(matches!(self.kind, Kind::Ssh(_)), |d| {
                 d.when(!self.accounts.is_empty(), |d| {
                     let items = std::iter::once((None, label("ssh.access.manual")))
@@ -223,8 +220,21 @@ impl Render for ConnectionForm {
                         }),
                 )
             })
-            .when(matches!(self.kind, Kind::Raw | Kind::Telnet), |d| {
-                d.child(label("ssh.quick.warning"))
+            .map(|d| {
+                if let (Kind::Stream(kind), Some(fields)) = (self.kind, &self.stream) {
+                    d.child(fields.render_stream_fields(kind, cx)).when(
+                        matches!(kind, StreamKind::Tcp(Protocol::Raw | Protocol::Telnet)),
+                        |d| {
+                            d.child(
+                                div()
+                                    .text_color(cx.theme().danger)
+                                    .child(label("ssh.quick.warning")),
+                            )
+                        },
+                    )
+                } else {
+                    d
+                }
             })
             .child(
                 Checkbox::new("quick-startup")

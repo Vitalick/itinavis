@@ -771,12 +771,19 @@ async fn server_snapshots(
         for (item, name, control) in [
             (Item::SavedCredentials, "saved-credentials", "access-add"),
             (Item::Connect, "quick-connect", "quick-protocol"),
+            (Item::Connect, "quick-stream", "stream.ending"),
             (Item::EnterHost, "enter-host", "enter-host-dialog"),
         ] {
             cx.update_window(window, |_, win, cx| {
-                workspace.update(cx, |w, cx| w.perform(item, win, cx));
+                workspace.update(cx, |w, cx| {
+                    if name == "quick-stream" {
+                        w.connection_form_at(w.active, None, "telnets://vm-1.test", win, cx);
+                    } else {
+                        w.perform(item, win, cx);
+                    }
+                });
                 win.render_frame(cx);
-                if item == Item::Connect {
+                if name == "quick-connect" {
                     win.click("ssh.host", cx);
                     win.input("vm-1.test", cx);
                     win.click("ssh.user", cx);
@@ -1076,7 +1083,6 @@ async fn server_snapshots(
             .timer(Duration::from_millis(220))
             .await;
         cx.update_window(window, |_, win, cx| {
-            use image::GenericImageView;
             win.render_frame(cx);
             assert!(win.try_find("popup-menu").is_none());
             workspace.update(cx, |w, cx| {
@@ -1092,23 +1098,43 @@ async fn server_snapshots(
             assert!(input.right() < button.left());
             assert!((button.center().y - input.center().y).abs() <= px(1.));
             assert!(button.bottom() < win.find("empty-ssh").bounds().top());
-            let scale = win.scale_factor();
-            let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
-            let top = win.find("empty-servers").bounds();
-            let bottom = win.find("empty-stream").bounds();
-            let image = win.render_to_image().map_err(|e| e.to_string())?;
-            image
-                .view(
-                    edge(top.left()) - 8,
-                    edge(top.top()) - 8,
-                    edge(top.size.width) + 16,
-                    edge(bottom.bottom() - top.top()) + 16,
-                )
-                .to_image()
-                .save(output.join(format!("debug/home-host-{language}.png")))
-                .map_err(|e| e.to_string())
+            assert!(win.try_find("empty-stream").is_none());
         })
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?;
+        for name in ["home-host", "quick-error"] {
+            if name == "quick-error" {
+                cx.update_window(window, |_, win, cx| {
+                    win.click("enter-host", cx);
+                    win.input("dev@vm-1.test:70000", cx);
+                    win.press("enter", cx);
+                })
+                .map_err(|e| e.to_string())?;
+            }
+            cx.update_window(window, |_, win, cx| {
+                use image::GenericImageView;
+                win.render_frame(cx);
+                let scale = win.scale_factor();
+                let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+                if name == "quick-error" {
+                    assert!(win.find("quick-home-error").visible());
+                    assert_eq!(win.find("enter-host").value(), Some("dev@vm-1.test:70000"));
+                }
+                let top = win.find("empty-servers").bounds();
+                let bottom = win.find("empty-ssh").bounds();
+                let image = win.render_to_image().map_err(|e| e.to_string())?;
+                image
+                    .view(
+                        edge(top.left()) - 8,
+                        edge(top.top()) - 8,
+                        edge(top.size.width) + 16,
+                        edge(bottom.bottom() - top.top()) + 16,
+                    )
+                    .to_image()
+                    .save(output.join(format!("debug/{name}-{language}.png")))
+                    .map_err(|e| e.to_string())
+            })
+            .map_err(|e| e.to_string())??;
+        }
     }
     Ok(())
 }

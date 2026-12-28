@@ -40,6 +40,94 @@ fn local(path: &Path) -> Location {
 }
 
 #[gpui_kit::test]
+async fn invalid_quick_connect_keeps_the_address_focused_until_corrected(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let base = local(temp.path());
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            crate::bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::init_workspace(base, true, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1100.), px(760.)));
+    cx.run_until_parked();
+    workspace.update(cx, |w, _| w.connecting = true);
+    for (action, invalid, error) in [
+        ("enter", "user@host:70000", "ssh.profile.invalid_port"),
+        ("lightning", " ssh://a@@host ", "ssh.quick.invalid"),
+        ("alt-q", "tcp://host.test", "ssh.profile.invalid_port"),
+    ] {
+        let (field, message) = if action == "alt-q" {
+            ("enter-host-dialog", "quick-dialog-error")
+        } else {
+            ("enter-host", "quick-home-error")
+        };
+        cx.update_window(window, |_, win, cx| {
+            win.activate_window();
+            win.render_frame(cx);
+            if action == "alt-q" {
+                win.press("alt-q", cx);
+                win.render_frame(cx);
+            } else {
+                win.click("enter-host", cx);
+            }
+            win.input(invalid, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            if action == "lightning" {
+                win.click("home-quick-connect", cx);
+            } else {
+                win.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("quick-protocol").is_none());
+            assert_eq!(win.find(field).value(), Some(invalid));
+            assert_eq!(win.find(field).focused(), Some(true));
+            assert_eq!(
+                win.find(message).label(),
+                Some(itinavis::label(error).as_str())
+            );
+            assert!(win.find(message).visible());
+            assert!(workspace.read(cx).server_queue.is_empty());
+            assert!(workspace.read(cx).files.is_empty());
+            win.press(crate::tests::SELECT_ALL_TEXT, cx);
+            win.input("sftp://dev@host.test:2222", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find(message).is_none());
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("enter-host-dialog").is_none());
+            assert!(win.try_find("quick-protocol").is_none());
+            assert_eq!(win.find("enter-host").value(), Some(""));
+            workspace.update(cx, |w, _| {
+                assert_eq!(w.server_queue.len(), 1);
+                w.server_queue.clear();
+            });
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let mut settings = Settings::read();
@@ -95,7 +183,7 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
                 match action {
                     Some("inline" | "lightning" | "button") => {
                         win.click("enter-host", cx);
-                        win.input("dev@vm.test:2222", cx);
+                        win.input("sftp://dev@vm.test:2222", cx);
                         match action {
                             Some("button") => win.click("empty-ssh", cx),
                             Some("lightning") => win.click("home-quick-connect", cx),
@@ -111,7 +199,10 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
                         win.press("enter", cx);
                     }
                     Some("reuse") => {
-                        assert_eq!(win.find("enter-host").value(), Some("dev@vm.test:2222"));
+                        assert_eq!(
+                            win.find("enter-host").value(),
+                            Some("sftp://dev@vm.test:2222")
+                        );
                         win.click("enter-host", cx);
                         win.press("alt-shift-q", cx);
                     }
@@ -141,6 +232,7 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
                     workspace.read(cx).notice
                 );
                 if matches!(action, Some("button" | "reuse")) {
+                    assert_eq!(win.find("quick-protocol").label(), Some("SFTP"));
                     assert_eq!(win.find("ssh.user").value(), Some("dev"));
                     assert_eq!(win.find("ssh.host").value(), Some("vm.test"));
                     assert_eq!(win.find("ssh.port").value(), Some("2222"));

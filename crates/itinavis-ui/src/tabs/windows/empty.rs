@@ -10,7 +10,6 @@ enum Start {
     Computer,
     Terminal,
     Servers,
-    Stream,
     Reopen,
 }
 
@@ -20,14 +19,13 @@ impl Start {
             Self::Files | Self::Computer => Item::Computer,
             Self::Terminal => Item::LocalShell,
             Self::Servers => Item::Servers,
-            Self::Stream => Item::Stream,
             Self::Reopen => Item::Reopen,
         }
         .available()
     }
 
     fn default_action() -> Option<Self> {
-        [Self::Files, Self::Terminal, Self::Servers, Self::Stream]
+        [Self::Files, Self::Terminal, Self::Servers]
             .into_iter()
             .find(|action| action.available())
     }
@@ -59,7 +57,6 @@ impl Workspace {
         }
         match action {
             Start::Servers => self.toggle_servers(win, cx),
-            Start::Stream => self.stream_dialog(self.active, win, cx),
             Start::Files | Start::Computer => {
                 self.first_tab(self.local.clone(), win, cx);
                 if matches!(action, Start::Computer) {
@@ -136,12 +133,6 @@ impl Workspace {
                     "ssh.sidebar.servers",
                     "Ctrl+N",
                 ),
-                Start::Stream => (
-                    "empty-stream",
-                    assets::IconName::MonitorDot,
-                    "stream.session",
-                    "",
-                ),
                 Start::Reopen => (
                     "empty-reopen",
                     assets::IconName::Undo2,
@@ -191,6 +182,7 @@ impl Workspace {
                         .size_full(),
                 )
             })
+            .capture_key_down(cx.listener(Self::focus_list_filter))
             .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
                 let key = &event.keystroke;
                 let m = key.modifiers;
@@ -233,6 +225,8 @@ impl Workspace {
                     ("t", true, false, false, false) => {
                         if let Some(action) = Start::default_action() {
                             w.start_tab(action, win, cx);
+                        } else if Item::Stream.available() {
+                            w.stream_dialog(w.active, win, cx);
                         } else {
                             w.show_plugins(win, cx);
                         }
@@ -314,9 +308,6 @@ impl Workspace {
                             .when(Item::Connect.available(), |d| {
                                 d.child(self.home_host_row(cx))
                             })
-                            .when(Start::Stream.available(), |d| {
-                                d.child(button(Start::Stream))
-                            })
                             .when_some(
                                 self.closed.front().filter(|_| Start::Reopen.available()),
                                 |d, tab| {
@@ -391,12 +382,23 @@ mod tests {
                 ("empty-terminal", enabled(Plugin::LocalTerminal)),
                 ("empty-ssh", Item::Connect.available()),
                 ("empty-servers", Item::Servers.available()),
-                ("empty-stream", Item::Stream.available()),
+                ("empty-stream", false),
+                ("enter-host", Item::EnterHost.available()),
                 ("operations", enabled(Plugin::Transfers)),
                 ("empty-plugins", true),
                 ("empty-settings", true),
             ] {
                 assert_eq!(win.try_find(id).is_some(), available, "{id}");
+            }
+            if Item::Connect.available() && !Item::EnterHost.available() {
+                win.click("empty-ssh", cx);
+                win.render_frame(cx);
+                assert_eq!(win.find("quick-protocol").label(), Some("Serial"));
+                assert!(win.find("stream.speed").visible());
+                assert!(win.try_find("ssh.host").is_none());
+                assert!(workspace.read(cx).files.is_empty());
+                win.click("cancel", cx);
+                win.render_frame(cx);
             }
             win.click("empty-settings", cx);
         })

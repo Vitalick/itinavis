@@ -21,18 +21,57 @@ pub(crate) enum StreamTarget {
     Resume,
 }
 
-const PROTOCOLS: [(&str, Plugin); 5] = [
-    (TLS, Plugin::Telnet),
-    (TELNET, Plugin::Telnet),
-    (RAW, Plugin::Raw),
-    (SERIAL, Plugin::Serial),
-    (PIPE, Plugin::Raw),
-];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StreamKind {
+    Tcp(Protocol),
+    Serial,
+    Pipe,
+}
+
+impl StreamKind {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Tcp(Protocol::TelnetTls),
+        Self::Tcp(Protocol::Telnet),
+        Self::Tcp(Protocol::Raw),
+        Self::Serial,
+        Self::Pipe,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Tcp(Protocol::TelnetTls) => TLS,
+            Self::Tcp(Protocol::Telnet) => TELNET,
+            Self::Tcp(Protocol::Raw) => RAW,
+            Self::Serial => SERIAL,
+            Self::Pipe => PIPE,
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    pub(crate) fn provider(self) -> Plugin {
+        match self {
+            Self::Tcp(Protocol::Raw) | Self::Pipe => Plugin::Raw,
+            Self::Tcp(_) => Plugin::Telnet,
+            Self::Serial => Plugin::Serial,
+        }
+    }
+
+    pub(crate) fn port(self) -> u16 {
+        match self {
+            Self::Tcp(Protocol::TelnetTls) => 992,
+            Self::Tcp(Protocol::Telnet) => 23,
+            _ => 0,
+        }
+    }
+}
 
 fn protocols(has: impl Fn(Plugin) -> bool) -> Vec<&'static str> {
-    PROTOCOLS
+    StreamKind::ALL
         .into_iter()
-        .filter_map(|(name, provider)| has(provider).then_some(name))
+        .filter_map(|kind| has(kind.provider()).then_some(kind.name()))
         .collect()
 }
 
@@ -40,11 +79,10 @@ fn offers_stream(plugin: Plugin) -> bool {
     itinavis_plugins::menu_action(plugin, "Stream")
 }
 
-fn default_port(protocol: Option<&str>) -> &'static str {
-    match protocol {
-        Some(TLS) => "992",
-        Some(TELNET) => "23",
-        _ => "",
+fn default_port(protocol: Option<&str>) -> String {
+    match protocol.and_then(StreamKind::named).map(StreamKind::port) {
+        None | Some(0) => String::new(),
+        Some(port) => port.to_string(),
     }
 }
 
@@ -52,6 +90,12 @@ struct StreamForm {
     protocol: Choices,
     host: Entity<InputState>,
     port: Entity<InputState>,
+    fields: StreamFields,
+    error: Option<String>,
+}
+
+/// Endpoint-specific controls and terminal options shared by both connection forms.
+pub(crate) struct StreamFields {
     pipe: Entity<InputState>,
     device: Choices,
     speed: Entity<InputState>,
@@ -61,29 +105,22 @@ struct StreamForm {
     flow: Choices,
     emulation: Choices,
     ending: Choices,
-    error: Option<String>,
+}
+
+fn choices(items: Vec<&str>, win: &mut Window, cx: &mut App) -> Choices {
+    let selected = (!items.is_empty()).then_some(IndexPath::new(0));
+    let items = items
+        .into_iter()
+        .map(|s| OptionName(s.into()))
+        .collect::<Vec<_>>();
+    cx.new(|cx| SelectState::new(items, selected, win, cx))
 }
 
 impl StreamForm {
     fn new(ports: Vec<PathBuf>, win: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut choices = |items: Vec<&str>| {
-            let selected = (!items.is_empty()).then_some(IndexPath::new(0));
-            let items = items
-                .into_iter()
-                .map(|s| OptionName(s.into()))
-                .collect::<Vec<_>>();
-            cx.new(|cx| SelectState::new(items, selected, win, cx))
-        };
         let names = protocols(offers_stream);
         let port = default_port(names.first().copied());
-        let protocol = choices(names);
-        let device = choices(ports.iter().filter_map(|p| p.to_str()).collect());
-        let bits = choices(vec!["8", "7", "6", "5"]);
-        let parity = choices(vec!["N", "E", "O"]);
-        let stop = choices(vec!["1", "2"]);
-        let flow = choices(vec!["-", "RTS/CTS", "XON/XOFF"]);
-        let emulation = choices(Emulation::ALL.into_iter().map(Emulation::term).collect());
-        let ending = choices(vec!["CR+LF", "CR", "LF"]);
+        let protocol = choices(names, win, cx);
         cx.subscribe_in(
             &protocol,
             win,
@@ -98,26 +135,74 @@ impl StreamForm {
         .detach();
         Self {
             protocol,
-            device,
-            bits,
-            parity,
-            stop,
-            flow,
-            emulation,
-            ending,
             host: cx.new(|cx| InputState::new(win, cx)),
             port: cx.new(|cx| InputState::new(win, cx).default_value(port)),
-            pipe: cx.new(|cx| InputState::new(win, cx).default_value(PIPE_PREFIX)),
-            speed: cx.new(|cx| InputState::new(win, cx).default_value("115200")),
+            fields: StreamFields::new(ports, win, cx),
             error: None,
         }
     }
 
     fn profile(&self, cx: &App) -> Option<Profile> {
+        let kind = StreamKind::named(self.protocol.read(cx).selected_value()?)?;
+        self.fields.profile(kind, &self.host, &self.port, cx)
+    }
+}
+
+impl StreamFields {
+    pub(crate) fn for_connection<T: 'static>(win: &mut Window, cx: &mut Context<T>) -> Self {
+        let fields = Self::new(Vec::new(), win, cx);
+        if offers_stream(Plugin::Serial) {
+            let device = fields.device.clone();
+            let ports = cx.background_spawn(async { transport::ports().unwrap_or_default() });
+            cx.spawn_in(win, async move |owner, cx| {
+                let ports = ports.await;
+                let _ = owner.update_in(cx, |_, win, cx| {
+                    let items = ports
+                        .iter()
+                        .filter_map(|p| p.to_str())
+                        .map(|s| OptionName(s.into()))
+                        .collect::<Vec<_>>();
+                    let selected = (!items.is_empty()).then_some(IndexPath::new(0));
+                    device.update(cx, |field, cx| {
+                        field.set_items(items, win, cx);
+                        field.set_selected_index(selected, win, cx);
+                    });
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        fields
+    }
+
+    fn new(ports: Vec<PathBuf>, win: &mut Window, cx: &mut App) -> Self {
+        Self {
+            device: choices(ports.iter().filter_map(|p| p.to_str()).collect(), win, cx),
+            bits: choices(vec!["8", "7", "6", "5"], win, cx),
+            parity: choices(vec!["N", "E", "O"], win, cx),
+            stop: choices(vec!["1", "2"], win, cx),
+            flow: choices(vec!["-", "RTS/CTS", "XON/XOFF"], win, cx),
+            emulation: choices(
+                Emulation::ALL.into_iter().map(Emulation::term).collect(),
+                win,
+                cx,
+            ),
+            ending: choices(vec!["CR+LF", "CR", "LF"], win, cx),
+            pipe: cx.new(|cx| InputState::new(win, cx).default_value(PIPE_PREFIX)),
+            speed: cx.new(|cx| InputState::new(win, cx).default_value("115200")),
+        }
+    }
+
+    pub(crate) fn profile(
+        &self,
+        kind: StreamKind,
+        host: &Entity<InputState>,
+        port: &Entity<InputState>,
+        cx: &App,
+    ) -> Option<Profile> {
         let selected = |e: &Choices| e.read(cx).selected_value().cloned();
-        let kind = selected(&self.protocol)?;
-        let endpoint = match kind.as_str() {
-            SERIAL => Endpoint::Serial(Serial {
+        let endpoint = match kind {
+            StreamKind::Serial => Endpoint::Serial(Serial {
                 device: selected(&self.device)?.into(),
                 baud: self
                     .speed
@@ -148,28 +233,28 @@ impl StreamForm {
                     _ => FlowControl::None,
                 },
             }),
-            PIPE => Endpoint::Pipe(self.pipe.read(cx).value().as_str().into()),
-            kind => {
-                let host = self.host.read(cx).value().trim().to_owned();
+            StreamKind::Pipe => {
+                let path = self.pipe.read(cx).value();
+                if path == PIPE_PREFIX || !Path::new(path.as_str()).is_absolute() {
+                    return None;
+                }
+                Endpoint::Pipe(path.as_str().into())
+            }
+            StreamKind::Tcp(protocol) => {
+                let host = host.read(cx).value().trim().to_owned();
                 if host.is_empty()
                     || host.contains(['@', '/', '\\'])
                     || host.chars().any(char::is_whitespace)
                 {
                     return None;
                 }
-                let port = self
-                    .port
+                let port = port
                     .read(cx)
                     .value()
+                    .trim()
                     .parse::<u16>()
                     .ok()
                     .filter(|v| *v > 0)?;
-                let protocol = match kind {
-                    TLS => Protocol::TelnetTls,
-                    TELNET => Protocol::Telnet,
-                    RAW => Protocol::Raw,
-                    _ => return None,
-                };
                 Endpoint::Tcp {
                     protocol,
                     host,
@@ -192,46 +277,34 @@ impl StreamForm {
     }
 }
 
-impl Render for StreamForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let row = |key: &'static str, field: AnyElement| {
-            div()
-                .flex()
-                .gap_2()
-                .items_center()
-                .child(div().w(rems(11.)).flex_shrink_0().child(label(key)))
-                .child(div().min_w_0().flex_1().child(field))
-        };
-        let choice = |key: &'static str, state: &Choices| {
-            row(
-                key,
-                itinavis_ui_components::ChoiceField::new(state, key, label(key)).into_any_element(),
-            )
-        };
-        let input = |key: &'static str, state: &Entity<InputState>| {
-            row(
-                key,
-                Input::new(state)
-                    .id(key)
-                    .small()
-                    .aria_label(label(key))
-                    .into_any_element(),
-            )
-        };
-        let kind = self
-            .protocol
-            .read(cx)
-            .selected_value()
-            .map(String::as_str)
-            .unwrap_or(TLS);
-        let mut content = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .text_sm()
-            .child(choice("stream.protocol", &self.protocol));
-        content = match kind {
-            SERIAL => content
+fn row(key: &'static str, field: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .gap_2()
+        .items_center()
+        .child(div().w(rems(11.)).flex_shrink_0().child(label(key)))
+        .child(div().min_w_0().flex_1().child(field))
+}
+
+fn choice(key: &'static str, state: &Choices) -> Div {
+    row(
+        key,
+        itinavis_ui_components::ChoiceField::new(state, key, label(key)),
+    )
+}
+
+fn input(key: &'static str, state: &Entity<InputState>) -> Div {
+    row(
+        key,
+        Input::new(state).id(key).small().aria_label(label(key)),
+    )
+}
+
+impl StreamFields {
+    pub(crate) fn render_stream_fields(&self, kind: StreamKind, cx: &App) -> Div {
+        let content = div().flex().flex_col().gap_2();
+        let content = match kind {
+            StreamKind::Serial => content
                 .child(choice("stream.device", &self.device))
                 .when(self.device.read(cx).selected_value().is_none(), |d| {
                     d.child(label("stream.no_devices"))
@@ -241,21 +314,42 @@ impl Render for StreamForm {
                 .child(choice("stream.parity", &self.parity))
                 .child(choice("stream.stop", &self.stop))
                 .child(choice("stream.flow", &self.flow)),
-            PIPE => content.child(input("stream.pipe", &self.pipe)),
-            _ => content
-                .child(input("stream.host", &self.host))
-                .child(input("stream.port", &self.port))
-                .when(kind != TLS, |d| {
-                    d.child(
-                        div()
-                            .text_color(cx.theme().danger)
-                            .child(label("stream.plaintext")),
-                    )
-                }),
+            StreamKind::Pipe => content.child(input("stream.pipe", &self.pipe)),
+            StreamKind::Tcp(_) => content,
         };
         content
             .child(choice("terminal.emulation", &self.emulation))
             .child(choice("stream.ending", &self.ending))
+    }
+}
+
+impl Render for StreamForm {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let kind = self
+            .protocol
+            .read(cx)
+            .selected_value()
+            .and_then(|s| StreamKind::named(s))
+            .unwrap_or(StreamKind::Tcp(Protocol::TelnetTls));
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .text_sm()
+            .child(choice("stream.protocol", &self.protocol))
+            .when(matches!(kind, StreamKind::Tcp(_)), |content| {
+                content
+                    .child(input("stream.host", &self.host))
+                    .child(input("stream.port", &self.port))
+                    .when(kind != StreamKind::Tcp(Protocol::TelnetTls), |d| {
+                        d.child(
+                            div()
+                                .text_color(cx.theme().danger)
+                                .child(label("stream.plaintext")),
+                        )
+                    })
+            })
+            .child(self.fields.render_stream_fields(kind, cx))
             .when_some(self.error.clone(), |d, msg| {
                 d.child(div().text_color(cx.theme().danger).child(msg))
             })
@@ -264,21 +358,12 @@ impl Render for StreamForm {
 
 impl Shell {
     pub(crate) fn stream_provider(protocol: &str) -> Option<Plugin> {
-        PROTOCOLS
-            .into_iter()
-            .find_map(|(name, provider)| (name == protocol).then_some(provider))
+        StreamKind::named(protocol).map(StreamKind::provider)
     }
 
     fn stream_kind(&self) -> Option<(&'static str, Option<&PathBuf>)> {
         Some(match &self.stream.as_ref()?.endpoint {
-            Endpoint::Tcp { protocol, .. } => (
-                match protocol {
-                    Protocol::TelnetTls => TLS,
-                    Protocol::Telnet => TELNET,
-                    Protocol::Raw => RAW,
-                },
-                None,
-            ),
+            Endpoint::Tcp { protocol, .. } => (StreamKind::Tcp(*protocol).name(), None),
             Endpoint::Serial(settings) => (SERIAL, Some(&settings.device)),
             Endpoint::Pipe(_) => (PIPE, None),
         })
@@ -357,7 +442,7 @@ impl Workspace {
                             field.set_value(default_port(Some(protocol)), win, cx)
                         });
                         if let Some(device) = device {
-                            f.device.update(cx, |field, cx| {
+                            f.fields.device.update(cx, |field, cx| {
                                 field.set_selected_value(&device.display().to_string(), win, cx)
                             });
                         }
@@ -419,11 +504,7 @@ impl Workspace {
                 host,
                 port,
             } => {
-                let name = match protocol {
-                    Protocol::TelnetTls => TLS,
-                    Protocol::Telnet => TELNET,
-                    Protocol::Raw => RAW,
-                };
+                let name = StreamKind::Tcp(*protocol).name();
                 format!("{name} · {host}:{port}")
             }
             Endpoint::Pipe(path) => format!("{PIPE} · {}", path.display()),
@@ -494,6 +575,65 @@ impl Workspace {
 #[cfg(test)]
 mod plugin_tests {
     use super::{PIPE, Plugin, RAW, SERIAL, TELNET, TLS, default_port, protocols};
+
+    #[gpui_kit::test]
+    fn stream_fields_build_serial_pipe_and_tcp_profiles_without_opening_them(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::{
+            Emulation, Endpoint, InputState, LineEnding, PIPE_PREFIX, Protocol, StreamFields,
+            StreamKind,
+        };
+        use gpui_kit::AppContext;
+        cx.update(gpui_kit::init);
+        cx.add_empty_window().update(|win, cx| {
+            let fields = StreamFields::new(vec!["device".into()], win, cx);
+            let host = cx.new(|cx| InputState::new(win, cx).default_value("vm.test"));
+            let port = cx.new(|cx| InputState::new(win, cx).default_value("2020"));
+            for (field, value) in [(&fields.emulation, "vt100"), (&fields.ending, "LF")] {
+                field.update(cx, |f, cx| f.set_selected_value(&value.to_owned(), win, cx));
+            }
+            fields
+                .speed
+                .update(cx, |f, cx| f.set_value("9600", win, cx));
+            let pipe = format!("{PIPE_PREFIX}test");
+            fields
+                .pipe
+                .update(cx, |f, cx| f.set_value(pipe.clone(), win, cx));
+            for kind in StreamKind::ALL {
+                let profile = fields.profile(kind, &host, &port, cx).unwrap();
+                assert_eq!(profile.emulation, Emulation::Vt100);
+                assert_eq!(profile.line_ending, LineEnding::Lf);
+                match profile.endpoint {
+                    Endpoint::Serial(settings) => {
+                        assert_eq!(kind, StreamKind::Serial);
+                        assert_eq!(settings.device.to_str(), Some("device"));
+                        assert_eq!(settings.baud, 9600);
+                    }
+                    Endpoint::Pipe(path) => {
+                        assert_eq!(kind, StreamKind::Pipe);
+                        assert_eq!(path.to_str(), Some(pipe.as_str()));
+                    }
+                    Endpoint::Tcp {
+                        protocol,
+                        host,
+                        port,
+                    } => {
+                        assert_eq!(kind, StreamKind::Tcp(protocol));
+                        assert_eq!(host, "vm.test");
+                        assert_eq!(port, 2020);
+                    }
+                }
+            }
+            port.update(cx, |f, cx| f.set_value("0", win, cx));
+            assert!(
+                fields
+                    .profile(StreamKind::Tcp(Protocol::Raw), &host, &port, cx)
+                    .is_none()
+            );
+        });
+    }
+
     #[test]
     fn stream_choices_follow_available_transports_and_their_own_default_ports() {
         assert!(protocols(|_| false).is_empty());
