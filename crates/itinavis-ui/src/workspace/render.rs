@@ -83,6 +83,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .map(Self::file_drag_events)
             .map(|root| self.window_tab_events(root, cx))
             .when_some(aura, |d, image| {
                 d.child(

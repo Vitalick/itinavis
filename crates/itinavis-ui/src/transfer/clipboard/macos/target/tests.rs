@@ -6,12 +6,19 @@ use gpui_kit::{
     test::{TestEventExt, TestWindowExt},
 };
 use itinavis_files::{LocalFiles, Location};
+use itinavis_files_ui::ExternalHover;
 use std::{fs, path::Path, sync::Arc};
 
 enum Origin {
     External,
+    SamePane,
     OtherPane,
     OtherWindow,
+}
+
+#[gpui_kit::test]
+async fn file_drag_within_brief_list(cx: &mut TestAppContext) {
+    check_drop(cx, Origin::SamePane).await;
 }
 
 #[gpui_kit::test]
@@ -39,8 +46,13 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
             path,
         }
     };
-    let source = folder("source");
     let pane = folder("pane");
+    let same_pane = matches!(origin, Origin::SamePane);
+    let source = if same_pane {
+        pane.clone()
+    } else {
+        folder("source")
+    };
     let child = folder("pane/child");
     let tab = folder("tab");
     let name = "тест #1.txt";
@@ -53,6 +65,9 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
             owner.update(cx, |w, cx| {
                 w.settings.show_tabs = true;
                 w.settings.tab_bar.hide_single = false;
+                if same_pane {
+                    w.files[&0].pane.update(cx, |p, cx| p.set_brief(true, cx));
+                }
                 if matches!(origin, Origin::OtherPane) {
                     let peer = w.split_leaf(0, itinavis::Axis::Columns);
                     w.add_files(peer, source.clone(), win, cx);
@@ -66,7 +81,7 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
         .unwrap();
     let sender = match origin {
         Origin::External => None,
-        Origin::OtherPane => Some((window, owner.clone())),
+        Origin::SamePane | Origin::OtherPane => Some((window, owner.clone())),
         Origin::OtherWindow => Some(
             cx.update(|cx| Workspace::workspace_window(source, cx))
                 .await
@@ -90,6 +105,10 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
         (&child, link, Operation::Link, true),
         (&tab, Flags::Command, Operation::Generic, true),
     ] {
+        if same_pane && effect == Operation::Copy {
+            continue;
+        }
+        let mut last_move = None;
         if let Some((from, workspace)) = &sender {
             cx.update_window(*from, |_, win, cx| {
                 win.render_frame(cx);
@@ -99,7 +118,9 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
                     .center();
                 win.pointer_move(start, None, cx);
                 win.pointer_down(start, MouseButton::Left, cx);
-                win.pointer_move(start + point(px(16.), px(0.)), Some(MouseButton::Left), cx);
+                let position = start + point(px(16.), px(0.));
+                win.pointer_move(position, Some(MouseButton::Left), cx);
+                last_move = Some((*from, position));
             })
             .unwrap();
             cx.run_until_parked();
@@ -124,6 +145,24 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
             receiver.update_drag(at, Flags::Option, Operation::Copy, false),
             Operation::Copy
         );
+        if let Some((from, position)) = last_move {
+            // GPUI's autoscroll timer replays the source move every 16 ms
+            // while AppKit is tracking a stationary pointer over the target.
+            cx.update_window(from, |_, win, cx| {
+                for _ in 0..3 {
+                    win.pointer_move(position, Some(MouseButton::Left), cx);
+                    assert_eq!(ExternalHover::destination(cx).unwrap().1.path, dest.path);
+                    if from == window {
+                        assert_eq!(win.mouse_position(), at);
+                    }
+                }
+            })
+            .unwrap();
+            assert_eq!(
+                receiver.update_drag(at, Flags::Command, Operation::Move, false),
+                Operation::Move
+            );
+        }
         assert_eq!(
             receiver.update_drag(at, Flags::Command, Operation::Copy, false),
             Operation::None

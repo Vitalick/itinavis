@@ -14,6 +14,49 @@ pub(super) struct Selection {
     last_position: Cell<Option<Point<Pixels>>>,
 }
 
+// GPUI can keep replaying the source window's last mouse move for
+// autoscroll after a native drag takes over. Between native callbacks
+// only the last position reported by the destination is authoritative.
+struct NativeDropPosition {
+    window: AnyWindowHandle,
+    position: Point<Pixels>,
+}
+
+impl Global for NativeDropPosition {}
+
+impl NativeDropPosition {
+    fn clear(cx: &mut App) {
+        if cx.has_global::<Self>() {
+            cx.remove_global::<Self>();
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn file_drag_events(root: Div) -> Div {
+        if Self::DRAG_MODE != FileDragMode::Native {
+            return root;
+        }
+        root.on_drag_move(|_: &DragMoveEvent<ExternalPaths>, win, cx| {
+            let Some(pointer) = cx.try_global::<NativeDropPosition>() else {
+                return;
+            };
+            // GPUI has already moved its hit test before capture. Restore
+            // it before any pane or folder can replace the drop target.
+            if pointer.window != win.window_handle() {
+                win.dispatch_event(PlatformInput::MouseExited(MouseExitEvent::default()), cx);
+            } else if win.mouse_position() != pointer.position {
+                let position = pointer.position;
+                win.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Pending { position }),
+                    cx,
+                );
+            }
+            cx.stop_propagation();
+        })
+    }
+}
+
 impl Selection {
     pub(super) fn new(paths: ExternalPaths) -> Self {
         Self {
@@ -56,6 +99,7 @@ impl FileTarget {
                 // the drag to a different tab under a stationary pointer.
                 let previous = files.last_position.replace(Some(position));
                 if previous != Some(position) {
+                    NativeDropPosition::clear(cx);
                     if cx.has_global::<ExternalHover>() {
                         cx.remove_global::<ExternalHover>();
                     }
@@ -68,6 +112,12 @@ impl FileTarget {
                         FileDropEvent::Pending { position }
                     };
                     win.dispatch_event(PlatformInput::FileDrop(event), cx);
+                    if Workspace::DRAG_MODE == FileDragMode::Native && !submit {
+                        cx.set_global(NativeDropPosition {
+                            window: win.window_handle(),
+                            position,
+                        });
+                    }
                 }
                 let action = self.owner.upgrade().and_then(|owner| {
                     if win.has_active_dialog(cx) {
@@ -86,6 +136,7 @@ impl FileTarget {
                     win.refresh();
                 }
                 if submit {
+                    NativeDropPosition::clear(cx);
                     let event = if action.is_some() {
                         FileDropEvent::Submit { position }
                     } else {
@@ -103,6 +154,7 @@ impl FileTarget {
         self.window
             .clone()
             .update(|win, cx| {
+                NativeDropPosition::clear(cx);
                 win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
                 Workspace::workspaces(cx).any(|w| w.read(cx).drag_origin.is_some())
             })
