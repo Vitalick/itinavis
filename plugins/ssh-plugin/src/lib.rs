@@ -48,6 +48,16 @@ fn result<T: serde::Serialize>(result: Result<T, Error>) -> io::Result<Reply> {
 fn request(id: u64, bytes: &[u8]) -> io::Result<Reply> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
     match bytes {
+        [wire::KEY_FILE, data @ ..] if id == 0 => {
+            let (metadata, secrets) = std::str::from_utf8(data)
+                .map_err(|_| invalid())?
+                .split_once('\0')
+                .ok_or_else(invalid)?;
+            let (old, new) = secrets.split_once('\0').ok_or_else(invalid)?;
+            let (op, path): (wire::KeyFile, std::path::PathBuf) =
+                serde_json::from_str(metadata).map_err(|_| invalid())?;
+            return result(itinavis_ssh::write_key_file(op, &path, old, new));
+        }
         [wire::ADD_IDENTITY, data @ ..] if id == 0 => {
             let (passphrase, text) = std::str::from_utf8(data)
                 .map_err(|_| invalid())?

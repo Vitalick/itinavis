@@ -6,6 +6,10 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+base64 = "0.22"
+rustls-pki-types = { version = "1", features = ["std"] }
+rustls-webpki = { version = "0.103", features = ["std"] }
+tempfile = "3"
 itinavis-ssh-api = { path = "../../sdk/itinavis-ssh-api" }
 itinavis-plugins.workspace = true
 itinavis-config = { path = "../../crates/itinavis-config" }
@@ -24,4 +28,3 @@ itinavis-files = { path = "../../internal_plugins/files" }
 russh-sftp = "3.0.1"
 futures-util = "0.3"
 itinavis-analysis = { path = "../analysis" }
-tempfile = "3"

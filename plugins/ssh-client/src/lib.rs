@@ -48,7 +48,29 @@ fn answer<T>(
     }
 }
 
-pub use wire::AgentKey;
+pub use wire::{AgentKey, KeyFile};
+
+pub fn write_key_file(
+    operation: KeyFile,
+    destination: &Path,
+    old: &str,
+    new: &str,
+) -> Result<String, ConnectError> {
+    if old.contains('\0') || new.contains('\0') {
+        return Err(ConnectError::KeyUnavailable);
+    }
+    let metadata = serde_json::to_string(&(operation, destination))
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let mut packet = Zeroizing::new(String::with_capacity(
+        metadata.len() + old.len() + new.len() + 2,
+    ));
+    packet.push_str(&metadata);
+    packet.push('\0');
+    packet.push_str(old);
+    packet.push('\0');
+    packet.push_str(new);
+    key_packet(None, wire::KEY_FILE, &packet)
+}
 
 pub fn agent_keys() -> Result<Vec<AgentKey>, ConnectError> {
     call(None, Request::AgentKeys)

@@ -21,6 +21,8 @@ mod forward;
 #[path = "../../../sdk/native/sftp.rs"]
 mod sftp;
 
+mod key_files;
+pub use key_files::write_key_file;
 mod login;
 mod rotation;
 pub use login::{Guide, key_fingerprint};

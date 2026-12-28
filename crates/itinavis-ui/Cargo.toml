@@ -11,6 +11,8 @@ build = "../../packaging/windows-icon.rs"
 embed-resource.workspace = true
 
 [dependencies]
+base64 = "0.22"
+ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["alloc", "ecdsa"] }
 dirs = "6"
 encoding_rs = "0.8"
 tempfile = "3"

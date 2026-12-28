@@ -173,3 +173,13 @@ pub const UNLOCK_FAILED: u8 = 9;
 /// Optional JSON session outcome. Older providers only support STATUS.
 pub const SESSION_END: u8 = 10;
 pub const ADD_IDENTITY: u8 = 11;
+pub const KEY_FILE: u8 = 12;
+
+/// No private key data or passwords in JSON. Only the local provider reads
+/// the source and writes files, returning a public fingerprint to the host.
+#[derive(Serialize, Deserialize)]
+pub enum KeyFile {
+    Create,
+    Convert(PathBuf),
+    Certificate(PathBuf),
+}

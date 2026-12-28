@@ -5085,6 +5085,7 @@ name = "itinavis-ssh"
 version = "0.7.0"
 dependencies = [
  "async-channel",
+ "base64 0.22.1",
  "futures-util",
  "itinavis-analysis",
  "itinavis-config",
@@ -5096,6 +5097,8 @@ dependencies = [
  "ring",
  "russh",
  "russh-sftp",
+ "rustls-pki-types",
+ "rustls-webpki",
  "serde",
  "tempfile",
  "thiserror 2.0.21",
@@ -5224,6 +5227,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "async-process",
+ "base64 0.22.1",
  "block2 0.6.2",
  "chrono",
  "dirs 6.0.0",
