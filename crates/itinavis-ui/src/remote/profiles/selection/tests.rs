@@ -377,22 +377,30 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
         );
         assert!(master.right() <= select.left());
         assert_eq!(select.right(), clear.left());
-        assert!(clear.right() <= trash.left());
+        let quick = win.find("server-quick").bounds();
+        let duplicate = win.find("server-duplicate").bounds();
+        assert!(clear.right() <= quick.left() || clear.bottom() <= quick.top());
+        assert!(quick.right() <= duplicate.left());
+        assert!((quick.center().y - trash.center().y).abs() <= px(1.));
+        assert!((duplicate.center().y - trash.center().y).abs() <= px(1.));
+        assert!(trash.right() <= win.find("server-list").bounds().right());
+        let row_top = win.find("server-group-Team").bounds().top();
+        assert_eq!(win.find("server-open-ssh").disabled(), Some(true));
         win.click("server-select-all", cx);
         win.render_frame(cx);
+        assert_eq!(win.find("server-group-Team").bounds().top(), row_top);
         assert_eq!(panel.read(cx).store.read(cx).checked.len(), 3);
         let count = win.find("server-selection-count").bounds();
         let panel_bounds = win.find("server-list").bounds();
-        for id in [
-            "server-open-ssh",
-            "server-open-many",
-            "server-open-files",
-            "server-batch",
-        ] {
+        for id in ["server-open-ssh", "server-open-many", "server-open-files"] {
             let action = win.find(id).bounds();
             assert!((action.center().y - count.center().y).abs() <= px(1.));
             assert!(action.right() <= panel_bounds.right());
         }
+        let edit = win.find("server-batch").bounds();
+        assert!(duplicate.right() <= edit.left() && edit.right() <= trash.left());
+        assert!((edit.center().y - trash.center().y).abs() <= px(1.));
+        assert!(trash.bottom() <= count.top());
         win.click("server-clear-selection", cx);
         win.render_frame(cx);
         assert!(panel.read(cx).store.read(cx).checked.is_empty());

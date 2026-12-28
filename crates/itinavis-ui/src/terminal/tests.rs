@@ -1281,8 +1281,12 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
         assert_eq!(rx_b.try_recv().unwrap(), expected);
     }
     keys(cx, &["#direct"]);
-    second.try_send(vec![]).unwrap();
     keys(cx, &["#commands-library", "#saved-command-Tools/Echo"]);
+    // Even with all recipients checked, the toolbar targets the active terminal only.
+    keys(cx, &["#snippet.send"]);
+    assert_eq!(rx_a.try_recv().unwrap(), b"echo 1\r");
+    assert!(rx_b.is_empty());
+    second.try_send(vec![]).unwrap();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.right_click("saved-command-Tools/Echo", cx);

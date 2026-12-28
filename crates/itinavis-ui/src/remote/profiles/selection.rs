@@ -409,7 +409,10 @@ impl Manager {
             .icon(icon)
             .tooltip(hint.clone())
             .accessibility_label(hint)
-            .disabled(self.store.read(cx).busy)
+            .disabled(
+                self.store.read(cx).busy
+                    || (single.is_none() && self.store.read(cx).checked.is_empty()),
+            )
             .on_click(cx.listener(move |m, _, win, cx| m.open_servers(single, Some(mode), win, cx)))
     }
 
@@ -427,7 +430,19 @@ impl Manager {
             .iter()
             .filter(|p| store.checked.contains(&p.id))
             .all(|p| !p.unavailable() && (p.storage.is_some() || channels.files));
-        let count = counts(store.checked.len(), store.checked_groups.len());
+        let mut count = if store.checked_groups.is_empty() {
+            label("common.marked_count").replace("{count}", &store.checked.len().to_string())
+        } else {
+            counts(store.checked.len(), store.checked_groups.len())
+        };
+        if storage {
+            let hint = label(if can_open_files {
+                "server.selection.files_only"
+            } else {
+                "plugins.unavailable"
+            });
+            count = format!("{count} · {hint}");
+        }
         let actions = ButtonGroup::new("server-open-selected")
             .when(!storage && channels.terminal, |g| {
                 g.child(self.connect_button("server-open-ssh", None, Mode::Terminal, false, cx))
@@ -439,33 +454,10 @@ impl Manager {
                 g.child(self.connect_button("server-open-files", None, Mode::Files, storage, cx))
             })
             .flex_shrink_0();
-        div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .gap_1()
-            .child(
-                crate::sidebar_tree::selection_summary("server-selection-count", count)
-                    .when(!store.checked.is_empty(), |d| d.child(actions))
-                    .when(!storage && !store.checked.is_empty(), |d| {
-                        d.child(
-                            crate::sidebar_tree::action(
-                                "server-batch",
-                                assets::IconName::Pencil,
-                                "server.edit.edit_many",
-                            )
-                            .disabled(store.busy)
-                            .on_click(cx.listener(|m, _, win, cx| m.open_batch(win, cx))),
-                        )
-                    }),
-            )
-            .when(storage, |d| {
-                d.child(div().text_xs().child(label(if can_open_files {
-                    "server.selection.files_only"
-                } else {
-                    "plugins.unavailable"
-                })))
-            })
+        // Keep the first row under the pointer when the first mark appears mid-gesture.
+        crate::sidebar_tree::selection_summary("server-selection-count", count)
+            .min_h_6()
+            .child(actions)
             .into_any_element()
     }
 }

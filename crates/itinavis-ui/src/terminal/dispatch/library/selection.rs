@@ -177,28 +177,41 @@ impl Library {
     }
 
     pub(super) fn selection_summary(&self, cx: &Context<Self>) -> Div {
-        let count = self.marked.len();
-        let unpin = count > 0 && self.marked.iter().all(|n| self.is_pinned(n));
-        let pin = label(if unpin {
+        sidebar_tree::selection_summary(
+            "snippet.count",
+            label("common.marked_count").replace("{count}", &self.marked.len().to_string()),
+        )
+        .on_key_down(cx.listener(Self::selection_key))
+    }
+
+    fn pin_selection(&self, current: &CommandKey, cx: &Context<Self>) -> Button {
+        let single = !current.imported && self.saved.contains_key(&current.name);
+        let unpin = if self.marked.is_empty() {
+            single && self.is_pinned(&current.name)
+        } else {
+            self.marked.iter().all(|n| self.is_pinned(n))
+        };
+        let key = if unpin {
             "snippet.unpin_toolbar"
         } else {
             "snippet.pin_toolbar"
-        });
-        sidebar_tree::selection_summary(
-            "snippet.count",
-            label("snippet.selected").replace("{count}", &count.to_string()),
+        };
+        sidebar_tree::action(
+            "snippet.pin-marked",
+            if unpin { Icon::PinOff } else { Icon::Pin },
+            key,
         )
-        .on_key_down(cx.listener(Self::selection_key))
-        .child(
-            Button::new("snippet.pin-marked")
-                .ghost()
-                .xsmall()
-                .icon(if unpin { Icon::PinOff } else { Icon::Pin })
-                .accessibility_label(pin.clone())
-                .tooltip(pin)
-                .disabled(self.busy)
-                .on_click(cx.listener(move |s, _, _, cx| s.pin_marked(unpin, cx))),
-        )
+        .disabled(self.busy || (!single && self.marked.is_empty()))
+        .on_click(cx.listener(move |s, _, _, cx| {
+            if s.marked.is_empty() {
+                let current = s.current_key(cx);
+                if !current.imported {
+                    s.toggle_pinned(&current.name, cx);
+                }
+            } else {
+                s.pin_marked(unpin, cx)
+            }
+        }))
     }
 
     pub(super) fn selection_bar(
@@ -214,6 +227,14 @@ impl Library {
             .any(|name| !self.marked.contains(name));
         let current = self.current_key(cx);
         let can_edit = !current.imported && !current.name.is_empty();
+        let single_command = match count {
+            0 if !current.name.is_empty() && !current.name.ends_with('/') => Some(current.clone()),
+            1 => self.marked.iter().next().map(|name| CommandKey {
+                name: name.clone(),
+                imported: false,
+            }),
+            _ => None,
+        };
         let remove = format!(
             "{} · {}",
             label("snippet.delete"),
@@ -250,9 +271,32 @@ impl Library {
                     compact_selection,
                 )
             });
-        sidebar_tree::selection_bar()
-            .on_key_down(cx.listener(Self::selection_key))
-            .child(controls)
+        let send_target = single_command.clone().filter(|_| {
+            self.owner.upgrade().is_some_and(|owner| {
+                let w = owner.read(cx);
+                w.settings.command
+                    && !w.dispatch_blocked(cx)
+                    && !w.sending_commands(cx)
+                    && w.current_recipient(cx)
+                        .and_then(|id| w.command_session(id, cx))
+                        .is_some()
+            })
+        });
+        let actions = sidebar_tree::item_actions()
+            .child(
+                sidebar_tree::action("snippet.send", Icon::Send, "command.dispatch.run_command")
+                    .tooltip(format!(
+                        "{} · {} · Enter",
+                        label("command.dispatch.run_command"),
+                        label("snippet.send_active")
+                    ))
+                    .disabled(self.busy || send_target.is_none())
+                    .on_click(cx.listener(move |s, _, win, cx| {
+                        if let Some(key) = &send_target {
+                            s.send_active(key, win, cx);
+                        }
+                    })),
+            )
             .when(!narrow, |d| {
                 let action = |id, icon, key, keys| {
                     sidebar_tree::action(id, icon, key).tooltip(format!(
@@ -288,6 +332,21 @@ impl Library {
                     })),
                 )
             })
+            .child(self.pin_selection(&current, cx))
+            .child(
+                sidebar_tree::action("snippet.edit", Icon::Pencil, "snippet.edit")
+                    .tooltip(format!(
+                        "{} · {}",
+                        label("snippet.edit"),
+                        itinavis::shortcut("Alt+Enter")
+                    ))
+                    .disabled(self.busy || single_command.is_none())
+                    .on_click(cx.listener(move |s, _, win, cx| {
+                        if let Some(key) = &single_command {
+                            s.edit_command(Some(key.clone()), win, cx);
+                        }
+                    })),
+            )
             .child(
                 Button::new("snippet.delete-marked")
                     .ghost()
@@ -303,6 +362,10 @@ impl Library {
                             s.delete_command(&s.current_key(cx), win, cx)
                         }
                     })),
-            )
+            );
+        sidebar_tree::selection_bar()
+            .on_key_down(cx.listener(Self::selection_key))
+            .child(controls)
+            .child(actions)
     }
 }

@@ -49,12 +49,21 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         let library = workspace.read(cx).command_library.clone().unwrap();
         assert!(win.try_find("snippet.check-all").is_none());
         let heading = win.find("library-heading").bounds();
+        let gear = win.find("snippet.more").bounds();
         for id in [
             "snippet.new",
+            "snippet.new-folder",
             "snippet.import",
             "snippet-refresh",
-            "pin-library",
         ] {
+            let item = win.find(id).bounds();
+            assert!(item.left() >= heading.left() && item.right() <= gear.left());
+            assert!(
+                (item.center().y - gear.center().y).abs() <= px(1.),
+                "{id}: {item:?}, {gear:?}"
+            );
+        }
+        for id in ["snippet.more", "pin-library", "close-library"] {
             let rect = win.find(id).bounds();
             assert!(rect.top() >= heading.top() && rect.bottom() <= heading.bottom());
             assert!(rect.right() <= heading.right());
@@ -68,15 +77,24 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
             select.bounds().top(),
             win.find("snippet.clear").bounds().top()
         );
+        let list_top = win.find("library-content").bounds().top();
         win.click("snippet.select-all", cx);
         win.render_frame(cx);
+        assert_eq!(win.find("library-content").bounds().top(), list_top);
         assert_eq!(library.read(cx).marked.len(), 4);
         let summary = win.find("snippet.count").bounds();
-        assert!(summary.top() >= win.find("library-content").bounds().bottom());
-        assert!(
-            (summary.center().y - win.find("snippet.pin-marked").bounds().center().y).abs()
-                <= px(1.)
-        );
+        assert!(summary.bottom() <= win.find("library-content").bounds().top());
+        let trash = win.find("snippet.delete-marked").bounds();
+        assert_eq!(win.find("snippet.send").disabled(), Some(true));
+        for id in ["snippet.send", "snippet.pin-marked", "snippet.edit"] {
+            let item = win.find(id).bounds();
+            assert!(
+                (item.center().y - trash.center().y).abs() <= px(1.),
+                "{id}: {item:?}, {trash:?}"
+            );
+            assert!(item.right() <= trash.left());
+        }
+        assert!(trash.bottom() <= summary.top());
         let check = win.find("snippet.check-all").bounds();
         let select = win.find("snippet.select-all").bounds();
         let clear = win.find("snippet.clear");
@@ -87,7 +105,9 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         assert!((check.center().y - select.center().y).abs() <= px(1.));
         assert!(check.right() <= select.left());
         assert_eq!(select.right(), clear.bounds().left());
-        assert!(clear.bounds().right() <= win.find("snippet.delete-marked").bounds().left());
+        let pin = win.find("snippet.pin-marked").bounds();
+        assert!(clear.bounds().right() <= pin.left() || clear.bounds().bottom() <= pin.top());
+        assert!(trash.right() <= heading.right());
         let list = win.find("library-content").bounds();
         let row = win.find("saved-command-Git/Status").bounds();
         assert!(
@@ -102,11 +122,17 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         assert!(win.try_find("snippet.run").is_none());
         win.click("snippet.clear", cx);
         win.render_frame(cx);
-        assert!(win.try_find("snippet.count").is_none());
+        assert_eq!(win.find("library-content").bounds().top(), list_top);
+        assert!(library.read(cx).marked.is_empty());
         win.click("check-folder-Git", cx);
         win.render_frame(cx);
         assert_eq!(win.find("check-command-Git/Status").checked(), Some(true));
         assert_eq!(win.find("check-command-Git/History").checked(), Some(true));
+        assert_eq!(win.find("snippet.edit").disabled(), Some(true));
+        win.click("check-command-Git/History", cx);
+        win.render_frame(cx);
+        assert_eq!(library.read(cx).marked.len(), 1);
+        assert_ne!(win.find("snippet.edit").disabled(), Some(true));
         win.click("snippet.clear", cx);
         win.click("saved-command-Docker/Status", cx);
         win.click_with_modifiers(

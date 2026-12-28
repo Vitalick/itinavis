@@ -112,10 +112,7 @@ impl Library {
                     };
                     menu.item(send(
                         "snippet.send_active",
-                        |s, key, win, cx| {
-                            s.choose(key.clone(), win, cx);
-                            s.use_selected(SavedAction::Active, win, cx);
-                        },
+                        Self::send_active,
                         sessions.iter().any(|r| r.checked),
                     ))
                     .item(send(

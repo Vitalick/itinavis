@@ -866,10 +866,26 @@ async fn server_snapshots(
             win.click("check-folder-Git", cx);
             win.simulate_mouse_move(point(px(0.), px(0.)), cx);
             win.render_frame(cx);
+            let quick = win.find("server-quick").bounds();
+            let cut = win.find("server-cut").bounds();
+            assert!(quick.right() <= cut.left());
+            assert!((quick.center().y - cut.center().y).abs() <= px(1.));
+            assert!(win.find("server-clear-selection").bounds().right() <= quick.left());
             for (top, lower) in [
                 ("server-toggle-selection", "snippet.check-all"),
                 ("server-select-all", "snippet.select-all"),
                 ("server-clear-selection", "snippet.clear"),
+                ("ssh-new", "snippet.new"),
+                ("server.groups.new", "snippet.new-folder"),
+                ("legacy-menu", "snippet.import"),
+                ("server-refresh", "snippet-refresh"),
+                ("server-manage", "snippet.more"),
+                ("server-quick", "snippet.send"),
+                ("server-cut", "snippet.cut"),
+                ("server-copy", "snippet.copy"),
+                ("server-paste", "snippet.paste"),
+                ("server-duplicate", "snippet.pin-marked"),
+                ("server-batch", "snippet.edit"),
                 ("server-remove-current", "snippet.delete-marked"),
                 ("server-selection-count", "snippet.count"),
             ] {

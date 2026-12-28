@@ -256,10 +256,10 @@ impl Library {
         )
     }
 
-    pub(super) fn heading_actions(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn list_actions(&self, cx: &Context<Self>) -> Div {
         use crate::assets::IconName;
         use crate::sidebar_tree::action;
-        sidebar_tree::heading_actions(cx)
+        sidebar_tree::list_actions(cx)
             .child(
                 action("snippet.new", IconName::Plus, "snippet.new")
                     .disabled(self.busy)
@@ -271,6 +271,20 @@ impl Library {
                     .on_click(
                         cx.listener(|s, _, win, cx| s.new_command(&s.current_key(cx), win, cx)),
                     ),
+            )
+            .child(
+                action(
+                    "snippet.new-folder",
+                    IconName::FolderPlus,
+                    "snippet.new_folder",
+                )
+                .tooltip(format!(
+                    "{} · {}",
+                    label("snippet.new_folder"),
+                    itinavis::shortcut("Ctrl+Alt+F")
+                ))
+                .disabled(self.busy || self.path.is_none())
+                .on_click(cx.listener(|s, _, win, cx| s.new_folder(&s.current_key(cx), win, cx))),
             )
             .child(
                 action("snippet.import", IconName::FileInput, "snippet.import")
@@ -371,23 +385,6 @@ impl Library {
                     )
                     .child(
                         sidebar_tree::action(
-                            "snippet.new-folder",
-                            crate::assets::IconName::FolderPlus,
-                            "snippet.new_folder",
-                        )
-                        .tooltip(format!(
-                            "{} · {}",
-                            label("snippet.new_folder"),
-                            itinavis::shortcut("Ctrl+Alt+F")
-                        ))
-                        .disabled(self.busy || self.path.is_none())
-                        .on_click(
-                            cx.listener(|s, _, win, cx| s.new_folder(&s.current_key(cx), win, cx)),
-                        ),
-                    )
-                    .child(self.more_actions(cx))
-                    .child(
-                        sidebar_tree::action(
                             "snippet.check-mode",
                             crate::assets::IconName::ListChecks,
                             "server.marks",
@@ -401,10 +398,8 @@ impl Library {
                     ),
             )
             .child(self.selection_bar(&query, narrow, compact_selection, cx))
+            .child(self.selection_summary(cx))
             .child(list)
-            .when(!self.marked.is_empty(), |d| {
-                d.child(self.selection_summary(cx))
-            })
             .when_some(
                 self.selection()
                     .filter(|(key, command)| command.matches(&key.name, &query)),

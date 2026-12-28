@@ -42,15 +42,54 @@ impl Manager {
         }
     }
 
-    pub(super) fn toolbar(&self, narrow: bool, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn find_button(&self, cx: &Context<Self>) -> Button {
+        tool(
+            "server-find-dialog",
+            "server.actions.find",
+            assets::IconName::Search,
+            "Ctrl+F",
+        )
+        .on_click(cx.listener(|m, _, win, cx| m.find_dialog(win, cx)))
+    }
+
+    pub(super) fn list_actions(&self, cx: &Context<Self>) -> Div {
+        use crate::sidebar_tree::action as icon;
+        let store = self.store.read(cx);
+        let disabled = store.busy || store.path.is_none();
+        sidebar_tree::list_actions(cx)
+            .when(storage_form::available_kinds().next().is_some(), |d| {
+                d.child(
+                    icon("ssh-new", assets::IconName::Plus, "ssh.profile.new")
+                        .disabled(disabled)
+                        .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
+                )
+            })
+            .child(
+                icon(
+                    "server.groups.new",
+                    assets::IconName::FolderPlus,
+                    "server.groups.new",
+                )
+                .disabled(disabled)
+                .on_click(
+                    cx.listener(|m, _, win, cx| m.new_group_in(&m.current_group(cx), win, cx)),
+                ),
+            )
+            .when(enabled(Plugin::Import), |d| d.child(self.legacy_menu(cx)))
+            .child(
+                tool(
+                    "server-refresh",
+                    "common.refresh",
+                    assets::IconName::RefreshCw,
+                    "Ctrl+F5",
+                )
+                .disabled(disabled)
+                .on_click(cx.listener(|m, _, win, cx| m.refresh_profiles(win, cx))),
+            )
+    }
+
+    pub(super) fn selection_tools(&self, row: Div, narrow: bool, cx: &Context<Self>) -> Div {
         use assets::IconName as Icon;
-        let action = |id, key, icon, keys: &str| {
-            sidebar_tree::action(id, icon, key).tooltip(format!(
-                "{} · {}",
-                label(key),
-                itinavis::shortcut(keys)
-            ))
-        };
         let store = self.store.read(cx);
         let readonly = store.busy || store.path.is_none();
         let current = self.single_target(cx);
@@ -59,96 +98,92 @@ impl Manager {
             _ => None,
         };
         let empty = current.is_none() && store.mark_count() == 0;
-        div()
-            .flex()
-            .flex_shrink_0()
-            .flex_wrap()
-            .items_center()
-            .gap_0p5()
-            .when(SshChannels::current().any(), |d| {
-                d.child(
-                    action(
-                        "server-quick",
-                        "ssh.sidebar.quick_connect",
-                        Icon::Link,
-                        "Alt+Q",
-                    )
-                    .on_click(cx.listener(|m, _, win, cx| m.quick_connect(win, cx))),
+        let can_edit_batch = !store.checked.is_empty()
+            && store
+                .data
+                .profiles
+                .iter()
+                .all(|p| !store.checked.contains(&p.id) || p.storage.is_none());
+        row.when(SshChannels::current().any(), |d| {
+            d.child(
+                tool(
+                    "server-quick",
+                    "ssh.sidebar.quick_connect",
+                    Icon::Link,
+                    "Alt+Q",
                 )
-            })
-            .child(
-                action(
-                    "server-find-dialog",
-                    "server.actions.find",
-                    Icon::Search,
-                    "Ctrl+F",
-                )
-                .on_click(cx.listener(|m, _, win, cx| m.find_dialog(win, cx))),
+                .on_click(cx.listener(|m, _, win, cx| m.quick_connect(win, cx))),
+            )
+        })
+        .when(!narrow, |d| {
+            d.child(
+                tool("server-cut", "server.actions.cut", Icon::Scissors, "Ctrl+X")
+                    .disabled(empty || readonly)
+                    .on_click(cx.listener(|m, _, _, cx| m.copy_selection(true, cx))),
             )
             .child(
-                action(
-                    "server-refresh",
-                    "common.refresh",
-                    Icon::RefreshCw,
-                    "Ctrl+F5",
-                )
-                .disabled(readonly)
-                .on_click(cx.listener(|m, _, win, cx| m.refresh_profiles(win, cx))),
+                tool("server-copy", "server.actions.copy", Icon::Copy, "Ctrl+C")
+                    .disabled(empty)
+                    .on_click(cx.listener(|m, _, _, cx| m.copy_selection(false, cx))),
             )
-            .when(!narrow, |d| {
-                d.child(
-                    action("server-cut", "server.actions.cut", Icon::Scissors, "Ctrl+X")
-                        .disabled(empty || readonly)
-                        .on_click(cx.listener(|m, _, _, cx| m.copy_selection(true, cx))),
+            .child(
+                tool(
+                    "server-paste",
+                    "server.actions.paste",
+                    Icon::ClipboardPaste,
+                    "Ctrl+V",
                 )
-                .child(
-                    action("server-copy", "server.actions.copy", Icon::Copy, "Ctrl+C")
-                        .disabled(empty)
-                        .on_click(cx.listener(|m, _, _, cx| m.copy_selection(false, cx))),
+                .disabled(!self.can_paste() || readonly)
+                .on_click(cx.listener(|m, _, win, cx| m.paste(&m.current_group(cx), win, cx))),
+            )
+        })
+        .child(
+            tool(
+                "server-duplicate",
+                "server.actions.duplicate",
+                Icon::CopyPlus,
+                "Ctrl+D",
+            )
+            .disabled(
+                current_profile.is_none_or(|p| matches!(p.storage, Some(Storage::Unavailable(_))))
+                    || readonly,
+            )
+            .on_click(cx.listener(|m, _, win, cx| {
+                if let Some(Target::Profile(id)) = m.single_target(cx) {
+                    m.duplicate_profile(id, win, cx)
+                }
+            })),
+        )
+        .when(can_edit_batch, |d| {
+            d.child(
+                sidebar_tree::action("server-batch", Icon::Pencil, "server.edit.edit_many")
+                    .disabled(readonly)
+                    .on_click(cx.listener(|m, _, win, cx| m.open_batch(win, cx))),
+            )
+        })
+        .when(!can_edit_batch, |d| {
+            d.child(
+                tool(
+                    "server-properties",
+                    "server.actions.properties",
+                    Icon::Pencil,
+                    "Alt+Enter",
                 )
-                .child(
-                    action(
-                        "server-paste",
-                        "server.actions.paste",
-                        Icon::ClipboardPaste,
-                        "Ctrl+V",
-                    )
-                    .disabled(!self.can_paste() || readonly)
-                    .on_click(cx.listener(|m, _, win, cx| m.paste(&m.current_group(cx), win, cx))),
+                .disabled(
+                    current.is_none()
+                        || current_profile.is_some_and(Profile::unavailable)
+                        || readonly,
                 )
-                .child(
-                    action(
-                        "server-duplicate",
-                        "server.actions.duplicate",
-                        Icon::CopyPlus,
-                        "Ctrl+D",
-                    )
-                    .disabled(
-                        current_profile
-                            .is_none_or(|p| matches!(p.storage, Some(Storage::Unavailable(_))))
-                            || readonly,
-                    )
-                    .on_click(cx.listener(|m, _, win, cx| {
-                        if let Some(Target::Profile(id)) = m.single_target(cx) {
-                            m.duplicate_profile(id, win, cx)
-                        }
-                    })),
-                )
-                .child(
-                    action(
-                        "server-properties",
-                        "server.actions.properties",
-                        Icon::Pencil,
-                        "Alt+Enter",
-                    )
-                    .disabled(
-                        current.is_none()
-                            || current_profile.is_some_and(Profile::unavailable)
-                            || readonly,
-                    )
-                    .on_click(cx.listener(|m, _, win, cx| m.properties(win, cx))),
-                )
-            })
-            .into_any_element()
+                .on_click(cx.listener(|m, _, win, cx| m.properties(win, cx))),
+            )
+        })
     }
+}
+
+fn tool(id: &'static str, key: &'static str, icon: assets::IconName, keys: &str) -> Button {
+    sidebar_tree::action(id, icon, key).tooltip(format!(
+        "{} · {}",
+        label(key),
+        itinavis::shortcut(keys)
+    ))
 }

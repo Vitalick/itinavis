@@ -349,7 +349,8 @@ impl Render for Library {
                                 "snippet.library"
                             })),
                     )
-                    .child(self.heading_actions(cx))
+                    .child(self.list_actions(cx))
+                    .child(self.more_actions(cx))
                     .child(
                         Button::new("pin-library")
                             .xsmall()

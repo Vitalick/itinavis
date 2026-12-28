@@ -15,6 +15,16 @@ pub(super) enum SavedAction {
 }
 
 impl Library {
+    pub(super) fn send_active(
+        &mut self,
+        key: &CommandKey,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choose(key.clone(), win, cx);
+        self.use_selected(SavedAction::Active, win, cx);
+    }
+
     pub(super) fn use_selected(
         &mut self,
         action: SavedAction,

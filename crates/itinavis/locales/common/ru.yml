@@ -72,6 +72,7 @@ common:
   rename: "Переименовать"
   resume: "Продолжить"
   select_all: "Выбрать всё"
+  marked_count: "Отмечено · {count}"
   start: "Начать"
 
 font:

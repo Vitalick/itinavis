@@ -48,22 +48,6 @@ impl Library {
                     })),
             )
             .child(
-                Button::new("snippet.edit")
-                    .small()
-                    .ghost()
-                    .icon(crate::assets::IconName::Pencil)
-                    .tooltip(format!(
-                        "{} · {}",
-                        label("snippet.edit"),
-                        itinavis::shortcut("Alt+Enter")
-                    ))
-                    .accessibility_label(label("snippet.edit"))
-                    .disabled(self.busy)
-                    .on_click(
-                        cx.listener(|s, _, win, cx| s.edit_command(s.selected.clone(), win, cx)),
-                    ),
-            )
-            .child(
                 Button::new("snippet.back")
                     .small()
                     .ghost()

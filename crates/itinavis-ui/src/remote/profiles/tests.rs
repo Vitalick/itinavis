@@ -697,10 +697,24 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
         let pair = win.find(("server-both", id as usize));
         assert!(pair.visible() && pair.disabled() != Some(true));
         let heading = win.find("server-heading").bounds();
-        for id in ["legacy-menu", "server-manage", "pin-servers"] {
+        for id in ["server-manage", "pin-servers"] {
             let rect = win.find(id).bounds();
             assert!(rect.top() >= heading.top() && rect.bottom() <= heading.bottom());
             assert!(rect.right() <= heading.right());
+        }
+        let gear = win.find("server-manage").bounds();
+        for id in [
+            "ssh-new",
+            "server.groups.new",
+            "legacy-menu",
+            "server-refresh",
+        ] {
+            let item = win.find(id).bounds();
+            assert!(item.left() >= heading.left() && item.right() <= gear.left());
+            assert!(
+                (item.center().y - gear.center().y).abs() <= px(1.),
+                "{id}: {item:?}, {gear:?}"
+            );
         }
         assert!(
             win.find("server-manage").bounds().right() <= win.find("server-list").bounds().right()
@@ -893,7 +907,11 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
             assert_eq!(rect.size, win.find((row_button, first)).bounds().size);
             assert!((rect.center().y - count.center().y).abs() <= px(1.));
             assert!(rect.left() >= count.right());
-            assert!(rect.right() <= win.find("server-batch").bounds().left());
+            assert!(rect.right() <= win.find("server-list").bounds().right());
+            let batch = win.find("server-batch").bounds();
+            let delete = win.find("server-remove-current").bounds();
+            assert!(batch.right() <= delete.left());
+            assert!((batch.center().y - delete.center().y).abs() <= px(1.));
             win.click(button, cx);
         })
         .unwrap();

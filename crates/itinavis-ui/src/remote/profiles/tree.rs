@@ -1182,13 +1182,22 @@ impl Manager {
                 cx.stop_propagation();
             }))
             .child(self.heading(cx))
-            .when(!live, |d| d.child(self.toolbar(narrow, cx)))
             .child(
-                Input::new(&self.search)
-                    .id("server-search")
-                    .cleanable(true)
-                    .small()
-                    .aria_label(label("server.catalog.search")),
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.search)
+                                .id("server-search")
+                                .cleanable(true)
+                                .small()
+                                .aria_label(label("server.catalog.search")),
+                        ),
+                    )
+                    .when(!live, |d| d.child(self.find_button(cx))),
             )
             .child(self.view_options(narrow, cx))
             .when(!live, |d| {
@@ -1197,7 +1206,8 @@ impl Manager {
                         .owner
                         .upgrade()
                         .is_some_and(|w| w.read(cx).compact_selection(win));
-                d.child(self.selection_bar(compact, cx))
+                d.child(self.selection_bar(narrow, compact, cx))
+                    .child(self.selection_actions(cx))
             })
             .child(
                 selection_tree::list(cx)
@@ -1233,9 +1243,6 @@ impl Manager {
                         Self::action_menu(menu, &owner, win, cx, true)
                     }),
             )
-            .when(!live && store.mark_count() > 0, |d| {
-                d.child(self.selection_actions(cx))
-            })
             .when_some(
                 self.server_context.popup.as_ref(),
                 |d, (position, menu, _)| {

@@ -225,7 +225,7 @@ impl Library {
         let key = self.current_key(cx);
         sidebar_tree::action(
             "snippet.more",
-            crate::assets::IconName::Ellipsis,
+            crate::assets::IconName::Settings,
             "snippet.more",
         )
         .disabled(self.busy)

@@ -1221,10 +1221,12 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 ### Work with several saved servers
 
-In the **Server list** header, the arrow entering a file opens **Import** and the gear opens **Manage**. The pin keeps the list open. The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. When space is tight, hover over either icon to see its label. The trash button sits to the right in the server and command lists.
+Both lists have four buttons to the left of the gear in the header. The plus creates an item, the folder with a plus creates a folder, the arrow entering a file opens **Import** for servers or **Open TOML** for commands, and the circular arrows refresh the list. The gear in **Server list** opens **Manage**. The pin keeps the panel open. The magnifier next to the server filter opens **Find…** (`Ctrl+F`).
+
+The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the chain to the left of the scissors opens **Quick connect** (`Alt+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
 
 1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
-2. The count below the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
+2. The count above the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil next to the trash button opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
 3. To move or duplicate profiles, choose **Profiles and folders > Cut** or **Copy**. In the same list, right-click a folder or the empty area at the root and choose **Paste into this folder**. Check the destination. Copies get new IDs, and a number distinguishes duplicate names.
 4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
 5. Under **Search and tree view**, choose **Find…** or **Find next**. Use **Expand all** and **Collapse all** to change the tree view. **Ctrl+F5** reloads saved profiles. Under **Manage**, select **By name**, **Logical** or **Manual**. **Show file transfer sessions** controls the visibility of file sessions in the list.
@@ -1478,17 +1480,21 @@ To target specific terminals, right-click the command and choose **Send to**. Se
 
 Scroll the list with the wheel, trackpad or scrollbar. The search field and buttons stay in place. **Refresh** reloads saved commands and returns to the top. Click a sidebar button again to hide just its list.
 
+1. Open a terminal session and keep it active. Select one command in **Saved commands**.
+2. Click **Send command**. If prompted for a parameter, enter a value and confirm.
+3. Check the result in the active terminal. Other recipients marked for broadcast receive nothing. The button is disabled if no terminal is available or multiple commands are checked.
+
 [↑ Tasks](#tasks)
 
 ### Delete several saved commands
 
 1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
 2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear all** to start over.
-3. Check the count below the tree. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
+3. Check the count above the tree. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
 
-To keep the commands and put them on the toolbar, use **Pin to top toolbar** beside the count instead. When all checked commands are pinned, the same button offers **Unpin from top toolbar**.
+To keep the commands and put them on the toolbar, use **Pin to top toolbar** next to the pencil above the tree. When all checked commands are pinned, the same button offers **Unpin from top toolbar**.
 
-![Two servers and two saved commands checked, with counts and actions below each tree](images/sidebar-selection-en.png)
+![Two servers and two saved commands checked, with counts and actions above each tree](images/sidebar-selection-en.png)
 
 *Each tree has its own count and actions for the checked rows.*
 
@@ -1496,7 +1502,7 @@ To keep the commands and put them on the toolbar, use **Pin to top toolbar** bes
 
 ### Review commands from a TOML file
 
-1. In **Saved commands**, click **Open TOML** (the arrow entering a file next to the plus in the header) and select a copy of `sessions.toml` that contains commands.
+1. In **Saved commands**, click **Open TOML** (the arrow entering a file in the header) and select a copy of `sessions.toml` that contains commands.
 2. Select a temporary entry marked **TOML** and click **Show command text**. Opening the file leaves saved commands unchanged.
 3. To keep this command, right-click it and choose **Edit**, check the name and click **Save**. Confirm any replacement. Check that the saved copy appears without the **TOML** mark. Repeat for each command you want to keep.
 

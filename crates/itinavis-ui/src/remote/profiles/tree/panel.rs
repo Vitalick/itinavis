@@ -281,7 +281,6 @@ impl Manager {
             "ssh.sidebar.title"
         };
         let store = self.store.read(cx);
-        let disabled = store.busy || store.path.is_none();
         use crate::sidebar_tree::action as icon;
         let owner = cx.weak_entity();
         div()
@@ -308,39 +307,16 @@ impl Manager {
                         )
                     }),
             )
+            .child(self.list_actions(cx))
             .child(
-                sidebar_tree::heading_actions(cx)
-                    .when(storage_form::available_kinds().next().is_some(), |d| {
-                        d.child(
-                            icon("ssh-new", assets::IconName::Plus, "ssh.profile.new")
-                                .disabled(disabled)
-                                .on_click(
-                                    cx.listener(|m, _, win, cx| m.open_profile(None, win, cx)),
-                                ),
-                        )
-                    })
-                    .child(
-                        icon(
-                            "server.groups.new",
-                            assets::IconName::FolderPlus,
-                            "server.groups.new",
-                        )
-                        .disabled(disabled)
-                        .on_click(cx.listener(|m, _, win, cx| {
-                            m.new_group_in(&m.current_group(cx), win, cx)
-                        })),
-                    )
-                    .when(enabled(Plugin::Import), |d| d.child(self.legacy_menu(cx)))
-                    .child(
-                        icon(
-                            "server-manage",
-                            assets::IconName::Settings,
-                            "server.catalog.manage",
-                        )
-                        .dropdown_menu(move |menu, win, cx| {
-                            Self::action_menu(menu, &owner, win, cx, false)
-                        }),
-                    ),
+                icon(
+                    "server-manage",
+                    assets::IconName::Settings,
+                    "server.catalog.manage",
+                )
+                .dropdown_menu(move |menu, win, cx| {
+                    Self::action_menu(menu, &owner, win, cx, false)
+                }),
             )
             .child(
                 icon("pin-servers", assets::IconName::Pin, pin)
@@ -489,7 +465,12 @@ impl Manager {
             .into_any_element()
     }
 
-    pub(super) fn selection_bar(&self, narrow: bool, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn selection_bar(
+        &self,
+        narrow: bool,
+        compact_selection: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let store = self.store.read(cx);
         let (marked, total) = self.matching_state(cx);
         let count = store.mark_count();
@@ -498,7 +479,6 @@ impl Manager {
         } else {
             format!("{} ({count}) · Del", label("server.edit.remove_many"))
         };
-        // Only the selection controls wrap. The trash button keeps its own slot.
         let controls = sidebar_tree::selection_controls()
             .when(store.show_checks, |d| {
                 d.pl_1().child(
@@ -518,26 +498,27 @@ impl Manager {
                 Button::new("server-clear-selection")
                     .disabled(store.mark_count() == 0)
                     .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
-                narrow,
+                compact_selection,
             ));
-        sidebar_tree::selection_bar()
+        let bar = sidebar_tree::selection_bar()
             .on_key_down(cx.listener(|m, event: &KeyDownEvent, win, cx| {
                 if event.keystroke.key == "delete" && m.store.read(cx).mark_count() > 0 {
                     m.remove_current(win, cx);
                     cx.stop_propagation();
                 }
             }))
-            .child(controls)
-            .child(
-                Button::new("server-remove-current")
-                    .ghost()
-                    .xsmall()
-                    .icon(assets::IconName::Trash)
-                    .accessibility_label(remove.clone())
-                    .tooltip(remove)
-                    .disabled(!self.can_remove_current(cx))
-                    .on_click(cx.listener(|m, _, win, cx| m.remove_current(win, cx))),
-            )
-            .into_any_element()
+            .child(controls);
+        let row = sidebar_tree::item_actions();
+        let actions = self.selection_tools(row, narrow, cx).child(
+            Button::new("server-remove-current")
+                .ghost()
+                .xsmall()
+                .icon(assets::IconName::Trash)
+                .accessibility_label(remove.clone())
+                .tooltip(remove)
+                .disabled(!self.can_remove_current(cx))
+                .on_click(cx.listener(|m, _, win, cx| m.remove_current(win, cx))),
+        );
+        bar.child(actions).into_any_element()
     }
 }

@@ -127,7 +127,7 @@ pub(crate) fn action(id: &'static str, icon: IconName, key: &'static str) -> But
         .accessibility_label(label(key))
 }
 
-pub(crate) fn heading_actions(cx: &App) -> Div {
+pub(crate) fn list_actions(cx: &App) -> Div {
     div()
         .flex()
         .flex_shrink_0()
@@ -139,22 +139,37 @@ pub(crate) fn heading_actions(cx: &App) -> Div {
 }
 
 pub(crate) fn selection_bar() -> Div {
+    // Showing checkboxes on the first mark must not move rows under the pointer.
     div()
         .flex()
         .flex_shrink_0()
-        .items_start()
+        .min_h_6()
+        .items_center()
+        .flex_wrap()
         .gap_0p5()
         .pl_1()
         .border_l_1()
         .border_color(transparent_black())
 }
 
+// Keep the full set of item actions together. In a narrow panel the group
+// wraps below Select all as a unit, never leaving Delete on a line of its own.
+pub(crate) fn item_actions() -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .flex_grow(1.)
+        .items_center()
+        .justify_end()
+        .gap_0p5()
+}
+
 pub(crate) fn selection_controls() -> Div {
     div()
         .flex()
-        .flex_1()
-        .min_w_0()
-        .flex_wrap()
+        .min_w(gpui_kit::px(72.))
+        .min_h_6()
+        .flex_shrink_0()
         .items_center()
         .gap_1()
 }

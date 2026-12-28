@@ -72,6 +72,7 @@ common:
   rename: "Rename"
   resume: "Resume"
   select_all: "Select all"
+  marked_count: "Selected · {count}"
   start: "Start"
 
 font:

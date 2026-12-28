@@ -297,15 +297,9 @@ impl Workspace {
         self.panel_width(window) < window.rem_size() * f32::from(DEFAULT_WIDTH)
     }
 
-    // The command row also holds three clipboard buttons. Keep the two
-    // selection groups aligned when the lists share a sidebar.
+    // Reserve room for clipboard, edit and delete actions on both lists.
     pub(crate) fn compact_selection(&self, window: &Window) -> bool {
-        let minimum = if self.server_view.commands_visible {
-            26.
-        } else {
-            f32::from(DEFAULT_WIDTH)
-        };
-        self.panel_width(window) < window.rem_size() * minimum
+        self.panel_width(window) < window.rem_size() * 26.
     }
 
     fn panel_width(&self, window: &Window) -> Pixels {

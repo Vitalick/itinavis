@@ -240,7 +240,10 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         let new = win.find("snippet.new").bounds();
         let import = win.find("snippet.import").bounds();
         let refresh = win.find("snippet-refresh").bounds();
-        assert_eq!(new.right(), import.left());
+        let folder = win.find("snippet.new-folder").bounds();
+        assert_eq!(new.right(), folder.left());
+        assert_eq!(folder.right(), import.left());
+        assert_eq!(new.center().y, folder.center().y);
         assert_eq!(new.top(), import.top());
         assert_eq!(new.center().y, refresh.center().y);
         assert_eq!(import.right(), refresh.left());
@@ -295,6 +298,7 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert_eq!(workspace.read(cx).files.is_empty(), empty);
+            assert_eq!(win.find("snippet.send").disabled(), Some(true));
             assert!(win.try_find("server-list").is_none());
             assert!(win.find("library-panel").visible());
             assert_ne!(win.find("snippet.edit").disabled(), Some(true));

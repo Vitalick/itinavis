@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **IN PROGRESS** |
+| 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **CHECKING** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.6.6 - Navigation and actions in lists
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Separate workspace and keyboard handling from application startup
 
@@ -46,7 +46,7 @@ While dragging files between panes, over folders and onto tabs, show the operati
 
 ### Organize servers and saved commands directly in their lists
 
-**IN PROGRESS**
+**DONE**
 
 Drag servers, commands and their folders to move them, even with modifiers held. Show the destination folder or insertion line before release. Prevent moves into a folder's own subtree. Allow manual ordering and resetting it to alphabetical order. Keep logical sorting where available.
 
@@ -74,7 +74,7 @@ Show full labels whenever space allows. If the pins overflow, scroll horizontall
 
 ### Manage and send saved commands
 
-**IN PROGRESS**
+**DONE**
 
 Keep existing command and folder actions, including insertion into the draft. Offer sending to the active session, all sessions, selected tab groups or visible sessions. Include new command and folder, cut, copy, paste, delete, rename, expand and collapse all and command properties. Add common actions to the toolbar with shortcuts and tooltips.
 
@@ -121,6 +121,12 @@ Check for updates using release metadata and the required signature data. Fetch 
 **DONE**
 
 Show the same icons in Itinavis menus as on the corresponding buttons for files, servers, commands and terminal actions. Include cut, copy, paste, rename and delete. Keep shortcuts, disabled states and check marks visible. Leave native system menus under the control of the operating system.
+
+### Keep actions for selected servers and commands beside Delete
+
+**DONE**
+
+In both list headers place new item, new folder, import and refresh to the left of the gear. Keep the panel pin and close controls. Group clipboard, duplicate or pin, edit and delete buttons on the selection row above each tree. Before Cut, place Quick connect for servers and Send command for a single command to the active terminal. Keep Find by the filter. Keep the counter and bulk connections next to the selection row. Preserve actions in narrow sidebars.
 
 ## 0.7.0 - Docker in the file manager
 
