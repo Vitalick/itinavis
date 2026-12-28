@@ -71,6 +71,45 @@ pub fn add_identity(text: &str, passphrase: &str) -> Result<Vec<AgentKey>, Conne
 mod tests {
     use super::*;
     use russh::keys::agent::{client::AgentClient, server};
+
+    #[test]
+    #[ignore = "Use an isolated, empty OpenSSH agent and ITINAVIS_TEST_AGENT=disposable"]
+    fn disposable_openssh_agent_round_trip() {
+        assert_eq!(
+            std::env::var("ITINAVIS_TEST_AGENT").as_deref(),
+            Ok("disposable")
+        );
+        assert!(
+            agent_keys(None).unwrap().is_empty(),
+            "expected an empty test agent"
+        );
+        let key = keys::PrivateKey::random(&mut rand::rng(), keys::Algorithm::Ed25519).unwrap();
+        let fingerprint = key
+            .public_key()
+            .fingerprint(keys::HashAlg::Sha256)
+            .to_string();
+        let text = key.to_openssh(keys::ssh_key::LineEnding::LF).unwrap();
+        let added = add_identity(&text, "").unwrap();
+        let listed = agent_keys(None).unwrap();
+        let remaining = agent_keys(Some(&fingerprint)).unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].fingerprint, fingerprint);
+        assert_eq!(added, listed);
+        assert!(remaining.is_empty());
+    }
+
+    #[test]
+    #[ignore = "Run with no OpenSSH agent listening"]
+    fn unavailable_openssh_agent_is_not_an_empty_key_list() {
+        assert!(matches!(
+            agent_keys(None),
+            Err(
+                ConnectError::Keys(keys::Error::BadAuthSock | keys::Error::IO(_))
+                    | ConnectError::Io(_)
+            )
+        ));
+    }
+
     #[tokio::test]
     async fn agent_keys_add_list_and_remove_only_the_selected_identity() {
         let (client, peer) = tokio::io::duplex(8192);

@@ -102,7 +102,8 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 
 - [x] Windows - 0.6.6, the test agent added and unloaded a temporary key. The password rotation test checked Credential Manager, absence of the password in JSON and deletion of the entry.
 - [ ] Windows - in a test account running the OpenSSH agent service, use Tools to add and unload a disposable key over the named pipe. Its file must remain on disk.
-- [ ] Linux and macOS - with a disposable agent and `SSH_AUTH_SOCK` set, check adding and unloading a test key over the socket. Stopping the agent should display an availability error.
+- [x] Linux - 0.6.6, in Docker the plugin loaded, identified by fingerprint and unloaded a temporary key via a disposable OpenSSH agent socket. A missing socket returned a connection error.
+- [ ] macOS - with a disposable agent and `SSH_AUTH_SOCK` set, check adding and unloading a test key over the socket. Stopping the agent should display an availability error.
 
 ### Find individual settings in an expandable tree
 
