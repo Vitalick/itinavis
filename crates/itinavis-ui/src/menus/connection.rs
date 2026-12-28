@@ -90,6 +90,8 @@ impl ConnectionButton {
         let choices = format!("{} · {}", title, label(Item::Connect.label()));
         div()
             .id(("connection-options", self as usize))
+            // Keep both buttons out of the title bar's native drag area.
+            .when(in_title, |row| row.occlude())
             .flex()
             .flex_none()
             .items_center()

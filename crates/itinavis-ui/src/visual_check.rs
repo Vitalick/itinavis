@@ -722,6 +722,58 @@ fn dialog_snapshot(
         .map_err(|e| e.to_string())
 }
 
+// A simulated click skips the Windows caption check. Ask the real window
+// whether a press at the button center would reach GPUI or start moving it.
+fn check_connection_hit_targets(
+    cx: &mut gpui_kit::AsyncApp,
+    window: gpui_kit::AnyWindowHandle,
+) -> Result<(), String> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::{
+        Foundation::{HWND, POINT},
+        Graphics::Gdi::ClientToScreen,
+        UI::WindowsAndMessaging::{HTCLIENT, SendMessageW, WM_NCHITTEST},
+    };
+    for id in ["quick-connect", "quick-connect-options"] {
+        let (hwnd, mut point) = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.hover(id, cx);
+                let center = win.find(id).bounds().center();
+                let scale = win.scale_factor();
+                let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(win)
+                    .map_err(|e| e.to_string())?
+                    .as_raw()
+                else {
+                    return Err("Expected the test window to have an HWND".to_owned());
+                };
+                Ok((
+                    handle.hwnd.get() as HWND,
+                    POINT {
+                        x: (f32::from(center.x) * scale).round() as i32,
+                        y: (f32::from(center.y) * scale).round() as i32,
+                    },
+                ))
+            })
+            .map_err(|e| e.to_string())??;
+        // SAFETY: the test owns this window on the current thread. Send the
+        // synchronous query outside update_window so GPUI can handle it.
+        let hit = unsafe {
+            if ClientToScreen(hwnd, &mut point) == 0 {
+                return Err(io::Error::last_os_error().to_string());
+            }
+            let coords = ((point.y as u16 as usize) << 16) | point.x as u16 as usize;
+            SendMessageW(hwnd, WM_NCHITTEST, 0, coords as isize)
+        };
+        if hit != HTCLIENT as isize {
+            return Err(format!(
+                "{id} returned {hit} for WM_NCHITTEST, expected HTCLIENT"
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn server_snapshots(
     cx: &mut gpui_kit::AsyncApp,
     window: gpui_kit::AnyWindowHandle,
@@ -768,6 +820,7 @@ async fn server_snapshots(
             Ok::<_, String>(())
         })
         .map_err(|e| e.to_string())??;
+        check_connection_hit_targets(cx, window)?;
         for (item, name, control) in [
             (Item::SavedCredentials, "saved-credentials", "access-add"),
             (Item::CreateSshKey, "create-ssh-key", "key-file-save"),
@@ -776,13 +829,17 @@ async fn server_snapshots(
             (Item::EnterHost, "enter-host", "enter-host-dialog"),
         ] {
             cx.update_window(window, |_, win, cx| {
-                workspace.update(cx, |w, cx| {
-                    if name == "quick-stream" {
-                        w.connection_form_at(w.active, None, "telnets://vm-1.test", win, cx);
-                    } else {
-                        w.perform(item, win, cx);
-                    }
-                });
+                if item == Item::EnterHost {
+                    win.click("quick-connect", cx);
+                } else {
+                    workspace.update(cx, |w, cx| {
+                        if name == "quick-stream" {
+                            w.connection_form_at(w.active, None, "telnets://vm-1.test", win, cx);
+                        } else {
+                            w.perform(item, win, cx);
+                        }
+                    });
+                }
                 win.render_frame(cx);
                 if name == "quick-connect" {
                     win.click("ssh.host", cx);

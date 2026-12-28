@@ -7,7 +7,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | Series | Focus | Releases |
 | --- | --- | --- |
 | 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **CHECKING** |
-| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **CHECKING** |
+| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **IN PROGRESS** |
 | 0.8.x | Docker and container terminals | [0.8.0](#080---docker-in-the-file-manager) · [0.8.1](#081---container-terminals) |
 | 0.9.x | AI agents and plugins | [0.9.0](#090---ai-agent-integration) · [0.9.1](#091---mcp-tools-for-file-operations) · [0.9.2](#092---mcp-tools-for-terminals) |
 | 0.10.x | Network shares, storage and transfers | [0.10.0](#0100---local-network-and-smb-shares) · [0.10.1](#0101---remote-file-operations) · [0.10.2](#0102---cloud-storage) · [0.10.3](#0103---resuming-remote-transfers) · [0.10.4](#0104---scheduled-folder-synchronization) |
@@ -134,22 +134,34 @@ In both list headers place new item, new folder, import and refresh to the left 
 
 ## 0.7.0 - Connections and file transfers
 
-**CHECKING**
+**IN PROGRESS**
 
 ### Choose file operations inside and outside the app
 
-**CHECKING**
+**IN PROGRESS**
 
 Honor the system modifier keys when dragging local files between panes, folders, tabs and windows, including drops from the desktop file manager. Show the pending action. Keep confirmation and cancellation, prevent duplicate deletion by the source and reject unsupported links or moves.
 
 - [x] Windows - 0.7.0, tested Explorer drops and transfers across panes, folders, tabs and windows, including modifier changes with a stationary pointer and cancellation before confirmation.
-- [ ] macOS - on 0.7.0, drag a local file between two Itinavis windows and from Finder. Check the AppKit operation at release for Option, Command and Command+Option. Cancel and verify the source is unchanged.
+- [ ] macOS - on 0.7.0, drag a local file between two Itinavis windows and from Finder. Check the AppKit operation at release for Option, Command and Command+Option. Cancel and verify the source is unchanged. An external Finder drop currently keeps the default copy action.
+- [ ] Linux - in a graphical session, drag a local file from the desktop file manager into a writable pane. Check Ctrl for copy, Shift for move and Ctrl+Shift for link when supported by the source. External drops currently keep the default copy action. The Docker link test exercises only the operation itself.
 
 ### Keep the address when Quick connect fails
 
-**DONE**
+**IN PROGRESS**
 
 On the start page and in Quick connect (Alt+Q), keep an invalid address, explain the error beside it and let the user correct it. Preserve direct submission by Enter or lightning bolt and reuse the address in Connect… (Alt+Shift+Q).
+
+- [x] Windows - 0.7.0, pressing Enter or the lightning bolt with an invalid port or malformed address keeps the original text, shows an error and returns focus to the field.
+- [ ] Windows - try a well-formed address that fails to resolve. The field currently clears as soon as the connection is queued. Keep the address available to correct and retry. Also check that opening Connect… with an incomplete address preserves the typed parts in the form.
+
+### Open Quick connect from the window title bar
+
+**DONE**
+
+Clicking the lightning bolt next to Search must open the host field directly. Keep the arrow and right-click menu available. Windows treated the button as a window drag area.
+
+- [x] Windows - 0.7.0, both buttons returned `HTCLIENT` for `WM_NCHITTEST` in an English and a Russian D3D11 test window. The lightning bolt opened the host field. The arrow and right-click opened the menu.
 
 ### Choose the session type in Connect
 
