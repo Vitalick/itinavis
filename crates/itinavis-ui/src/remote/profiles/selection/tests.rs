@@ -726,6 +726,15 @@ async fn server_menu_navigates_search_and_refreshes_the_tree(cx: &mut TestAppCon
     cx.update(|cx| assert_eq!(panel.read(cx).visible_servers(cx), [3, 1, 2]));
     choose(cx, "server.actions.collapse");
     cx.update(|cx| assert_eq!(panel.read(cx).visible_servers(cx), [1, 2]));
+    choose(cx, "server.catalog.logical");
+    choose(cx, "server.show_transfers");
+    let restored = cx.update(|cx| Store::open(Ok(path.clone()), cx));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let store = restored.read(cx);
+        assert_eq!(store.order, crate::sidebar_tree::TreeOrder::Logical);
+        assert!(!store.show_transfers);
+    });
     choose(cx, "server.catalog.by_name");
     choose(cx, "server.show_details");
     cx.update(|cx| {

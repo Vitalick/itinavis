@@ -157,6 +157,8 @@ async fn find_uses_independent_fields_reveals_closed_groups_and_wraps(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click(("server", 2usize), cx);
+        win.click("server-search", cx);
+        win.input("server-2.test", cx);
         win.press("ctrl-f", cx);
     })
     .unwrap();
@@ -164,6 +166,7 @@ async fn find_uses_independent_fields_reveals_closed_groups_and_wraps(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("server-find").is_some());
+        assert_eq!(win.find("server-find").value(), Some("server-2.test"));
         win.input("Server", cx);
         for id in [
             "server.find.name",
@@ -262,6 +265,51 @@ async fn rename_distinguishes_selection_edit_cancel_and_activation(cx: &mut Test
         assert_eq!(owner.read(cx).server_queue.len(), 1);
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+async fn context_rename_targets_the_clicked_row_and_hands_focus_to_the_editor(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.ensure_group("Lab").unwrap();
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, _panel) = open_sidebar(cx, &path).await;
+    for (row, value) in [
+        (gpui_kit::ElementId::from(("server", 1usize)), "First"),
+        ("server-group-Lab".into(), "Development"),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(("server", 3usize), cx);
+            win.right_click(row, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let entry = menu.find_by_label(&itinavis::label("common.rename"));
+            menu.click(entry.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("server-rename").is_some());
+            win.input(value, cx);
+            assert_eq!(win.find("server-rename").value(), Some(value));
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let after = catalog::load(&path).unwrap();
+    assert_eq!(after.groups, ["Development"]);
+    assert_eq!(after.profile(1).unwrap().name, "First");
+    assert_eq!(after.profile(3).unwrap().name, "Server 3");
 }
 
 #[gpui_kit::test]
