@@ -1,4 +1,4 @@
-English | [Русский](BUILD.ru.md)
+English | [Русский](BUILD.ru.md) | [简体中文](BUILD.zh.md)
 
 # Building and testing Itinavis
 
@@ -113,7 +113,7 @@ The tag must match the workspace version, for example `v0.5.0`. Use an annotated
 
 1. On the publishing host, collect the three platform bundles for an annotated stable tag and configure the signing key as described above. Run `uv run packaging/distribute.py website v0.5.0` with the actual tag. This command only prepares local files.
 2. Keep the previous version folders under `target/releases/updates/`. The command verifies their signatures and rejects changes to an existing version. In `index.json` (schema 2), each entry lists only `version` and `branch`, for example `0.5.0` and `0.5.x`.
-3. Check `v0.5.0/metadata.json` (schema 1) beside the four packages. It contains the version, branch, release notes and an `assets` list with each filename, size in bytes and SHA-256 digest. The command takes `notes.en` and `notes.ru` from the tag's underlined **Changes since v…** and **Изменения с v…** sections. Check both texts. GitHub retains a single release description.
+3. Check `v0.5.0/metadata.json` (schema 1) beside the four packages. It contains the version, branch, release notes and an `assets` list with each filename, size in bytes and SHA-256 digest. The command takes `notes.en`, `notes.ru` and `notes.zh` from the tag's underlined **Changes since v…**, **Изменения с v…** and **自 v… 以来的更改** sections. Check all three texts. GitHub retains a single release description.
 4. Each JSON file and package has a detached `.sig` signature. Run `uv run packaging/signing.py verify target/releases/updates/index.json target/releases/updates/v0.5.0/metadata.json`. Serve this directory over HTTPS at `/updates/`. Upload the version folders first, then switch `index.json` and `index.json.sig` together. Serve the original bytes with successful GET responses. Directory listings are unnecessary.
 5. Inspect the request log. The app fetches `index.json` and its signature. For a newer release it also fetches `metadata.json`, its signature and the package signature for the current OS and architecture. There are no requests to the installer itself until installation is confirmed. During installation check the size and signature of the downloaded file.
 6. Repeat with an older installation. The app fetches the latest stable version's metadata and verifies the signature, version and branch before offering a package. It compares both sources and prefers the alternative source on a tie. If the download fails, GitHub can supply the exact same version, size and signature.
@@ -203,7 +203,7 @@ The host lives in `crates/`, the SDK in `sdk/`, built-in plugins in `internal_pl
 | `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |
 | `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
-Each module in [the translation catalog](../crates/itinavis/locales/) has a pair of files, `en.yml` and `ru.yml`. Use the same nested YAML keys in both. For example, `label("search.content.regex")` reads `search` → `content` → `regex` in the `search/` module. Only the YAML keys form the lookup path. Keep saved identifiers separate from translation keys. Run `cargo test -p itinavis --test locales` to check the catalog.
+Each module in [the translation catalog](../crates/itinavis/locales/) has three files, `en.yml`, `ru.yml` and `zh.yml`. Use the same nested YAML keys in all three. For example, `label("search.content.regex")` reads `search` → `content` → `regex` in the `search/` module. Only the YAML keys form the lookup path. Keep saved identifiers separate from translation keys. Run `cargo test -p itinavis --test locales` to check the catalog.
 
 Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Prepare the native libraries before running the test suite. Use `--offline` on macOS and Linux or `-Offline` on Windows with the build script if Cargo has already cached every dependency.
 
