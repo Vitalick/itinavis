@@ -48,6 +48,13 @@ fn result<T: serde::Serialize>(result: Result<T, Error>) -> io::Result<Reply> {
 fn request(id: u64, bytes: &[u8]) -> io::Result<Reply> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
     match bytes {
+        [wire::ADD_IDENTITY, data @ ..] if id == 0 => {
+            let (passphrase, text) = std::str::from_utf8(data)
+                .map_err(|_| invalid())?
+                .split_once('\0')
+                .ok_or_else(invalid)?;
+            return result(itinavis_ssh::add_identity(text, passphrase));
+        }
         [wire::KEY_FINGERPRINT, data @ ..] => {
             return result(Ok(itinavis_ssh::key_fingerprint(
                 std::str::from_utf8(data).map_err(|_| invalid())?,
@@ -91,6 +98,8 @@ fn request(id: u64, bytes: &[u8]) -> io::Result<Reply> {
         return Ok(Reply::Json(reply));
     }
     match serde_json::from_slice(bytes).map_err(|_| invalid())? {
+        Request::AgentKeys => result(itinavis_ssh::agent_keys(None)),
+        Request::UnloadIdentity(fp) => result(itinavis_ssh::agent_keys(Some(&fp))),
         Request::PublicKey(path) => result(itinavis_ssh::public_key_fingerprint(&path)),
         Request::Open(o) => {
             let via = if id == 0 {

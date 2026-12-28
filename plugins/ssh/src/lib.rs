@@ -828,6 +828,7 @@ async fn authenticate(
 mod local_agent;
 use keys::agent::AgentIdentity;
 use local_agent::LocalAgent;
+pub use local_agent::manage::{add_identity, agent_keys};
 
 async fn authenticate_agent(
     mut ssh: client::Handle<HostKey>,

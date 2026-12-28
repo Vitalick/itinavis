@@ -4,6 +4,7 @@ use super::{
     keys::agent::client::{AgentClient, AgentStream},
 };
 
+pub(super) mod manage;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

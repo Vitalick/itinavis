@@ -135,8 +135,18 @@ pub enum Response {
     Unlock(Option<Zeroizing<String>>),
     Challenge(Zeroizing<Vec<String>>),
 }
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct AgentKey {
+    pub algorithm: String,
+    pub comment: String,
+    pub fingerprint: String,
+    pub certificate: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+    AgentKeys,
+    UnloadIdentity(String),
     PublicKey(PathBuf),
     Open(Box<Open>),
     Next(Option<Response>),
@@ -162,3 +172,4 @@ pub const UNLOCK_KEY: u8 = 8;
 pub const UNLOCK_FAILED: u8 = 9;
 /// Optional JSON session outcome. Older providers only support STATUS.
 pub const SESSION_END: u8 = 10;
+pub const ADD_IDENTITY: u8 = 11;

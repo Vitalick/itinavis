@@ -48,6 +48,32 @@ fn answer<T>(
     }
 }
 
+pub use wire::AgentKey;
+
+pub fn agent_keys() -> Result<Vec<AgentKey>, ConnectError> {
+    call(None, Request::AgentKeys)
+}
+
+pub fn unload_identity(fingerprint: String) -> Result<Vec<AgentKey>, ConnectError> {
+    call(None, Request::UnloadIdentity(fingerprint))
+}
+
+pub fn add_identity(path: &Path, passphrase: &str) -> Result<Vec<AgentKey>, ConnectError> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() || passphrase.contains('\0') {
+        return Err(ConnectError::KeyUnavailable);
+    }
+    let mut packet = Zeroizing::new(String::with_capacity(passphrase.len() + 2 + 1024 * 1024));
+    packet.push_str(passphrase);
+    packet.push('\0');
+    let len = file.take(1024 * 1024 + 1).read_to_string(&mut packet)?;
+    if len > 1024 * 1024 {
+        return Err(ConnectError::KeyUnavailable);
+    }
+    key_packet(None, wire::ADD_IDENTITY, &packet)
+}
+
 pub fn public_key_fingerprint(path: &Path) -> Result<String, ConnectError> {
     call(None, Request::PublicKey(path.into()))
 }
