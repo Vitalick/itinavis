@@ -43,6 +43,7 @@ ssh:
     store_error: "Could not update saved credentials. Check the system credential store and refresh the list."
     keep: "Leave empty to keep the current password"
     password_required: "Enter a password or select another method."
+    new_password_required: "Enter a new password."
     choose: "Saved credentials"
     manual: "Enter manually"
   defaults:

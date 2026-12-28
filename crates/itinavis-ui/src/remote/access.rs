@@ -258,6 +258,17 @@ fn columns(values: [String; 3]) -> Div {
         }))
 }
 
+fn access_error(id: &'static str, key: &'static str, cx: &App) -> impl IntoElement {
+    let message = label(key);
+    div()
+        .id(id)
+        .role(Role::Alert)
+        .test_support()
+        .aria_label(message.clone())
+        .text_color(cx.theme().danger)
+        .child(message)
+}
+
 impl Render for AccessManager {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let agent = matches!(self.entries, Entries::Agent(_));
@@ -313,11 +324,18 @@ impl Render for AccessManager {
                     .min_h(px(100.))
                     .max_h(px(305.))
                     .when(rows.is_empty() && self.error.is_none(), |d| {
-                        d.child(label(if self.busy {
+                        let message = label(if self.busy {
                             "ssh.access.loading"
                         } else {
                             "ssh.access.empty"
-                        }))
+                        });
+                        d.child(
+                            div()
+                                .id("access-status")
+                                .role(Role::Status)
+                                .aria_label(message.clone())
+                                .child(message),
+                        )
                     })
                     .children(rows.into_iter().enumerate().map(|(i, row)| {
                         let text = row.join(" · ");
@@ -337,7 +355,7 @@ impl Render for AccessManager {
                     })),
             )
             .when_some(self.error, |d, error| {
-                d.child(div().text_color(cx.theme().danger).child(label(error)))
+                d.child(access_error("access-error", error, cx))
             })
             .child(
                 div()

@@ -206,6 +206,52 @@ fn save_with(
 mod tests {
     use super::{Account, Method, accounts, save};
 
+    #[gpui_kit::test]
+    async fn password_dialog_exposes_the_account_and_validation_error(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::super::PasswordEntry;
+        use gpui_kit::{AppContext, Role, component::WindowExt, test::TestWindowExt};
+
+        let entry = PasswordEntry(Account {
+            title: "Test account".into(),
+            user: "test".into(),
+            method: Method::Password,
+            key: String::new(),
+            reference: Some([1; 32]),
+        });
+        let (window, _) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                gpui_kit::open_window(Default::default(), cx, |_, cx| cx.new(|_| gpui_kit::Empty))
+            })
+            .await
+            .unwrap();
+        cx.update_window(window, |_, win, cx| entry.edit(win, cx))
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let name = win.find("account-name");
+            assert_eq!(name.role(), Some(Role::Label));
+            assert_eq!(name.label(), Some("Test account"));
+            win.click("account-save", cx);
+            win.render_frame(cx);
+            let error = win.find("account-error");
+            assert_eq!(error.role(), Some(Role::Alert));
+            assert_eq!(
+                error.label(),
+                Some(itinavis::label("ssh.access.new_password_required").as_str())
+            );
+            assert_eq!(win.find("account-secret").focused(), Some(true));
+            win.click("account-cancel", cx);
+            assert!(!win.has_active_dialog(cx));
+        })
+        .unwrap();
+        assert!(accounts().unwrap().is_empty());
+    }
+
     #[test]
     #[ignore = "Uses a temporary random account in the system credential store"]
     fn rotate_saved_password_without_writing_secrets_to_the_catalogue() {

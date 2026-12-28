@@ -85,7 +85,8 @@ impl Editor {
         };
         let password = Zeroizing::new(self.password.read(cx).value().to_string());
         if self.password_only && password.is_empty() {
-            self.error = Some("ssh.access.password_required");
+            self.error = Some("ssh.access.new_password_required");
+            self.password.update(cx, |field, cx| field.focus(win, cx));
             cx.notify();
             return;
         }
@@ -116,7 +117,15 @@ impl Render for Editor {
             .gap_2()
             .text_sm()
             .when(self.password_only, |d| {
-                d.child(self.title.read(cx).value().to_string())
+                let title = self.title.read(cx).value();
+                d.child(
+                    div()
+                        .id("account-name")
+                        .role(Role::Label)
+                        .test_support()
+                        .aria_label(title.clone())
+                        .child(title),
+                )
             })
             .when(!self.password_only, |d| {
                 d.child(label("ssh.access.title"))
@@ -187,8 +196,8 @@ impl Render for Editor {
                         .on_click(move |_, win, cx| key_picker::pick_for_input(&key, win, cx)),
                 )
             })
-            .when_some(self.error, |d, e| {
-                d.child(div().text_color(cx.theme().danger).child(label(e)))
+            .when_some(self.error, |d, error| {
+                d.child(access_error("account-error", error, cx))
             })
             .child(
                 div()
