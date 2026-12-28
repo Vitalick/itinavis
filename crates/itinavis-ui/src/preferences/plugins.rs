@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn management_groups_builtins_before_external_and_orders_each_by_name() {
-        for lang in ["en", "ru"] {
+        for (_, lang) in crate::settings::LANGUAGES {
             let result = sorted(registry().entries().iter().rev(), lang, true);
             assert!(result.first().unwrap().builtin);
             assert!(!result.last().unwrap().builtin);

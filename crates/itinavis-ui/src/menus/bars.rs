@@ -537,7 +537,8 @@ impl Workspace {
                 .tooltip(tip)
                 .when(bar == Bar::Top, |b| b.label(current.to_uppercase()))
                 .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                    for (code, name) in [("ru", "Русский"), ("en", "English")] {
+                    for (key, code) in crate::settings::LANGUAGES {
+                        let name = label(key);
                         let owner = owner.clone();
                         menu =
                             menu.item(PopupMenuItem::new(name).checked(code == current).on_click(

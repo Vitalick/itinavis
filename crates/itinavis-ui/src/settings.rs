@@ -75,6 +75,13 @@ const VERSION: u32 = 1;
 // Decodes to one of the supported constants without borrowing the JSON input.
 type Language = &'static str;
 
+// GPUI's built-in controls use the full Simplified Chinese locale.
+pub(crate) const LANGUAGES: [(&str, Language); 3] = [
+    ("settings.english", "en"),
+    ("settings.russian", "ru"),
+    ("settings.chinese", "zh-CN"),
+];
+
 #[derive(Serialize, Deserialize)]
 struct Document<T> {
     version: u32,
@@ -298,10 +305,12 @@ impl Default for Settings {
 }
 
 fn supported(locale: &str) -> Option<Language> {
-    let base = locale.split(['-', '_']).next()?;
-    ["en", "ru"]
-        .into_iter()
-        .find(|lang| lang.eq_ignore_ascii_case(base))
+    let base = locale.split(['-', '_', '.']).next()?;
+    LANGUAGES.into_iter().map(|(_, code)| code).find(|code| {
+        code.split('-')
+            .next()
+            .is_some_and(|lang| lang.eq_ignore_ascii_case(base))
+    })
 }
 
 fn read_language<'de, D: Deserializer<'de>>(input: D) -> Result<Language, D::Error> {
@@ -747,6 +756,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn simplified_chinese_accepts_system_variants_and_survives_restart() {
+        for locale in ["zh", "zh_CN.UTF-8", "zh-CN", "ZH-Hans-CN", "zh-SG"] {
+            assert_eq!(supported(locale), Some("zh-CN"));
+        }
+        let mut settings = Settings::legacy("zh_CN");
+        assert_eq!(settings.language, "zh-CN");
+        settings.configured = true;
+        settings.save().unwrap();
+        assert_eq!(Settings::read().language, "zh-CN");
+        assert_eq!(supported("ru_RU"), Some("ru"));
+        assert_eq!(supported("en-US"), Some("en"));
+        assert_eq!(supported("other"), None);
     }
 
     #[test]

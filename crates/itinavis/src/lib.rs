@@ -181,7 +181,10 @@ pub fn label(key: &str) -> String {
 
 /// Resolve a notice using its owning window's language.
 pub fn label_in(key: &str, language: &str) -> String {
-    let mut text = rust_i18n::t!(key, locale = language).into_owned();
+    // The application catalogs are language-wide, while toolkit controls
+    // distinguish regional locales (notably zh-CN, zh-HK and zh-TW).
+    let locale = language.split(['-', '_']).next().unwrap_or(language);
+    let mut text = rust_i18n::t!(key, locale = locale).into_owned();
     // In English, “Enter” can also be a verb. Translate only explicit key names.
     if text.contains("{enter_key}") {
         text = text.replace("{enter_key}", &shortcut("Enter"));

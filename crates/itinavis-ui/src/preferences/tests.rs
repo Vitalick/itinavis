@@ -1066,7 +1066,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     actions(cx, &["ctrl-,"]);
     cx.simulate_window_resize(window, size(px(760.), px(480.)));
     cx.run_until_parked();
-    for (language, key) in [("en", "settings.english"), ("ru", "settings.russian")] {
+    for (key, language) in crate::settings::LANGUAGES {
         actions(
             cx,
             &[
@@ -1100,11 +1100,11 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         })
         .unwrap();
     }
-    let original = if initial.language == "en" {
-        "settings.english"
-    } else {
-        "settings.russian"
-    };
+    let original = crate::settings::LANGUAGES
+        .into_iter()
+        .find(|(_, code)| *code == initial.language)
+        .unwrap()
+        .0;
     actions(
         cx,
         &[

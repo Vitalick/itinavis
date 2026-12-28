@@ -515,7 +515,7 @@ impl Preferences {
             Section::General => vec![
                 self.choice(
                     "settings.language",
-                    [("settings.english", "en"), ("settings.russian", "ru")],
+                    crate::settings::LANGUAGES,
                     draft.language,
                     |p, v| p.draft.language = v,
                     cx,

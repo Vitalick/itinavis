@@ -42,6 +42,7 @@ settings:
   apply_before_dialog: "Applies these settings before continuing."
   current: "Current pane"
   empty: "No matching settings. Try a different search."
+  chinese: "简体中文"
   english: "English"
   error: "Settings error"
   general: "General"
