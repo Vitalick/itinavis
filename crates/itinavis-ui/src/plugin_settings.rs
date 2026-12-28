@@ -226,12 +226,18 @@ pub(crate) fn matches(entry: &Entry, lang: &str, query: &str) -> bool {
         || hit(&types(entry))
         || hit(&status(entry))
         || entry.requires.iter().chain(&entry.optional).any(|s| hit(s))
-        || entry.settings().iter().any(|field| {
-            hit(&field.key)
-                || hit(field.name(lang))
-                || hit(field.description(lang))
-                || field.choices.iter().any(|choice| hit(choice.name(lang)))
-        })
+        || entry
+            .settings()
+            .iter()
+            .any(|field| matches_field(field, lang, query))
+}
+
+pub(crate) fn matches_field(field: &itinavis_plugins::Setting, lang: &str, query: &str) -> bool {
+    let hit = |text: &str| text.to_lowercase().contains(query);
+    hit(&field.key)
+        || hit(field.name(lang))
+        || hit(field.description(lang))
+        || field.choices.iter().any(|choice| hit(choice.name(lang)))
 }
 
 impl Workspace {

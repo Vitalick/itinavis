@@ -167,6 +167,38 @@ impl Preferences {
         self.draft.language
     }
 
+    pub(super) fn plugin_navigation(
+        &self,
+        query: &str,
+        cx: &App,
+    ) -> Vec<(&'static str, &'static str, bool)> {
+        let lang = self.language(cx);
+        sorted(
+            registry()
+                .entries()
+                .iter()
+                .filter(|entry| plugin_settings::matches(entry, lang, query)),
+            lang,
+            false,
+        )
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.id.as_str(),
+                entry.name(lang),
+                self.plugins.detail == Some(entry.id.as_str()),
+            )
+        })
+        .collect()
+    }
+
+    pub(super) fn select_plugin(&mut self, id: &'static str) {
+        self.section = Section::PluginOptions;
+        self.plugins.detail = Some(id);
+        self.collapsed.remove("plugins.status");
+        self.collapsed.remove("settings.sections.extensions");
+    }
+
     fn open_plugin_folder(&mut self, cx: &mut Context<Self>) {
         let path = &registry().directory;
         self.error = None;
@@ -244,7 +276,8 @@ impl Preferences {
                                         .checked(id == selected.id)
                                         .on_click(move |_, _, cx| {
                                             let _ = owner.update(cx, |p, cx| {
-                                                p.plugins.detail = Some(id);
+                                                p.select_plugin(id);
+                                                p.reveal_plugin = true;
                                                 cx.notify();
                                             });
                                         }),
@@ -503,8 +536,8 @@ impl Preferences {
                     .accessibility_label(format!("{} · {name}", label("plugins.options")))
                     .tooltip(label("plugins.options"))
                     .on_click(cx.listener(move |form, _, _, cx| {
-                        form.section = Section::PluginOptions;
-                        form.plugins.detail = Some(id);
+                        form.select_plugin(id);
+                        form.reveal_plugin = true;
                         cx.notify();
                     })),
             );

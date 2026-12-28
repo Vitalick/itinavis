@@ -481,17 +481,27 @@ async fn plugin_details_and_workspace_visibility_are_independent(cx: &mut TestAp
         workspace.update(cx, |w, cx| w.show_plugins(win, cx));
         win.render_frame(cx);
         let entries = itinavis_plugins::registry().entries();
+        win.click("settings.sections.extensions", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("plugins.status").is_none());
+        win.click("settings.sections.extensions", cx);
+        win.render_frame(cx);
+        win.click("settings-toggle-plugins", cx);
+        win.render_frame(cx);
         let entry = entries
             .iter()
             .find(|e| {
-                win.try_find(SharedString::from(format!("plugin-configure-{}", e.id)))
+                win.try_find(SharedString::from(format!("settings-plugin-{}", e.id)))
                     .is_some_and(|el| el.visible())
             })
             .unwrap();
-        win.click(
-            SharedString::from(format!("plugin-configure-{}", entry.id)),
-            cx,
-        );
+        let child = SharedString::from(format!("settings-plugin-{}", entry.id));
+        win.click("settings-toggle-plugins", cx);
+        win.render_frame(cx);
+        assert!(win.try_find(child.clone()).is_none());
+        win.click("settings-toggle-plugins", cx);
+        win.render_frame(cx);
+        win.click(child, cx);
         win.render_frame(cx);
         assert!(win.find("plugin-chooser").visible());
         for other in entries {
@@ -868,6 +878,10 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("settings.list.show_hidden").visible());
+        assert!(
+            win.find("setting-match-settings.list.show_hidden")
+                .visible()
+        );
         assert!(win.try_find("files.view.compact").is_none());
         assert!(win.try_find("settings.selection").is_none());
         win.within("settings-search").click("clean", cx);

@@ -1,0 +1,163 @@
+use super::*;
+
+impl Preferences {
+    fn toggle_branch(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn settings_navigation(
+        &mut self,
+        pages: Vec<(&'static str, Section, Vec<Field>)>,
+        query: &str,
+        plugin_query: &str,
+        compact_navigation: bool,
+        cx: &Context<Self>,
+    ) -> (Stateful<Div>, Vec<Field>) {
+        let mut nav = div()
+            .id("settings-navigation")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .px_1()
+            .overflow_y_scroll()
+            .track_scroll(&self.navigation_scroll)
+            .when(compact_navigation, |d| d.gap_0());
+
+        let mut last_group = None;
+        let mut group_index = 0;
+        let mut count = 0;
+        let mut rows = Vec::new();
+        let searching = !query.is_empty();
+        let chevron = |open| {
+            if open {
+                assets::IconName::ChevronDown
+            } else {
+                assets::IconName::ChevronRight
+            }
+        };
+        for (group, section, fields) in pages {
+            let open = searching || !self.collapsed.contains(group);
+            if last_group != Some(group) {
+                last_group = Some(group);
+                group_index = count;
+                nav = nav.child(
+                    Button::new(group)
+                        .ghost()
+                        .flex_shrink_0()
+                        .small()
+                        .when(compact_navigation, |b| b.xsmall())
+                        .w_full()
+                        .justify_start()
+                        .font_weight(FontWeight::BOLD)
+                        .icon(chevron(open))
+                        .label(label(group))
+                        .on_click(cx.listener(move |form, _, _, cx| {
+                            if !searching {
+                                form.toggle_branch(group, cx);
+                            }
+                        })),
+                );
+                count += 1;
+            }
+            let selected = section == self.section;
+            if selected {
+                rows = fields;
+                if self.reveal_section && open {
+                    self.navigation_scroll.scroll_to_top_of_item(group_index);
+                    self.reveal_section = false;
+                }
+            }
+            if !open {
+                continue;
+            }
+            let expanded = searching || !self.collapsed.contains("plugins.status");
+            let button = Button::new(section.key())
+                .flex_shrink_0()
+                .flex_1()
+                .min_w_0()
+                .justify_start()
+                .small()
+                .when(compact_navigation, |b| b.xsmall())
+                .ghost()
+                .when(section != Section::Plugins, |b| b.pl_4())
+                .icon(section.icon())
+                .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
+                .tooltip(label(section.key()))
+                .accessibility_label(label(section.key()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_left()
+                        .truncate()
+                        .child(label(section.key())),
+                )
+                .selected(selected)
+                .toggled(selected)
+                .on_click(cx.listener(move |form, _, _, cx| {
+                    form.plugins.clear_detail();
+                    form.section = section;
+                    if section.plugin_page() {
+                        form.collapsed.remove("plugins.status");
+                    }
+                    cx.notify();
+                }));
+            let row = div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .when(section == Section::Plugins, |row| {
+                    row.child(
+                        Button::new("settings-toggle-plugins")
+                            .ghost()
+                            .xsmall()
+                            .icon(chevron(expanded))
+                            .accessibility_label(label("plugins.status"))
+                            .on_click(cx.listener(move |form, _, _, cx| {
+                                if !searching {
+                                    form.toggle_branch("plugins.status", cx);
+                                }
+                            })),
+                    )
+                })
+                .child(button);
+            nav = nav.child(row);
+            count += 1;
+            if section == Section::PluginOptions && expanded {
+                for (id, name, active) in self.plugin_navigation(plugin_query, cx) {
+                    if selected && active && self.reveal_plugin {
+                        self.navigation_scroll
+                            .scroll_to_top_of_item(count.saturating_sub(2));
+                        self.reveal_plugin = false;
+                    }
+                    nav = nav.child(
+                        Button::new(SharedString::from(format!("settings-plugin-{id}")))
+                            .flex_shrink_0()
+                            .w_full()
+                            .justify_start()
+                            .pl_8()
+                            .small()
+                            .when(compact_navigation, |b| b.xsmall())
+                            .ghost()
+                            .selected(selected && active)
+                            .toggled(selected && active)
+                            .accessibility_label(name)
+                            .tooltip(name)
+                            .child(div().min_w_0().flex_1().text_left().truncate().child(name))
+                            .on_click(cx.listener(move |form, _, _, cx| {
+                                form.select_plugin(id);
+                                cx.notify();
+                            })),
+                    );
+                    count += 1;
+                }
+            }
+        }
+        (nav, rows)
+    }
+}

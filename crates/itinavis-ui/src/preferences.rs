@@ -6,6 +6,7 @@ mod file_options;
 use encodings::TerminalPage;
 pub(crate) use file_options::initial_design;
 mod icons;
+mod navigation;
 mod pages;
 mod plugins;
 mod portability;
@@ -194,6 +195,8 @@ struct Preferences {
     startup_paths: [Entity<InputState>; 2],
     search: Entity<InputState>,
     navigation_scroll: ScrollHandle,
+    collapsed: std::collections::BTreeSet<&'static str>,
+    reveal_plugin: bool,
     reveal_section: bool,
     default_ssh_user: Entity<InputState>,
     default_ssh_key: Entity<InputState>,
@@ -651,82 +654,8 @@ impl Render for Preferences {
             self.section = *section;
         }
         let empty = pages.is_empty();
-        let mut nav = div()
-            .id("settings-navigation")
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .px_1()
-            .overflow_y_scroll()
-            .track_scroll(&self.navigation_scroll)
-            .when(compact_navigation, |d| d.gap_0());
-        let mut last_group = None;
-        let mut group_index = 0;
-        let mut group_count = 0;
-        let mut rows = Vec::new();
-        for (index, (group, section, fields)) in pages.into_iter().enumerate() {
-            if last_group != Some(group) {
-                last_group = Some(group);
-                group_index = index + group_count;
-                group_count += 1;
-                nav = nav.child(
-                    div()
-                        .id(group)
-                        .test_support()
-                        .flex_shrink_0()
-                        .px_2()
-                        .pb_1()
-                        .when(index > 0, |d| {
-                            d.pt_3().when(compact_navigation, |d| d.pt_2())
-                        })
-                        .text_sm()
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(cx.theme().foreground)
-                        .child(label(group)),
-                );
-            }
-            let selected = section == self.section;
-            if selected {
-                rows = fields;
-                if self.reveal_section {
-                    // Search can move a row to a different position. Show its
-                    // heading too when restoring the unfiltered sidebar.
-                    self.navigation_scroll.scroll_to_top_of_item(group_index);
-                    self.reveal_section = false;
-                }
-            }
-            nav = nav.child(
-                Button::new(section.key())
-                    .flex_shrink_0()
-                    .w_full()
-                    .justify_start()
-                    .small()
-                    .when(compact_navigation, |b| b.xsmall())
-                    .ghost()
-                    .pl_4()
-                    .icon(section.icon())
-                    .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
-                    .tooltip(label(section.key()))
-                    .accessibility_label(label(section.key()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_left()
-                            .truncate()
-                            .child(label(section.key())),
-                    )
-                    .selected(selected)
-                    .toggled(selected)
-                    .on_click(cx.listener(move |form, _, _, cx| {
-                        form.plugins.clear_detail();
-                        form.section = section;
-                        cx.notify();
-                    })),
-            );
-        }
+        let (nav, rows) =
+            self.settings_navigation(pages, &query, plugin_query, compact_navigation, cx);
 
         let sidebar = div()
             .flex()
@@ -1131,6 +1060,8 @@ impl Workspace {
                 owner,
                 search,
                 navigation_scroll: ScrollHandle::default(),
+                collapsed: ["plugins.status"].into_iter().collect(),
+                reveal_plugin: false,
                 reveal_section: true,
                 default_ssh_user: cx.new(|cx| {
                     InputState::new(window, cx)

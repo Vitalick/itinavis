@@ -148,10 +148,29 @@ impl Role {
 }
 
 impl Preferences {
+    pub(super) fn highlight_setting(element: AnyElement, id: &str, cx: &App) -> AnyElement {
+        div()
+            .id(SharedString::from(format!("setting-match-{id}")))
+            .test_support()
+            .min_w_0()
+            .flex_shrink_0()
+            .border_1()
+            .border_color(cx.theme().primary)
+            .bg(cx.theme().primary.opacity(0.09))
+            .rounded_md()
+            .p_1()
+            .child(element)
+            .into_any_element()
+    }
+
     pub(super) fn grouped_fields(&self, rows: Vec<Field>, compact: bool, cx: &App) -> Vec<Div> {
+        let query = self.search.read(cx).value().trim().to_lowercase();
         // Keep the search order, collecting adjacent settings under one heading.
         let mut blocks: Vec<(&str, Vec<AnyElement>)> = Vec::new();
-        for row in rows {
+        for mut row in rows {
+            if !query.is_empty() && row.matches(&query) {
+                row.element = Self::highlight_setting(row.element, row.keys[0], cx);
+            }
             let group = match (self.section, row.keys[0]) {
                 (Section::Bars, "toolbar.menus") => "toolbar.menus",
                 (

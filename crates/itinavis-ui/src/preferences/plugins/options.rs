@@ -75,16 +75,25 @@ impl Preferences {
         lang: &'static str,
         cx: &Context<Self>,
     ) -> Div {
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let mut fields: Vec<_> = entry.settings().iter().collect();
+        if !query.is_empty()
+            && fields
+                .iter()
+                .any(|f| plugin_settings::matches_field(f, lang, &query))
+        {
+            fields.retain(|f| plugin_settings::matches_field(f, lang, &query));
+        }
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .gap_3()
             .pb_2()
-            .children(entry.settings().iter().map(|field| {
+            .children(fields.into_iter().map(|field| {
                 let value = draft.value(&entry.id, &field.key).unwrap_or(&field.default);
                 let caption = field.description(lang);
-                div()
+                let item = div()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -98,6 +107,12 @@ impl Preferences {
                                 .child(caption),
                         )
                     })
+                    .into_any_element();
+                if !query.is_empty() && plugin_settings::matches_field(field, lang, &query) {
+                    Self::highlight_setting(item, &format!("{}/{}", entry.id, field.key), cx)
+                } else {
+                    item
+                }
             }))
     }
 

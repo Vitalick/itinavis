@@ -75,6 +75,8 @@ Extend command properties with a function selector, sending a string, descriptio
 
 ### Quick connect and Enter host
 
+**IN PROGRESS**
+
 Provide **Quick connect…** on the main screen and when opening a tab. Focus **Enter host** with Alt+R. Use SSH by default for a bare host. Let the user choose the protocol and connection mode, including terminal and SFTP, before connecting. Offer the port, user, available credentials, authentication and route options, opening in a tab, optional profile saving and showing Quick connect at startup. Keep host verification and credential prompts.
 
 ### Remove the tab menu arrow
@@ -93,7 +95,7 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 
 ### Find individual settings in an expandable tree
 
-**IN PROGRESS**
+**DONE**
 
 Search section names, control labels and descriptions. Reveal matching branches and highlight the matching settings on the selected page. Clearing the search restores the normal tree. Allow nested sections to be expanded and collapsed. List each plugin under **Plugins** and open its settings directly from the tree. Keep access to plugin management and pending edits when switching pages.
 

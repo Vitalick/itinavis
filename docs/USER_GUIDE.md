@@ -399,7 +399,7 @@ To refresh part of a **Disk usage** report, keep the source tab open.
 
 The built-in scanner counts each local directory once per scan on macOS and Linux. For example, when scanning `/` on APFS, `/Users` and `/System/Volumes/Data/Users` can point to the same directory. Folders found only on the Data volume still contribute to the total.
 
-Under **Settings > Plugin settings > Disk usage**, choose the thread count for new local scans and parallel SFTP listings. The default is four. External analyzers and server commands manage their own concurrency.
+Under **Settings > Plugins > Disk usage**, choose the thread count for new local scans and parallel SFTP listings. The default is four. External analyzers and server commands manage their own concurrency.
 
 For an SFTP folder total, Itinavis runs GNU `du` over the existing SSH connection. GNU `find` passes it regular files in batches. A detailed map needs paths and timestamps, so it uses `find` directly. This also supplies totals when `du` fails. Itinavis checks the top level against SFTP to make sure both services see the same folder. If it has to list subfolders over SFTP, the status shows why, for example insufficient permissions, unsupported command options or a mismatch between SSH and SFTP. All methods count logical file sizes and skip symbolic links.
 
@@ -627,7 +627,10 @@ SSH terminals and SFTP files have separate tabs. Use **+** to open a compact men
 
 ### Find a setting
 
-Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose **Current pane** or **All panes** where available and preview the result. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
+1. Open **Settings** with `Ctrl+,` or the gear button. Type part of a name or description, for example “hidden”.
+2. Select a section in the tree. A border highlights matching controls. Clear the search to restore the full tree. Use the arrows to collapse or expand groups.
+3. For an installed plugin, expand **Extensions > Plugins** and select its name. The page shows its settings or explains its status. Switching pages keeps pending changes.
+4. Where available, choose **Current pane** or **All panes** and check the preview. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
