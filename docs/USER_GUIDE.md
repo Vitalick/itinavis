@@ -691,7 +691,7 @@ Drag any selected tab to move the selection in its original order. The tab strip
 
 Click the **×** on a selected tab, middle-click it or choose **Close selected tabs** to review and close the selection in one step. Pinned tabs, locked terminals and tabs with a rename in progress stay open. Closing a tab outside the selection affects only that tab.
 
-Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
+Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or right-click **+** to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
 Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. The tab follows the pointer along the strip. Over a pane it floats with rounded corners and shading shows where the content will open. Even compact tabs show an icon, a full badge and the title while floating. The active stripe disappears during the drag. Recipient titles stay underlined. Drag the numbered handle to move a whole pane. Check the miniature tabs and pane number under the pointer. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
 
@@ -801,7 +801,7 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 ### Find the tools for a pane
 
 1. In **Settings > Toolbars**, enable **Show vertical toolbar** and click **OK**.
-2. With two panes side by side, use the buttons between them. In other layouts, click the arrow **Tabs and pane actions** in the pane you want to use.
+2. With two panes side by side, use the buttons between them. In other layouts, right-click **+** in the pane you want to use.
 3. Check that the actions appear in the order configured under **Side**. The pane menu and both toolbars use the same action icons. The server and command buttons stay at the left edge.
 
 [↑ Tasks](#tasks)

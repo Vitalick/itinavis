@@ -61,6 +61,8 @@ Click an already selected name once or press F2 to rename it in place. Enter acc
 
 Only show the folder path if another pinned command has the same name. Pinning both copies shows `Default/SomeCommand` and `Extended/SomeCommand`. Unpinning either leaves `SomeCommand`. Right-clicking a pin opens the same menu for that command as in the list, even when the sidebar is closed.
 
+Show full labels whenever space allows. If the pins overflow, scroll horizontally as in the tab strip, with the scrollbar at the bottom. Truncate only labels wider than the space available for a single command.
+
 ### Manage and send saved commands
 
 Keep existing command and folder actions, including insertion into the draft. Offer sending to the active session, all sessions, selected tab groups or visible sessions. Include new command and folder, cut, copy, paste, delete, rename, expand and collapse all and command properties. Add common actions to the toolbar with shortcuts and tooltips.
@@ -73,9 +75,17 @@ Provide **Quick connect…** on the main screen and when opening a tab. Focus **
 
 ### Remove the tab menu arrow
 
-**IN PROGRESS**
+**DONE**
 
 Remove the arrow button from the tab strip. Keep the tab context menu and provide the list of tabs and pane actions by right-clicking **+**.
+
+### Manage SSH agent keys and saved credentials from Tools
+
+**IN PROGRESS**
+
+- List the keys loaded in the SSH agent by type, comment and fingerprint. Add a key from a file or unload the selected identity without deleting its file. Explain when the agent is unavailable.
+- List saved credentials by title, username and authentication method. Allow adding, editing, changing the password and deleting individual entries. Use them for quick connections. Keep passwords in the system credential store and out of lists and exports.
+- Group keyboard shortcuts, key management and settings transfer in the top menu. Preserve access to existing actions.
 
 ## 0.7.0 - Docker in the file manager
 

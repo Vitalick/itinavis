@@ -499,8 +499,8 @@ impl Workspace {
         } else {
             6.75
         };
-        // Leave space for the grip, new tab button and overflow menu.
-        let room = (width - rem * 7.).max(px(0.));
+        // Leave space for the grip, new tab button, pane handle and gaps.
+        let room = (width - rem * 4.5).max(px(0.));
         let limit =
             ((room / (rem * min + TAB_GAP)).floor() as usize).max(if has_tools { 2 } else { 1 });
         let ix = shown_tabs
@@ -901,34 +901,12 @@ impl Workspace {
                         }),
                 )
             })
-            .child(self.new_tab_button(id, cx))
             .child(
                 div()
-                    .id(("pane-handle", group))
-                    .h_full()
-                    .when(
-                        show && self.settings.tab_bar.width == TabWidth::Equal,
-                        |d| d.ml_auto(),
-                    )
-                    .when(
-                        show && self.settings.tab_bar.width != TabWidth::Equal,
-                        |d| d.flex_grow(1.),
-                    )
-                    .w_2()
-                    .cursor_grabbing().hover(|s| s.cursor_grab()).map(motion::pane_handle)
-                    .on_drag(Drag::Group(group), drag_group),
-            )
-            .child(
-                Button::new(("tab-list", group))
-                    .small()
-                    .ghost()
-                    .icon(IconName::ChevronDown)
-                    .when(overflowing || !show, |b| {
-                        b.label(shown_tabs.len().to_string())
-                    })
-                    .tooltip(label("tabs.menu"))
-                    .accessibility_label(label("tabs.menu"))
-                    .dropdown_menu(move |menu, win, cx| {
+                    .id(("tab-add-menu", group))
+                    .flex_none()
+                    .child(self.new_tab_button(id, cx))
+                    .context_menu(move |menu, win, cx| {
                         let Some(owner) = owner.upgrade() else {
                             return menu;
                         };
@@ -959,6 +937,22 @@ impl Workspace {
                         });
                         Self::tab_actions(&owner,subject,menu,win,cx)
                     }),
+            )
+            .child(
+                div()
+                    .id(("pane-handle", group))
+                    .h_full()
+                    .when(
+                        show && self.settings.tab_bar.width == TabWidth::Equal,
+                        |d| d.ml_auto(),
+                    )
+                    .when(
+                        show && self.settings.tab_bar.width != TabWidth::Equal,
+                        |d| d.flex_grow(1.),
+                    )
+                    .w_2()
+                    .cursor_grabbing().hover(|s| s.cursor_grab()).map(motion::pane_handle)
+                    .on_drag(Drag::Group(group), drag_group),
             )
             .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {
                 // A release can reach the source before its first frame back.

@@ -339,7 +339,8 @@ async fn equal_tabs_share_width_and_keep_separate_edges(cx: &mut TestAppContext)
             }
             assert!(widths.iter().all(|w| (*w - widths[0]).abs() <= px(1.)));
             assert!((add.left() - last).abs() <= px(6.));
-            assert!(add.right() <= win.find(("tab-list", 0usize)).bounds().left());
+            assert!(add.right() <= strip.right());
+            assert!(win.try_find(("tab-list", 0usize)).is_none());
             let first = tabs[0];
             let second = tabs[1];
             let selected = w.read(cx).active;

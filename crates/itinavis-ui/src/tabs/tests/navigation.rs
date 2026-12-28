@@ -160,7 +160,7 @@ async fn live_file_tabs_follow_folder_history_and_keep_each_servers_path(cx: &mu
     };
     let check_menu = |cx: &mut TestAppContext, id, caption: &str| {
         cx.update_window(window, |_, win, cx| {
-            win.click(("tab-list", workspace.read(cx).group(id)), cx);
+            win.right_click(("tab-add", workspace.read(cx).group(id)), cx);
         })
         .unwrap();
         cx.run_until_parked();

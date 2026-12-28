@@ -1047,7 +1047,7 @@ async fn keyboard_and_tab_list_navigation_also_reset_the_selection(cx: &mut Test
             win.render_frame(cx);
             assert_eq!(strip.workspace.read(cx).groups[&0].marked.len(), 2);
             if use_list {
-                win.click(("tab-list", 0usize), cx);
+                win.right_click(("tab-add", 0usize), cx);
             } else {
                 win.press("ctrl-tab", cx);
             }
@@ -1649,7 +1649,7 @@ async fn lift_survives_drag_between_panes_and_switches_across_overflow_pages(
 
     // At one tab per page none of the next page's faces survived the
     // previous render. Activation must still lift the incoming face.
-    cx.simulate_window_resize(strip.window, size(px(620.), px(600.)));
+    cx.simulate_window_resize(strip.window, size(px(520.), px(600.)));
     cx.run_until_parked();
     for next in [3usize, 2, 0] {
         strip.frame(cx, 0, |win, cx| {

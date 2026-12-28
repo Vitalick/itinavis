@@ -127,7 +127,7 @@ async fn pane_tools_follow_the_pane_menu_without_moving_the_sidebar(cx: &mut Tes
         assert_eq!(win.find("workspace-rail").bounds(), rail);
         assert!(win.try_find("side-tools").is_none());
         assert_ne!(strip.workspace.read(cx).active, 0);
-        win.click(("tab-list", 0usize), cx);
+        win.right_click(("tab-add", 0usize), cx);
     });
     cx.run_until_parked();
     strip.frame(cx, 150, |win, cx| {
@@ -155,7 +155,7 @@ async fn single_pane_and_grid_offer_file_actions_from_the_pane_menu(cx: &mut Tes
         strip.frame(cx, 0, |win, cx| {
             win.activate_window();
             assert!(win.try_find("side-tools").is_none());
-            win.click(("tab-list", id), cx);
+            win.right_click(("tab-add", id), cx);
         });
         cx.run_until_parked();
         strip.frame(cx, 150, |win, cx| {

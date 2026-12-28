@@ -227,8 +227,7 @@ impl Render for DetachedTabs {
                     w.render_tab(self.group, id, view, TabLayout::Floating, win, cx)
                 }))
                 .child(w.new_tab_button(self.active, cx))
-                .child(div().flex_1())
-                .child(Icon::new(IconName::ChevronDown).small());
+                .child(div().flex_1());
             let body = if let Some(resume) = &slot.resume {
                 resume.view(self.active, slot.resume_state.get(), cx)
             } else if slot.terminal_tab {

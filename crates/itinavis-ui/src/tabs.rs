@@ -1,7 +1,6 @@
 //! Pane groups own the order of tabs. A tab keeps its live entities when moved.
 use super::*;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use itinavis_ui_components::DropdownMenu;
 
 mod badge;
 pub(crate) use badge::{TabBadge, TabState};
