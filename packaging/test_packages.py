@@ -105,11 +105,27 @@ class PackageTests(unittest.TestCase):
             install.install(self.package, self.dest, ["ssh"])
         self.assertEqual((self.dest / "plugins/terminal-ssh.so").read_bytes(), b"ssh")
 
+    def test_package_includes_only_referenced_document_images(self):
+        references = set()
+        for path in build.DOCUMENTS:
+            if path.endswith(".md"):
+                page = (build.ROOT / path).read_text("utf-8")
+                for image in re.findall(r'(?:\]\(|src(?:set)?=")([^)"\s]+\.(?:png|webp))[)"]', page):
+                    resolved = (build.ROOT / path).parent.joinpath(image).resolve()
+                    references.add(resolved.relative_to(build.ROOT).as_posix())
+        self.assertCountEqual(references, [p for p in build.DOCUMENTS if p.startswith("docs/images/")])
+
+    def test_windows_installer_document_allowlist(self):
+        script = (build.HERE / "Install-Itinavis.ps1").read_text("utf-8")
+        documents = script.split("$documents = @(", 1)[1].split(")", 1)[0]
+        paths = [s.replace("\\", "/") for s in re.findall(r"'([^']+)'", documents)]
+        self.assertCountEqual(paths, build.DOCUMENTS)
+
     def assert_installed_docs(self, root):
         for doc in build.DOCUMENTS:
-            if doc.endswith((".md", ".png")):
+            if doc.endswith((".md", ".png", ".webp")):
                 self.assertEqual((root / doc).read_bytes(), (build.ROOT / doc).read_bytes(), doc)
-        for language, suffix in (("en", ".md"), ("ru", ".ru.md")):
+        for language, suffix in build.DOC_LANGUAGES:
             guide = "docs/USER_GUIDE" + suffix
             text = (root / guide).read_text("utf-8")
             readme = (root / ("README" + suffix)).read_text("utf-8")
@@ -126,22 +142,22 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(cell.count("<picture>"), 1)
                 self.assertIn(f'href="{guide}#', cell)
             for name in features:
-                demo = f'src="docs/images/{name}-demo-{language}.png"'
+                demo = f'src="docs/images/{name}-demo-en.png"'
                 matches = [cell for cell in cells if demo in cell]
                 self.assertEqual(len(matches), 1, demo)
                 self.assertIn('media="(prefers-reduced-motion: reduce)"', matches[0])
-                self.assertIn(f'srcset="docs/images/{name}-{language}.png"', matches[0])
+                self.assertIn(f'srcset="docs/images/{name}-en.png"', matches[0])
             highlights = re.findall(r'\bsrc(?:set)?="(images/[^"]+)"', text)
             self.assertCountEqual(
                 (s for s in highlights if "-demo-" in s),
-                (f"images/{name}-demo-{language}.png" for name in demos),
+                (f"images/{name}-demo-en.png" for name in demos),
             )
             images.extend("docs/" + s for s in highlights)
             images.extend("docs/" + s for s in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text))
             for image in images:
                 self.assertTrue((root / image).is_file(), image)
-                if image not in build.SHARED_IMAGES:
-                    self.assertTrue(image.endswith(f"-{language}.png"), image)
+                if image != f"docs/images/overview-{language}.png":
+                    self.assertIn(image, build.SHARED_IMAGES)
                 if "-demo-" in image:
                     self.assertIn(b"acTL", (root / image).read_bytes()[:128], image)
 

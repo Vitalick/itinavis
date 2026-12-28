@@ -53,62 +53,41 @@ function Resolve-ItinavisSelection([string[]]$Ids) {
     }
 }
 $selected = @(Resolve-ItinavisSelection $requested)
-$files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
-    'LICENSE', 'README.md', 'README.ru.md', 'ROADMAP.md', 'PLUGINS.md', 'PLUGINS.ru.md',
-    'docs\USER_GUIDE.md', 'docs\USER_GUIDE.ru.md', 'docs\BUILD.md', 'docs\BUILD.ru.md',
-    'docs\images\itinavis.png',
-    'docs\images\overview-en.png', 'docs\images\overview-ru.png',
-    'docs\images\sftp-copy-en.png', 'docs\images\sftp-copy-ru.png',
-    'docs\images\sftp-copy-demo-en.png', 'docs\images\sftp-copy-demo-ru.png',
-    'docs\images\hostname-en.png', 'docs\images\hostname-ru.png',
-    'docs\images\hostname-demo-en.png', 'docs\images\hostname-demo-ru.png',
-    'docs\images\direct-en.png', 'docs\images\direct-ru.png',
-    'docs\images\direct-demo-en.png', 'docs\images\direct-demo-ru.png',
-    'docs\images\parameter-en.png', 'docs\images\parameter-ru.png',
-    'docs\images\parameter-demo-en.png', 'docs\images\parameter-demo-ru.png',
-    'docs\images\queue-en.png', 'docs\images\queue-ru.png',
-    'docs\images\queue-demo-en.png', 'docs\images\queue-demo-ru.png',
-    'docs\images\batch-en.png', 'docs\images\batch-ru.png',
-    'docs\images\batch-demo-en.png', 'docs\images\batch-demo-ru.png',
-    'docs\images\space-en.png', 'docs\images\space-ru.png',
-    'docs\images\space-demo-en.png', 'docs\images\space-demo-ru.png',
-    'docs\images\paused-en.png', 'docs\images\paused-ru.png',
-    'docs\images\active-en.png', 'docs\images\active-ru.png',
-    'docs\images\linked-en.png', 'docs\images\linked-ru.png',
-    'docs\images\linked-demo-en.png', 'docs\images\linked-demo-ru.png',
-    'docs\images\preview-en.png', 'docs\images\preview-ru.png',
-    'docs\images\preview-demo-en.png', 'docs\images\preview-demo-ru.png',
-    'docs\images\tab-drag-demo-en.png', 'docs\images\tab-drag-demo-ru.png',
-    'docs\images\command-editor-en.png', 'docs\images\command-editor-ru.png',
-    'docs\images\command-value-en.png', 'docs\images\command-value-ru.png',
-    'docs\images\confirm-en.png', 'docs\images\confirm-ru.png',
-    'docs\images\delete-en.png', 'docs\images\delete-ru.png',
-    'docs\images\font-en.png', 'docs\images\font-ru.png',
-    'docs\images\font-picker-en.png', 'docs\images\font-picker-ru.png',
-    'docs\images\import-settings-en.png', 'docs\images\import-settings-ru.png',
-    'docs\images\installer-en.png', 'docs\images\installer-ru.png',
-    'docs\images\recipients-en.png', 'docs\images\recipients-ru.png',
-    'docs\images\saved-commands-en.png', 'docs\images\saved-commands-ru.png',
-    'docs\images\server-menu-en.png', 'docs\images\server-menu-ru.png',
-    'docs\images\sidebar-selection-en.png', 'docs\images\sidebar-selection-ru.png',
-    'docs\images\search-editor-en.png', 'docs\images\search-editor-ru.png',
-    'docs\images\search-terminal-en.png', 'docs\images\search-terminal-ru.png',
-    'docs\images\tab-drag-en.png', 'docs\images\tab-drag-ru.png',
-    'docs\images\update-en.png', 'docs\images\update-ru.png',
-    'docs\images\update-check-en.png', 'docs\images\update-check-ru.png',
-    'docs\images\workspace-en.png', 'docs\images\workspace-ru.png',
-    'docs\images\workspace-demo-en.png', 'docs\images\workspace-demo-ru.png',
-    'docs\images\four-panes-en.png', 'docs\images\four-panes-ru.png',
-    'docs\images\four-panes-demo-en.png', 'docs\images\four-panes-demo-ru.png',
-    'docs\images\move-pane-en.png', 'docs\images\move-pane-ru.png',
-    'docs\images\move-pane-demo-en.png', 'docs\images\move-pane-demo-ru.png',
-    'docs\images\detach-en.png', 'docs\images\detach-ru.png',
-    'docs\images\detach-demo-en.png', 'docs\images\detach-demo-ru.png',
-    'docs\images\terminal-encodings-en.png', 'docs\images\terminal-encodings-ru.png',
-    'docs\images\terminal-profiles-en.png', 'docs\images\terminal-profiles-ru.png',
-    'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
-    'sdk\itinavis-viewer-sdk\README.md','sdk\itinavis-viewer-sdk\README.ru.md','sdk\itinavis-viewer-sdk\src\languages.rs',
-    'sdk\itinavis-viewer-sdk\examples\flow-syntax.rs','sdk\itinavis-viewer-sdk\examples\plugin.json',
+$documents = @(
+    'LICENSE', 'ROADMAP.md', 'README.md', 'README.ru.md', 'README.zh.md', 'PLUGINS.md', 'PLUGINS.ru.md',
+    'PLUGINS.zh.md', 'docs\BUILD.md', 'docs\BUILD.ru.md', 'docs\BUILD.zh.md', 'docs\STYLE_REFERENCE.md',
+    'docs\STYLE_REFERENCE.ru.md', 'docs\STYLE_REFERENCE.zh.md', 'docs\USER_GUIDE.md', 'docs\USER_GUIDE.ru.md',
+    'docs\USER_GUIDE.zh.md', 'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
+    'crates\itinavis-cli\README.zh.md', 'sdk\itinavis-viewer-sdk\README.md',
+    'sdk\itinavis-viewer-sdk\README.ru.md', 'sdk\itinavis-viewer-sdk\README.zh.md', 'docs\images\active-en.png',
+    'docs\images\batch-demo-en.png', 'docs\images\batch-en.png', 'docs\images\command-editor-en.png',
+    'docs\images\command-value-en.png', 'docs\images\confirm-en.png', 'docs\images\connection-menu-en.png',
+    'docs\images\create-ssh-key-en.png', 'docs\images\delete-en.png', 'docs\images\detach-demo-en.png',
+    'docs\images\detach-en.png', 'docs\images\direct-demo-en.png', 'docs\images\direct-en.png',
+    'docs\images\editor-appearance-en.png', 'docs\images\enter-host-en.png', 'docs\images\file-search-en.png',
+    'docs\images\font-en.png', 'docs\images\font-picker-en.png', 'docs\images\four-panes-demo-en.png',
+    'docs\images\four-panes-en.png', 'docs\images\home-host-en.png', 'docs\images\hostname-demo-en.png',
+    'docs\images\hostname-en.png', 'docs\images\import-settings-en.png', 'docs\images\installer-en.png',
+    'docs\images\itinavis.png', 'docs\images\ligatures-off.png', 'docs\images\ligatures-on.png',
+    'docs\images\linked-demo-en.png', 'docs\images\linked-en.png', 'docs\images\master-password-en.png',
+    'docs\images\move-pane-demo-en.png', 'docs\images\move-pane-en.png', 'docs\images\overview-en.png',
+    'docs\images\overview-ru.png', 'docs\images\overview-zh.png', 'docs\images\parameter-demo-en.png',
+    'docs\images\parameter-en.png', 'docs\images\paused-en.png', 'docs\images\preview-demo-en.png',
+    'docs\images\preview-en.png', 'docs\images\queue-demo-en.png', 'docs\images\queue-en.png',
+    'docs\images\quick-connect-en.png', 'docs\images\quick-error-en.png', 'docs\images\quick-stream-en.png',
+    'docs\images\recipients-en.png', 'docs\images\remove-master-password-en.png',
+    'docs\images\roadmap\sidebar-trees.webp', 'docs\images\roadmap\terminal-font-dark.webp',
+    'docs\images\roadmap\terminal-font-light.webp', 'docs\images\saved-commands-en.png',
+    'docs\images\saved-credentials-en.png', 'docs\images\search-editor-en.png',
+    'docs\images\search-terminal-en.png', 'docs\images\server-menu-en.png', 'docs\images\sftp-copy-demo-en.png',
+    'docs\images\sftp-copy-en.png', 'docs\images\sidebar-selection-en.png', 'docs\images\space-demo-en.png',
+    'docs\images\space-en.png', 'docs\images\tab-drag-demo-en.png', 'docs\images\tab-drag-en.png',
+    'docs\images\terminal-encodings-en.png', 'docs\images\terminal-profiles-en.png',
+    'docs\images\update-check-en.png', 'docs\images\update-en.png', 'docs\images\workspace-demo-en.png',
+    'docs\images\workspace-en.png', 'sdk\itinavis-viewer-sdk\src\languages.rs',
+    'sdk\itinavis-viewer-sdk\examples\flow-syntax.rs', 'sdk\itinavis-viewer-sdk\examples\plugin.json'
+)
+$files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + $documents + @(
     'ThirdPartyNotices.txt', 'Install-Itinavis.ps1', 'Portable.cmd', 'Install.cmd', 'SHA256SUMS')
 $marker = Join-Path $Destination '.itinavis-install'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Itinavis.lnk'
@@ -121,7 +100,7 @@ function Assert-ItinavisManagedPath([string]$Path) {
     }
 }
 Assert-ItinavisManagedPath $Destination
-foreach ($dir in 'plugins','docs','docs\images','crates','crates\itinavis-cli','sdk','sdk\itinavis-viewer-sdk','sdk\itinavis-viewer-sdk\src','sdk\itinavis-viewer-sdk\examples') {
+foreach ($dir in 'plugins','docs','docs\images','docs\images\roadmap','crates','crates\itinavis-cli','sdk','sdk\itinavis-viewer-sdk','sdk\itinavis-viewer-sdk\src','sdk\itinavis-viewer-sdk\examples') {
     Assert-ItinavisManagedPath (Join-Path $Destination $dir)
 }
 foreach ($id in $helperIds) {
