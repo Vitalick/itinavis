@@ -13,7 +13,7 @@
 [![平台 Windows | macOS | Linux](https://img.shields.io/static/v1?label=%E5%B9%B3%E5%8F%B0&message=Windows%20%7C%20macOS%20%7C%20Linux&color=0078d4)](https://github.com/Vitalick/itinavis/releases)
 [![许可证 GPL-3.0-only](https://img.shields.io/static/v1?label=%E8%AE%B8%E5%8F%AF%E8%AF%81&message=GPL-3.0-only&color=14766f)](LICENSE)
 
-[下载 Itinavis](https://github.com/Vitalick/itinavis/releases) · [功能](#功能) · [安装](docs/USER_GUIDE.zh.md#配置便携模式和安装) · [用户指南](docs/USER_GUIDE.zh.md) · [命令行](crates/itinavis-cli/README.zh.md)
+[📦 下载 Itinavis](https://github.com/Vitalick/itinavis/releases) · [✨ 功能](#功能) · [🔧 安装](docs/USER_GUIDE.zh.md#配置便携模式和安装) · [📖 用户指南](docs/USER_GUIDE.zh.md) · [⌨ 命令行](crates/itinavis-cli/README.zh.md)
 
 <img src="docs/images/overview-zh.png" width="100%" alt="Itinavis 深色和浅色界面对比，SSH 终端中显示 status.txt 的内容，旁边是对应的 SFTP 目录">
 
@@ -23,11 +23,15 @@ Itinavis 是一款双窗格文件管理器。将本地目录和服务器目录�
 
 感谢 [GPUI Kit](https://gpui-kit.com/) 团队，Itinavis 可以使用原生界面，无需嵌入浏览器引擎。
 
-## 功能
+<a name="功能"></a>
+
+## ✨ 功能
 
 [终端](#终端) · [文件与传输](#文件与传输) · [标签页、窗格与窗口](#标签页窗格与窗口)
 
-### 终端
+<a name="终端"></a>
+
+### 💻 终端
 
 打开本地 shell，或者使用 SSH、Telnet（可选 TLS）或原始 TCP 连接远程主机。还可以使用串口、本地管道和套接字。
 
@@ -70,7 +74,9 @@ Itinavis 是一款双窗格文件管理器。将本地目录和服务器目录�
 </tr>
 </table>
 
-### 文件与传输
+<a name="文件与传输"></a>
+
+### 📁 文件与传输
 
 在相邻窗格中使用本地目录、SFTP、WebDAV 和 S3。FTP、FTPS、HTTPS 直链及已配置的 rclone 远程存储仅支持读取。明文 HTTP 仅可用于 localhost。
 
@@ -123,7 +129,9 @@ Itinavis 是一款双窗格文件管理器。将本地目录和服务器目录�
 </tr>
 </table>
 
-### 标签页、窗格与窗口
+<a name="标签页窗格与窗口"></a>
+
+### 🧩 标签页、窗格与窗口
 
 将目录和终端并排放置，或分布在多个窗口中。移动标签页时，目录保持打开，终端会话也会继续运行。
 
@@ -178,9 +186,11 @@ Itinavis 是一款双窗格文件管理器。将本地目录和服务器目录�
 
 ---
 
-[从源代码构建](docs/BUILD.zh.md) · [路线图（俄文）](ROADMAP.md)
+[🛠 从源代码构建](docs/BUILD.zh.md) · [🗺 路线图（俄文）](ROADMAP.md)
 
-## 许可证
+<a name="许可证"></a>
+
+## 📜 许可证
 
 版权所有 © 2026 Vitalii Neumoin 和 Itinavis 贡献者。
 
@@ -192,7 +202,9 @@ Itinavis 仅采用 GNU 通用公共许可证第 3 版（GPL-3.0-only）。
 
 详情请参阅 [LICENSE](LICENSE)。
 
-## 支持开发
+<a name="支持开发"></a>
+
+## 💛 支持开发
 
 如果喜欢 Itinavis，欢迎[在 GitHub 上为项目加星](https://github.com/Vitalick/itinavis)，帮助更多人发现它。
 

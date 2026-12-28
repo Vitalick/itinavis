@@ -13,7 +13,7 @@ English | [Русский](README.ru.md) | [简体中文](README.zh.md)
 [![Platforms Windows | macOS | Linux](https://img.shields.io/static/v1?label=Platforms&message=Windows%20%7C%20macOS%20%7C%20Linux&color=0078d4)](https://github.com/Vitalick/itinavis/releases)
 [![License GPL-3.0-only](https://img.shields.io/static/v1?label=License&message=GPL-3.0-only&color=14766f)](LICENSE)
 
-[Download Itinavis](https://github.com/Vitalick/itinavis/releases) · [Features](#features) · [Install](docs/USER_GUIDE.md#profiles-portable-use-and-installation) · [User guide](docs/USER_GUIDE.md) · [Command line](crates/itinavis-cli/README.md)
+[📦 Download Itinavis](https://github.com/Vitalick/itinavis/releases) · [✨ Features](#features) · [🔧 Install](docs/USER_GUIDE.md#profiles-portable-use-and-installation) · [📖 User guide](docs/USER_GUIDE.md) · [⌨ Command line](crates/itinavis-cli/README.md)
 
 <img src="docs/images/overview-en.png" width="100%" alt="Itinavis in dark and light themes, with the SSH terminal showing status.txt beside its SFTP folder">
 
@@ -23,11 +23,15 @@ Itinavis is a Commander-style dual-pane file manager. Open a folder on your comp
 
 Thanks to the [GPUI Kit](https://gpui-kit.com/) team, Itinavis runs with a fully native interface, without an embedded browser engine.
 
-## Features
+<a name="features"></a>
+
+## ✨ Features
 
 [Terminals](#terminals) · [Files and transfers](#files-and-transfers) · [Tabs, panes and windows](#tabs-panes-and-windows)
 
-### Terminals
+<a name="terminals"></a>
+
+### 💻 Terminals
 
 Open a local shell or connect over SSH, Telnet (with or without TLS) or raw TCP. You can also use serial ports, local pipes and sockets.
 
@@ -70,7 +74,9 @@ Open a local shell or connect over SSH, Telnet (with or without TLS) or raw TCP.
 </tr>
 </table>
 
-### Files and transfers
+<a name="files-and-transfers"></a>
+
+### 📁 Files and transfers
 
 Work with local folders, SFTP, WebDAV and S3 side by side. FTP, FTPS, direct HTTPS links and configured rclone remotes are read-only. Plain HTTP works only on localhost.
 
@@ -123,7 +129,9 @@ Work with local folders, SFTP, WebDAV and S3 side by side. FTP, FTPS, direct HTT
 </tr>
 </table>
 
-### Tabs, panes and windows
+<a name="tabs-panes-and-windows"></a>
+
+### 🧩 Tabs, panes and windows
 
 Arrange folders and terminals side by side or spread them across windows. Moving a tab keeps its folder open or its terminal session running.
 
@@ -178,9 +186,11 @@ Arrange folders and terminals side by side or spread them across windows. Moving
 
 ---
 
-[Build from source](docs/BUILD.md) · [Roadmap (Russian)](ROADMAP.md)
+[🛠 Build from source](docs/BUILD.md) · [🗺 Roadmap (Russian)](ROADMAP.md)
 
-## License
+<a name="license"></a>
+
+## 📜 License
 
 Copyright © 2026 Vitalii Neumoin and Itinavis contributors.
 
@@ -192,7 +202,9 @@ except for third-party components governed by their own licenses.
 
 See [LICENSE](LICENSE) for details.
 
-## Support development
+<a name="support-development"></a>
+
+## 💛 Support development
 
 If you like Itinavis, you can [give it a star on GitHub](https://github.com/Vitalick/itinavis). It’s a simple way to support the project and help others discover it.
 
