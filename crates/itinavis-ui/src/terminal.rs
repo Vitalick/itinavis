@@ -40,6 +40,7 @@ mod session_end;
 mod stream;
 use local::Launch;
 pub(crate) use local::network_path;
+pub(crate) use stream::StreamTarget;
 
 pub(super) const INPUT_CONTEXT: &str = "TerminalInput";
 const DISPATCH_CONTEXT: &str = "TerminalDispatchInput";

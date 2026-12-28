@@ -330,8 +330,15 @@ impl QuickConnect {
                     line_ending: LineEnding::CrLf,
                 };
                 win.defer(cx, move |win, cx| {
-                    let _ =
-                        owner.update(cx, |w, cx| w.open_stream(anchor, profile, split, win, cx));
+                    let _ = owner.update(cx, |w, cx| {
+                        w.open_stream(
+                            anchor,
+                            profile,
+                            crate::terminal::StreamTarget::New(split),
+                            win,
+                            cx,
+                        )
+                    });
                 });
                 return Ok(());
             }

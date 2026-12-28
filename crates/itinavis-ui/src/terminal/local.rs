@@ -783,7 +783,12 @@ impl Workspace {
             return;
         };
         if let Some(profile) = terminal.read(cx).stream.clone() {
-            self.open_stream(id, profile, split, win, cx);
+            let target = if self.files[&id].resumes_terminal(split) {
+                StreamTarget::Resume
+            } else {
+                StreamTarget::New(split)
+            };
+            self.open_stream(id, profile, target, win, cx);
         } else if let Some(mut launch) = terminal.read(cx).local.clone() {
             launch.cwd = self.local_directory(id, cx);
             launch.restore = false;
@@ -872,22 +877,35 @@ impl Workspace {
                     view.local = Some(launch);
                     view
                 });
-                if restore || (resuming && w.files[&id].connection_lost(cx)) {
-                    let slot = w.files.get_mut(&id).unwrap();
-                    slot.resume = None;
-                    slot.resume_view = None;
-                    slot.terminal_tab = true;
-                    slot.shell = Some(shell);
-                    if id == w.active {
-                        w.focus_command(win, cx);
-                    }
-                    cx.notify();
+                if resuming {
+                    w.resume_terminal_tab(id, shell, win, cx);
                 } else {
                     w.add_terminal_tab(id, shell, split, win, cx);
                 }
             });
         })
         .detach();
+    }
+
+    pub(super) fn resume_terminal_tab(
+        &mut self,
+        id: PaneId,
+        shell: Entity<Shell>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let slot = self.files.get_mut(&id).unwrap();
+        if slot.resume.is_none() && !slot.connection_lost(cx) {
+            return;
+        }
+        slot.resume = None;
+        slot.resume_view = None;
+        slot.terminal_tab = true;
+        slot.shell = Some(shell);
+        if id == self.active {
+            self.focus_command(win, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn add_terminal_tab(
@@ -901,14 +919,7 @@ impl Workspace {
         let folder = remote::channels::terminal_location();
         self.dismiss_preview();
         self.expanded = false;
-        if self
-            .files
-            .get(&id)
-            .is_some_and(|s| s.resumes_terminal(split))
-        {
-            self.files.get_mut(&id).unwrap().resume = None;
-            self.activate(id, cx);
-        } else if let Some(axis) = split {
+        if let Some(axis) = split {
             self.solo = false;
             let tab = self.split_leaf(id, axis);
             self.add_files(tab, folder, win, cx);

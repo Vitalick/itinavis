@@ -15,6 +15,12 @@ const TELNET: &str = "Telnet";
 const RAW: &str = "Raw TCP";
 const SERIAL: &str = "Serial";
 
+#[derive(Clone, Copy)]
+pub(crate) enum StreamTarget {
+    New(Option<SplitAxis>),
+    Resume,
+}
+
 const PROTOCOLS: [(&str, Plugin); 5] = [
     (TLS, Plugin::Telnet),
     (TELNET, Plugin::Telnet),
@@ -336,7 +342,7 @@ impl Workspace {
                     return;
                 }
                 let form = cx.new(|cx| StreamForm::new(ports, win, cx));
-                if let Some(tabs::Resume::Stream {
+                let target = if let Some(tabs::Resume::Stream {
                     protocol, device, ..
                 }) = w
                     .files
@@ -356,7 +362,10 @@ impl Workspace {
                             });
                         }
                     });
-                }
+                    StreamTarget::Resume
+                } else {
+                    StreamTarget::New(split)
+                };
                 let owner = cx.weak_entity();
                 win.open_alert_dialog(cx, move |d, win, _| {
                     let owner = owner.clone();
@@ -375,7 +384,7 @@ impl Workspace {
                                 return false;
                             };
                             let _ = owner
-                                .update(cx, |w, cx| w.open_stream(id, profile, split, win, cx));
+                                .update(cx, |w, cx| w.open_stream(id, profile, target, win, cx));
                             true
                         })
                 });
@@ -388,7 +397,7 @@ impl Workspace {
         &self,
         id: PaneId,
         profile: Profile,
-        split: Option<SplitAxis>,
+        target: StreamTarget,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -398,8 +407,10 @@ impl Workspace {
         }
         let anchor = slot.map(|s| s.pane.entity_id());
         let empty_id = self.next_id;
-        let resuming = slot.is_some_and(|s| s.resumes_terminal(split));
-        if let Some(slot) = slot.filter(|_| resuming) {
+        if matches!(target, StreamTarget::Resume) {
+            let Some(slot) = slot.filter(|s| s.resumes_terminal(None)) else {
+                return;
+            };
             slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
         }
         let title = match &profile.endpoint {
@@ -440,7 +451,7 @@ impl Workspace {
                 {
                     return;
                 }
-                if resuming {
+                if matches!(target, StreamTarget::Resume) {
                     w.files[&id].set_resume_state(None, cx);
                 }
                 match result {
@@ -452,12 +463,8 @@ impl Workspace {
                             shell.configure_new_terminal(&w.settings, cx);
                             shell
                         });
-                        if resuming && w.files[&id].connection_lost(cx) {
-                            w.files.get_mut(&id).unwrap().shell = Some(shell);
-                            if id == w.active {
-                                w.focus_command(win, cx);
-                            }
-                            cx.notify();
+                        if matches!(target, StreamTarget::Resume) {
+                            w.resume_terminal_tab(id, shell, win, cx);
                         } else if anchor.is_none() {
                             // Allocate the first tab only after the user has
                             // confirmed and a connection has actually opened.
@@ -467,7 +474,7 @@ impl Workspace {
                             slot.shell = Some(shell);
                             w.focus_command(win, cx);
                             cx.notify();
-                        } else {
+                        } else if let StreamTarget::New(split) = target {
                             w.add_terminal_tab(id, shell, split, win, cx);
                         }
                         transfer::signal(w.settings.transfer.sound_connected);
