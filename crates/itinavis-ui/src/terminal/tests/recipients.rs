@@ -733,6 +733,77 @@ async fn tab_menu_targets_only_marked_terminals_and_shows_input_with_hidden_tabs
 }
 
 #[gpui_kit::test]
+async fn pinch_targets_only_the_terminal_under_the_pointer(cx: &mut TestAppContext) {
+    use gpui_kit::{OperatingSystem, PinchEvent, PlatformInfo, PlatformInput, TouchPhase};
+
+    cx.set_platform_info(PlatformInfo {
+        os: OperatingSystem::Windows,
+        ..MAC
+    });
+    let tabs = Terminals::open_count(cx, 2).await;
+    tabs.split_right(cx, 1);
+    let [left, right] = cx.update(|cx| {
+        let w = tabs.workspace.read(cx);
+        [0, 1].map(|id| w.files[&id].shell.clone().unwrap())
+    });
+    let fonts = |cx: &App| [&left, &right].map(|shell| shell.read(cx).appearance.size.pixels());
+    let original = cx.update(|cx| fonts(cx));
+    tabs.act(cx, |win, cx| {
+        for shell in [&left, &right] {
+            shell.update(cx, |s, _| {
+                for n in 1..=100 {
+                    s.parser.process(format!("line {n}\r\n").as_bytes());
+                }
+            });
+        }
+        win.focus(&left.read(cx).focus.clone(), cx);
+        win.within(("pane", 1usize)).hover("terminal-screen", cx);
+    });
+    for (delta, larger) in [(0.25, true), (-0.5, false)] {
+        tabs.act(cx, |win, cx| {
+            let position = win
+                .within(("pane", 1usize))
+                .find("terminal-screen")
+                .bounds()
+                .center();
+            for (phase, delta) in [
+                (TouchPhase::Started, 0.),
+                (TouchPhase::Moved, delta),
+                (TouchPhase::Ended, 0.),
+            ] {
+                win.dispatch_event(
+                    PlatformInput::Pinch(PinchEvent {
+                        position,
+                        phase,
+                        delta,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            }
+            win.render_frame(cx);
+            win.simulate_next_frame(cx);
+            assert!(left.read(cx).focus.is_focused(win));
+            assert_eq!(fonts(cx)[0], original[0]);
+            if larger {
+                assert!(fonts(cx)[1] > original[1]);
+            } else {
+                assert!(fonts(cx)[1] < original[1]);
+            }
+            for shell in [&left, &right] {
+                assert_eq!(shell.read(cx).parser.screen().scrollback(), 0);
+            }
+        });
+    }
+    tabs.act(cx, |win, cx| {
+        win.within(("pane", 1usize)).click("terminal-screen", cx);
+        win.press("ctrl-0", cx);
+        assert_eq!(fonts(cx), original);
+    });
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+}
+
+#[gpui_kit::test]
 async fn recipient_panes_keep_their_sessions_and_draft_through_drag_and_close(
     cx: &mut TestAppContext,
 ) {
