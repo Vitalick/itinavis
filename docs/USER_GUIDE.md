@@ -1094,7 +1094,7 @@ Release over the same folder to cancel.
 ### Drag files into Itinavis from a file manager
 
 1. Open a writable local folder in Itinavis. Drag a file into it from File Explorer, a Linux file manager (X11) or Finder.
-2. Before releasing the mouse, choose the action. On Windows and Linux, **Ctrl** copies, **Shift** moves and **Ctrl+Shift** creates a Windows shortcut or a Linux symbolic link. **Alt** also creates a shortcut on Windows. On macOS, use **Option** to copy, **Command** to move or **Command+Option** to create a symbolic link.
+2. Before releasing the mouse, choose the action. On Windows and Linux, **Ctrl** copies, **Shift** moves and **Ctrl+Shift** creates a Windows shortcut or a Linux symbolic link. **Alt** also creates a shortcut on Windows. On macOS, Itinavis proposes a move if Finder allows it and all items are on the destination volume. Otherwise it proposes a copy. Hold **Option** to copy, **Command** to move or **Command+Option** to create a symbolic link.
 3. Check the operation and destination in the confirmation dialog. If either side does not support the action, choose another. Press **Esc** to cancel and check the original is intact. After confirming a move, verify the file exists only in the destination.
 
 [↑ Tasks](#tasks)
@@ -1102,7 +1102,7 @@ Release over the same folder to cancel.
 ### Other transfer options
 
 1. Open two different folders. Drag a row onto another pane, a folder, a background tab or a second Itinavis window. Dragging a marked row includes the marked set. Dragging any other row includes just that item.
-2. Choose the action before releasing. Windows defaults to a move on the same drive and a copy between drives. Use **Ctrl** to copy, **Shift** to move and **Alt** or **Ctrl+Shift** for a shortcut. On Linux use **Ctrl**, **Shift** or **Ctrl+Shift** respectively. On macOS use **Option**, **Command** or **Command+Option**. Shortcuts and symbolic links require local folders at both ends.
+2. Choose the action before releasing. Windows defaults to a move on the same drive and a copy between drives. Use **Ctrl** to copy, **Shift** to move and **Alt** or **Ctrl+Shift** for a shortcut. On Linux use **Ctrl**, **Shift** or **Ctrl+Shift** respectively. On macOS, the default is to move within a local volume and copy between volumes. Hold **Option** to copy, **Command** to move or **Command+Option** to create a symbolic link. Pressing **Control** alone during a drag keeps the default. Shortcuts and symbolic links require local folders at both ends.
 3. Check the operation and destination. For a link, the button reads **Create shortcut** on Windows and **Create symbolic link** on macOS and Linux. Press **Enter** to confirm or **Esc** to cancel. Resolve any copy or move conflicts. A move removes the original from the source folder. A shortcut or symbolic link leaves it in place.
 
 [↑ Tasks](#tasks)

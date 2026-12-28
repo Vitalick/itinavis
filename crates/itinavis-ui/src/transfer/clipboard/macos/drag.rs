@@ -16,19 +16,31 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
-use std::ptr::NonNull;
-use std::rc::Rc;
+use std::{cell::Cell, ptr::NonNull, rc::Rc};
 
 fn operations(_: NSDraggingContext) -> NSDragOperation {
-    // AppKit filters the source mask to Generic while Command is held.
     NSDragOperation::Copy | NSDragOperation::Move | NSDragOperation::Generic | NSDragOperation::Link
+}
+
+struct Session {
+    finished: async_channel::Sender<NSDragOperation>,
+    internal_move: Cell<bool>,
+}
+
+pub(super) fn accept_internal_move(source: &objc2::runtime::AnyObject) -> bool {
+    let Some(source) = source.downcast_ref::<ItinavisDragSource>() else {
+        return false;
+    };
+    // The transfer queue refreshes both panes after the user confirms.
+    source.ivars().internal_move.set(true);
+    true
 }
 
 define_class!(
     // SAFETY: AppKit accesses this NSObject and its sender on the main thread.
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
-    #[ivars = async_channel::Sender<NSDragOperation>]
+    #[ivars = Session]
     struct ItinavisDragSource;
 
     unsafe impl NSObjectProtocol for ItinavisDragSource {}
@@ -45,7 +57,7 @@ define_class!(
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn finished(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
-            let _ = self.ivars().try_send(operation);
+            let _ = self.ivars().finished.try_send(operation);
         }
     }
 );
@@ -147,7 +159,10 @@ impl super::super::FileDragPlatform for Workspace {
                 return;
             }
             let (send, receive) = async_channel::bounded(1);
-            let source = ItinavisDragSource::alloc(mtm).set_ivars(send);
+            let source = ItinavisDragSource::alloc(mtm).set_ivars(Session {
+                finished: send,
+                internal_move: Cell::new(false),
+            });
             // SAFETY: all ivars are initialized before NSObject's designated initializer.
             let source: Retained<ItinavisDragSource> = unsafe { msg_send![super(source), init] };
             let session = view.beginDraggingSessionWithItems_event_source(
@@ -172,7 +187,9 @@ impl super::super::FileDragPlatform for Workspace {
                 cx.stop_active_drag(win);
                 // Finder performs a move itself. No returned operation is an
                 // instruction to delete originals.
-                if result.is_ok_and(|op| op.contains(NSDragOperation::Move)) {
+                if !source.ivars().internal_move.get()
+                    && result.is_ok_and(|op| op.contains(NSDragOperation::Move))
+                {
                     w.refresh_location(&origin.folder, cx);
                 }
             });

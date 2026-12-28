@@ -3,6 +3,7 @@
 use super::super::target::{FileTarget, Selection};
 use crate::Workspace;
 use gpui_kit::{Context, ExternalPaths, Modifiers, Pixels, Point, Window, point, px};
+use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::FileDropAction;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
@@ -14,14 +15,66 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashSet,
+    fs,
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+    rc::Rc,
+};
 
 #[cfg(test)]
 mod tests;
 
 struct Destination {
     target: FileTarget,
-    files: RefCell<Option<Rc<Selection>>>,
+    files: RefCell<Option<Rc<DragFiles>>>,
+}
+
+struct DragFiles {
+    selection: Selection,
+    source_volume: OnceCell<Option<u64>>,
+    last_folder: RefCell<Option<(PathBuf, bool)>>,
+}
+
+// Moving a symbolic link moves its directory entry, not its target.
+// Check each source directory only once, even for a large selection.
+fn source_volume(paths: &[PathBuf]) -> Option<u64> {
+    let mut parents = HashSet::new();
+    let mut volume = None;
+    for path in paths {
+        let parent = path.parent()?;
+        if parents.insert(parent) {
+            let device = fs::metadata(parent).ok()?.dev();
+            if volume.is_some_and(|previous| previous != device) {
+                return None;
+            }
+            volume = Some(device);
+        }
+    }
+    volume
+}
+
+impl DragFiles {
+    fn same_volume(&self, paths: &[PathBuf], folder: &Location) -> bool {
+        if !(folder.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>() {
+            return false;
+        }
+        let Some(source) = self.source_volume.get_or_init(|| source_volume(paths)) else {
+            return false;
+        };
+        // AppKit requests periodic updates even when the pointer is still.
+        let mut last = self.last_folder.borrow_mut();
+        if let Some((path, same)) = last.as_ref()
+            && path == &folder.path
+        {
+            return *same;
+        }
+        let same = fs::metadata(&folder.path).is_ok_and(|meta| meta.dev() == *source);
+        *last = Some((folder.path.clone(), same));
+        same
+    }
 }
 
 type Info = ProtocolObject<dyn NSDraggingInfo>;
@@ -64,28 +117,39 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn submit(&self, sender: &Info) -> bool {
-            // Itinavis still has to ask for confirmation. Never tell a source
-            // that a move succeeded and that it can now remove the original.
-            matches!(
-                self.update_drag(sender, true),
-                Operation::Copy | Operation::Link
-            )
+            // Only our own source knows the receiver is responsible for
+            // moving the file after confirmation. Finder must not delete it.
+            match self.update_drag(sender, true) {
+                Operation::Copy | Operation::Link => true,
+                Operation::Move | Operation::Generic => sender
+                    .draggingSource()
+                    .is_some_and(|source| super::drag::accept_internal_move(&source)),
+                _ => false,
+            }
         }
     }
 );
 
-fn requested(flags: Flags, allowed: Operation) -> Option<(FileDropAction, Operation)> {
+fn requested(
+    flags: Flags,
+    allowed: Operation,
+    same_volume: bool,
+) -> Option<(FileDropAction, Operation)> {
     let keys = Modifiers {
         alt: flags.contains(Flags::Option),
         platform: flags.contains(Flags::Command),
-        shift: flags.contains(Flags::Shift),
         ..Default::default()
     };
-    let action = FileDropAction::requested(keys, true, FileDropAction::Copy);
+    let default = if same_volume && allowed.contains(Operation::Move) {
+        FileDropAction::Move
+    } else {
+        FileDropAction::Copy
+    };
+    let action = FileDropAction::requested(keys, true, default);
     let operation = match action {
         FileDropAction::Copy => Operation::Copy,
         FileDropAction::Link => Operation::Link,
-        FileDropAction::Move if keys.platform && allowed.contains(Operation::Generic) => {
+        FileDropAction::Move if keys.platform && !allowed.contains(Operation::Move) => {
             Operation::Generic
         }
         FileDropAction::Move => Operation::Move,
@@ -113,7 +177,11 @@ impl Destination {
     fn enter(&self, board: &NSPasteboard) {
         self.cancel_drag();
         if let Some(paths) = super::read_paths(board) {
-            let files = Selection::new(ExternalPaths(paths.into()));
+            let files = DragFiles {
+                selection: Selection::new(ExternalPaths(paths.into())),
+                source_volume: OnceCell::new(),
+                last_folder: RefCell::default(),
+            };
             self.files.replace(Some(Rc::new(files)));
         }
     }
@@ -138,16 +206,22 @@ impl Destination {
         }) else {
             return Operation::None;
         };
-        let choice = requested(flags, allowed);
+        let mut effect = Operation::None;
         self.target
             .dispatch(
-                &files,
+                &files.selection,
                 |_| position,
                 submit,
-                |_, _| choice.map(|(action, _)| action),
+                |paths, folder| {
+                    let same_volume = !flags.intersects(Flags::Command | Flags::Option)
+                        && allowed.contains(Operation::Move)
+                        && files.same_volume(paths, folder);
+                    let (action, operation) = requested(flags, allowed, same_volume)?;
+                    effect = operation;
+                    Some(action)
+                },
             )
-            .and(choice)
-            .map_or(Operation::None, |(_, effect)| effect)
+            .map_or(Operation::None, |_| effect)
     }
 }
 
@@ -187,6 +261,7 @@ pub(super) fn install(win: &Window, cx: &Context<Workspace>) -> Option<()> {
 #[test]
 fn finder_drag_respects_the_filtered_source_mask() {
     use FileDropAction::{Copy, Link, Move};
+    let requested = |flags, allowed| requested(flags, allowed, false);
     assert_eq!(
         requested(Flags::Option, Operation::Copy),
         Some((Copy, Operation::Copy))

@@ -9,6 +9,60 @@ use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::ExternalHover;
 use std::{fs, path::Path, sync::Arc};
 
+#[test]
+fn file_drag_finder_defaults_and_modifiers() {
+    use FileDropAction::{Copy, Link, Move};
+    let all = Operation::Copy | Operation::Move | Operation::Link | Operation::Generic;
+    for flags in [Flags::empty(), Flags::Control, Flags::Shift] {
+        assert_eq!(requested(flags, all, true), Some((Move, Operation::Move)));
+        assert_eq!(requested(flags, all, false), Some((Copy, Operation::Copy)));
+    }
+    for same in [false, true] {
+        assert_eq!(
+            requested(Flags::Option, all, same),
+            Some((Copy, Operation::Copy))
+        );
+        assert_eq!(
+            requested(Flags::Command, all, same),
+            Some((Move, Operation::Move))
+        );
+        assert_eq!(
+            requested(Flags::Command | Flags::Option, all, same),
+            Some((Link, Operation::Link))
+        );
+        assert_eq!(requested(Flags::Option, Operation::Move, same), None);
+        assert_eq!(requested(Flags::Command, Operation::Copy, same), None);
+    }
+    assert_eq!(
+        requested(Flags::empty(), Operation::Copy, true),
+        Some((Copy, Operation::Copy))
+    );
+}
+
+#[test]
+fn file_drag_checks_every_source_volume_and_the_destination() {
+    let temp = crate::tests::unlinked_tempdir();
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let symlink = temp.path().join("link");
+    std::os::unix::fs::symlink("/dev/null", &symlink).unwrap();
+    let paths = [symlink, temp.path().join("file")];
+    let files = DragFiles {
+        selection: Selection::new(ExternalPaths(paths.clone().into_iter().collect())),
+        source_volume: OnceCell::new(),
+        last_folder: RefCell::default(),
+    };
+    // macOS mounts devfs separately. No writes to that volume are needed.
+    assert!(files.same_volume(&paths, &local));
+    assert!(!files.same_volume(&paths, &local.at("/dev".into())));
+    assert!(!files.same_volume(&paths, &local.at(temp.path().join("unavailable"))));
+    assert!(files.same_volume(&paths, &local));
+    assert_eq!(source_volume(&[paths[0].clone(), "/dev/null".into()]), None);
+    assert_eq!(source_volume(&[]), None);
+}
+
 enum Origin {
     External,
     SamePane,
@@ -103,7 +157,7 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
         (&pane, Flags::Option, Operation::Copy, true),
         (&child, link, Operation::Link, false),
         (&child, link, Operation::Link, true),
-        (&tab, Flags::Command, Operation::Generic, true),
+        (&tab, Flags::empty(), Operation::Move, true),
     ] {
         if same_pane && effect == Operation::Copy {
             continue;
@@ -140,6 +194,27 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
             })
             .unwrap();
         receiver.enter(&board);
+        let all = Operation::Copy | Operation::Move | Operation::Link | Operation::Generic;
+        assert_eq!(
+            receiver.update_drag(at, Flags::empty(), all, false),
+            Operation::Move
+        );
+        // Leaving the window cancels this destination, but the same
+        // AppKit session may return with a different modifier held.
+        receiver.cancel_drag();
+        assert_eq!(
+            receiver.update_drag(at, Flags::empty(), all, true),
+            Operation::None
+        );
+        cx.update_window(window, |_, win, cx| {
+            assert!(!win.has_active_dialog(cx));
+        })
+        .unwrap();
+        receiver.enter(&board);
+        assert_eq!(
+            receiver.update_drag(at, Flags::Control, all, false),
+            Operation::Move
+        );
         // The last modifier change can arrive at release, without a mouse move.
         assert_eq!(
             receiver.update_drag(at, Flags::Option, Operation::Copy, false),
@@ -152,6 +227,7 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
                 for _ in 0..3 {
                     win.pointer_move(position, Some(MouseButton::Left), cx);
                     assert_eq!(ExternalHover::destination(cx).unwrap().1.path, dest.path);
+                    assert_eq!(ExternalHover::action(cx), Some(FileDropAction::Copy));
                     if from == window {
                         assert_eq!(win.mouse_position(), at);
                     }
@@ -167,7 +243,8 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
             receiver.update_drag(at, Flags::Command, Operation::Copy, false),
             Operation::None
         );
-        assert_eq!(receiver.update_drag(at, flags, effect, true), effect);
+        let allowed = if flags.is_empty() { all } else { effect };
+        assert_eq!(receiver.update_drag(at, flags, allowed, true), effect);
         assert_eq!(
             receiver.update_drag(at, flags, effect, true),
             Operation::None
@@ -208,7 +285,7 @@ async fn check_drop(cx: &mut TestAppContext, origin: Origin) {
             );
         })
         .unwrap();
-        assert_eq!(file.exists(), !confirm || effect != Operation::Generic);
+        assert_eq!(file.exists(), !confirm || effect != Operation::Move);
         assert_eq!(output.exists(), confirm, "unexpected result at {output:?}");
         if confirm {
             assert_eq!(fs::read(&output).unwrap(), b"original");
