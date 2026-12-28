@@ -24,6 +24,54 @@ impl super::super::FileDragPlatform for Workspace {
     type Target = HWND;
     const DRAG_MODE: FileDragMode = FileDragMode::NativeWithFallback;
 
+    fn create_link(source: &std::path::Path, destination: &std::path::Path) -> io::Result<()> {
+        use windows::{
+            Win32::{
+                Foundation::RPC_E_CHANGED_MODE,
+                System::Com::{
+                    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance,
+                    CoInitializeEx, CoUninitialize, IPersistFile,
+                },
+                UI::Shell::{IShellLinkW, ShellLink},
+            },
+            core::{HSTRING, Interface},
+        };
+        let mut path = destination.as_os_str().to_owned();
+        path.push(".lnk");
+        let parent = destination.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let stage = tempfile::tempdir_in(parent)?;
+        let temp = stage.path().join("shortcut.lnk");
+        // SAFETY: all apartment-bound references are released on this worker before
+        // balancing a successful initialization. Only publish a complete file.
+        unsafe {
+            let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            if init.is_err() && init != RPC_E_CHANGED_MODE {
+                return Err(io::Error::other(windows_core::Error::from_hresult(init)));
+            }
+            let saved = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).and_then(
+                |link: IShellLinkW| {
+                    link.SetPath(&HSTRING::from(source.as_os_str()))?;
+                    link.cast::<IPersistFile>()?
+                        .Save(&HSTRING::from(temp.as_os_str()), true)
+                },
+            );
+            if init.is_ok() {
+                CoUninitialize();
+            }
+            saved.map_err(io::Error::other)?;
+        }
+        // MoveFileW never replaces an existing link, including on FAT volumes.
+        let from = HSTRING::from(temp.as_os_str());
+        let to = HSTRING::from(path.as_os_str());
+        // SAFETY: both UTF-16 paths are terminated and live for the call.
+        if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileW(from.as_ptr(), to.as_ptr()) }
+            == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     fn install(win: &Window, cx: &Context<Self>) -> io::Result<Option<Self::Target>> {
         super::target::install(win, cx).map_err(io::Error::other)
     }

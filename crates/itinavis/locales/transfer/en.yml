@@ -1,4 +1,7 @@
 transfer:
+  link: "Create shortcut"
+  link_confirm: "Create shortcuts for the selected items in this folder?"
+  link_error: "Could not create the shortcut"
   advanced: "More options"
   choose: "Tabs and bookmarks"
   clear: "Clear finished"

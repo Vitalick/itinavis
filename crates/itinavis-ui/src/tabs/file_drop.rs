@@ -1,6 +1,8 @@
 use super::*;
 use itinavis_files::{Kind, transfer::Action};
-use itinavis_files_ui::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
+use itinavis_files_ui::{
+    DraggedFiles, DropSource, ExternalHover, FileDrag, FileDropAction, FolderDrop,
+};
 use std::path::Path;
 
 impl Workspace {
@@ -113,9 +115,32 @@ impl Workspace {
         else {
             return;
         };
+        let operation = files.submitted.take().unwrap_or_else(|| {
+            FileDropAction::requested(
+                Self::drop_modifiers(self.drag_origin.is_some(), win),
+                cx.platform_info().is_mac(),
+                FileDropAction::Copy,
+            )
+        });
+        if !files.can_drop(operation, cx) {
+            return;
+        }
+        let action = match operation {
+            FileDropAction::Copy => Action::Copy,
+            FileDropAction::Move => Action::Move,
+            FileDropAction::Link => {
+                if let Some(mut target) = self.file_target(id, cx) {
+                    if let Some(path) = directory {
+                        target.path = path;
+                    }
+                    self.confirm_file_links(files, target, win, cx);
+                }
+                return;
+            }
+        };
         let source_name = self.transfer_source_name(origin, &files.folder, cx);
         self.transfer_entries_to(
-            Action::Copy,
+            action,
             files.folder.clone(),
             source_name,
             files.entries.clone(),

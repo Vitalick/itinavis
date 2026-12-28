@@ -19,13 +19,8 @@ use objc2_foundation::{
 use std::ptr::NonNull;
 use std::rc::Rc;
 
-fn operations(context: NSDraggingContext) -> NSDragOperation {
-    if context == NSDraggingContext::OutsideApplication {
-        NSDragOperation::Copy | NSDragOperation::Move | NSDragOperation::Link
-    } else {
-        // An internal drop opens Itinavis's existing copy review.
-        NSDragOperation::Copy
-    }
+fn operations(_: NSDraggingContext) -> NSDragOperation {
+    NSDragOperation::Copy | NSDragOperation::Move | NSDragOperation::Link
 }
 
 define_class!(
@@ -96,6 +91,21 @@ fn items(paths: &FileDragPaths, at: NSPoint) -> Option<Retained<NSArray<NSDraggi
 impl super::super::FileDragPlatform for Workspace {
     type Target = ();
     const DRAG_MODE: FileDragMode = FileDragMode::Native;
+
+    fn create_link(source: &std::path::Path, destination: &std::path::Path) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(source, destination)
+    }
+
+    fn native_modifiers(_: &Window) -> gpui_kit::Modifiers {
+        use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags};
+        let flags = NSEvent::modifierFlags_class();
+        gpui_kit::Modifiers {
+            alt: flags.contains(Flags::Option),
+            platform: flags.contains(Flags::Command),
+            shift: flags.contains(Flags::Shift),
+            ..Default::default()
+        }
+    }
 
     fn start_native_drag(
         &mut self,
@@ -188,10 +198,7 @@ mod tests {
             external
                 .contains(NSDragOperation::Copy | NSDragOperation::Move | NSDragOperation::Link)
         );
-        assert_eq!(
-            operations(NSDraggingContext::WithinApplication),
-            NSDragOperation::Copy
-        );
+        assert_eq!(operations(NSDraggingContext::WithinApplication), external);
     }
 
     #[test]

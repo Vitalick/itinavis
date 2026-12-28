@@ -1,6 +1,6 @@
 use super::*;
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     rc::Rc,
 };
 
@@ -26,8 +26,28 @@ impl FileDragMode {
 #[derive(Default, Clone)]
 pub struct FileDrag(OnceCell<Rc<DraggedFiles>>);
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FileDropAction {
+    Copy,
+    Move,
+    Link,
+}
+
+impl FileDropAction {
+    pub fn requested(keys: Modifiers, mac: bool, default: Self) -> Self {
+        match (mac, keys.alt, keys.platform, keys.control, keys.shift) {
+            (true, true, true, ..) | (false, true, ..) | (false, _, _, true, true) => Self::Link,
+            (true, true, ..) | (false, _, _, true, _) => Self::Copy,
+            (true, _, true, ..) | (_, _, _, _, true) => Self::Move,
+            _ => default,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct DraggedFiles {
+    /// Native loops can reset the window's modifiers before GPUI handles Submit.
+    pub submitted: Cell<Option<FileDropAction>>,
     pub pane: WeakEntity<FilePane>,
     pub folder: Location,
     pub entries: Vec<Entry>,
@@ -149,6 +169,20 @@ impl FilePane {
 }
 
 impl DraggedFiles {
+    pub fn can_drop(&self, action: FileDropAction, cx: &App) -> bool {
+        match action {
+            FileDropAction::Copy => true,
+            FileDropAction::Move => self.pane.upgrade().is_some_and(|p| p.read(cx).writable()),
+            FileDropAction::Link => {
+                self.native_paths(cx).is_some()
+                    && self.target.borrow().as_ref().is_some_and(|(_, folder)| {
+                        (folder.source.as_ref() as &dyn std::any::Any)
+                            .is::<itinavis_files::LocalFiles>()
+                    })
+            }
+        }
+    }
+
     pub fn hover(&self, id: EntityId, folder: &Location) {
         *self.target.borrow_mut() = Some((id, folder.clone()));
     }
@@ -237,6 +271,7 @@ impl FileDrag {
                         folder: pane.folder.clone(),
                         entries,
                         target: RefCell::default(),
+                        submitted: Cell::default(),
                     });
                     let _ = self.0.set(files.clone());
                     // Hand off at the drag threshold, while still over the
@@ -248,20 +283,37 @@ impl FileDrag {
                     {
                         owner.update(cx, |_, cx| cx.emit(PaneEvent::DragLocalFiles(files)));
                         if mode == FileDragMode::Native {
-                            return cx.new(|_| DragCaption(None));
+                            return cx.new(|_| DragCaption(None, None));
                         }
                     }
                 }
             }
         }
-        cx.new(|_| DragCaption(Some(name)))
+        cx.new(|_| DragCaption(Some(name), self.0.get().cloned()))
     }
 }
 
-pub(super) struct DragCaption(Option<String>);
+pub(super) struct DragCaption(Option<String>, Option<Rc<DraggedFiles>>);
 
 impl Render for DragCaption {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let action = FileDropAction::requested(
+            win.modifiers(),
+            cx.platform_info().is_mac(),
+            FileDropAction::Copy,
+        );
+        let (icon, caption) = match action {
+            _ if self
+                .1
+                .as_ref()
+                .is_none_or(|files| !files.can_drop(action, cx)) =>
+            {
+                (IconName::Close, None)
+            }
+            FileDropAction::Copy => (IconName::Copy, Some("transfer.copy.title")),
+            FileDropAction::Move => (IconName::ArrowRight, Some("common.move")),
+            FileDropAction::Link => (IconName::Plus, Some("transfer.link")),
+        };
         let Some(name) = &self.0 else {
             return Empty.into_any_element();
         };
@@ -278,7 +330,8 @@ impl Render for DragCaption {
             .border_1()
             .border_color(cx.theme().list_active_border)
             .text_sm()
-            .child(Icon::new(IconName::Copy).small())
+            .child(Icon::new(icon).small())
+            .children(caption.map(label))
             .child(div().max_w(rems(22.)).truncate().child(name.clone()))
             .into_any_element()
     }

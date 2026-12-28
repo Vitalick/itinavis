@@ -52,7 +52,9 @@ pub use appearance::{
 pub use drives::{DriveStyle, system_places};
 mod file_drag;
 mod filter;
-pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FileDragMode, FolderDrop};
+pub use file_drag::{
+    DraggedFiles, DropSource, ExternalHover, FileDrag, FileDragMode, FileDropAction, FolderDrop,
+};
 pub use filter::FilterMode;
 mod context;
 mod navigation;

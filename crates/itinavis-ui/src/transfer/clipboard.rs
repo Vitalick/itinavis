@@ -3,7 +3,9 @@ use super::*;
 use crate::tabs::TabId;
 use itinavis_files_ui::{DraggedFiles, FileDragMode};
 use ring::rand::{SecureRandom, SystemRandom};
+use std::path::Path;
 use std::rc::Rc;
+mod links;
 
 #[cfg(any(test, not(any(windows, target_os = "macos"))))]
 mod gpui;
@@ -35,6 +37,11 @@ pub(crate) struct FileDropTarget(<Workspace as FileDragPlatform>::Target);
 trait FileDragPlatform: Sized + 'static {
     type Target: Copy;
     const DRAG_MODE: FileDragMode;
+    fn create_link(source: &Path, destination: &Path) -> io::Result<()>;
+
+    fn native_modifiers(win: &Window) -> Modifiers {
+        win.modifiers()
+    }
 
     fn install(_: &Window, _: &Context<Self>) -> io::Result<Option<Self::Target>> {
         Ok(None)
@@ -82,6 +89,14 @@ fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>>
 }
 
 impl Workspace {
+    pub(crate) fn drop_modifiers(native: bool, win: &Window) -> Modifiers {
+        if native {
+            Self::native_modifiers(win)
+        } else {
+            win.modifiers()
+        }
+    }
+
     pub(crate) fn install_file_target(
         win: &Window,
         cx: &Context<Self>,

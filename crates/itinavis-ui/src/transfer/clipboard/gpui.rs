@@ -16,6 +16,10 @@ impl FileDragPlatform for Workspace {
     type Target = ();
     const DRAG_MODE: FileDragMode = FileDragMode::Gpui;
 
+    fn create_link(source: &Path, destination: &Path) -> io::Result<()> {
+        std::os::unix::fs::symlink(source, destination)
+    }
+
     fn start_native_drag(
         &mut self,
         _: Option<Self::Target>,

@@ -36,9 +36,13 @@ Handle each press independently so repeated presses cycle through matches. Keep 
 
 ### Choose the file drop operation with modifier keys
 
-**IN PROGRESS**
+**CHECKING**
 
 While dragging files between panes, over folders and onto tabs, show the operation that will run on release. Respect the desktop conventions of the current platform. On Windows, Ctrl requests a copy, Shift a move and Alt or Ctrl+Shift a shortcut. Recalculate when modifiers change. Respect the source and destination capabilities, including remote folders. Reject unsupported operations without silently changing them. Keep confirmation, conflict handling and cancellation.
+
+- [x] Windows - 0.6.6, 12 `file_drag` tests passed, including OLE effect changes, cancellation and shortcut creation without overwrites.
+- [ ] macOS - 0.6.6, verify AppKit modifiers at release. Option copies, Command moves and Command+Option creates a symbolic link.
+- [ ] Linux - 0.6.6, verify Ctrl+Shift creates a symlink on the local filesystem. A second drop leaves the first link intact.
 
 ### Organize servers and saved commands directly in their lists
 
@@ -86,6 +90,12 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 - List the keys loaded in the SSH agent by type, comment and fingerprint. Add a key from a file or unload the selected identity without deleting its file. Explain when the agent is unavailable.
 - List saved credentials by title, username and authentication method. Allow adding, editing, changing the password and deleting individual entries. Use them for quick connections. Keep passwords in the system credential store and out of lists and exports.
 - Group keyboard shortcuts, key management and settings transfer in the top menu. Preserve access to existing actions.
+
+### Find individual settings in an expandable tree
+
+**IN PROGRESS**
+
+Search section names, control labels and descriptions. Reveal matching branches and highlight the matching settings on the selected page. Clearing the search restores the normal tree. Allow nested sections to be expanded and collapsed. List each plugin under **Plugins** and open its settings directly from the tree. Keep access to plugin management and pending edits when switching pages.
 
 ## 0.7.0 - Docker in the file manager
 

@@ -96,7 +96,10 @@ impl Render for Workspace {
                 )
             })
             .on_modifiers_changed(cx.listener(Self::track_alt))
-            .on_modifiers_changed(cx.listener(|w, e: &ModifiersChangedEvent, _, _| {
+            .on_modifiers_changed(cx.listener(|w, e: &ModifiersChangedEvent, _, cx| {
+                if cx.has_active_drag() {
+                    cx.notify();
+                }
                 if !e.modifiers.control {
                     w.ctrl_tab_cycle = None;
                 }

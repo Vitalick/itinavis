@@ -1080,13 +1080,15 @@ Close **Operations** with **×**. Check that the right pane contains `website.zi
 3. Check the action shown over the destination. Windows and macOS show one system preview from the start, including when you return to Itinavis. File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, look for the file icons and the count for a group. Hold **Option** over a writable folder in Finder to copy.
 4. Release to apply the displayed action or press **Esc** to cancel. Check the destination and the originals. A move removes the originals from their previous folder. A copy or shortcut leaves them in place.
 
-On Windows and macOS, dragging back onto the original pane or tab and releasing ends the gesture without a copy prompt. A different destination tab or a subfolder still opens the usual copy review. Dragging from File Explorer or Finder into Itinavis offers a copy even if both show the same folder.
+Releasing over the original tab cancels the gesture. A drag from File Explorer or Finder into Itinavis opens the copy review.
 
 [↑ Tasks](#tasks)
 
 ### Other transfer options
 
-Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.
+1. Open two different folders. Drag a row to the other pane, a folder or a background tab. Dragging a marked row includes the marked set. Dragging any other row includes just that item.
+2. Choose the action before releasing. Windows defaults to a move on the same drive and a copy between drives. Use **Ctrl** to copy, **Shift** to move and **Alt** or **Ctrl+Shift** for a shortcut. On Linux use **Ctrl**, **Shift** or **Ctrl+Shift** respectively. On macOS use **Option**, **Command** or **Command+Option**. Shortcuts and symbolic links require local folders at both ends.
+3. Check the operation and destination. Press **Enter** to confirm or **Esc** to cancel. Resolve copy and move conflicts separately. A move removes the original from the source folder. A shortcut leaves the original in place.
 
 [↑ Tasks](#tasks)
 
