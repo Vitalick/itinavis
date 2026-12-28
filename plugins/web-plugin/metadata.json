@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "JavaScript and CSS",
-    "ru": "JavaScript и CSS"
+    "ru": "JavaScript и CSS",
+    "zh": "JavaScript 和 CSS"
   },
   "description": {
     "en": "Format minified JavaScript and CSS and read embedded sources from a neighboring source map.",
-    "ru": "Форматирование сжатых JS и CSS и просмотр исходников из соседнего файла карты."
+    "ru": "Форматирование сжатых JS и CSS и просмотр исходников из соседнего файла карты.",
+    "zh": "格式化压缩后的 JavaScript 和 CSS，读取同目录下源映射文件中嵌入的源码。"
   },
   "kinds": ["viewer"]
 }

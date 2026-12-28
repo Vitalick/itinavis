@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Tables",
-    "ru": "Таблицы"
+    "ru": "Таблицы",
+    "zh": "表格"
   },
   "description": {
     "en": "Browse CSV, TSV and JSON Lines records, filter rows and sort by column.",
-    "ru": "Просмотр CSV, TSV и JSON Lines с фильтрацией строк и сортировкой по столбцам."
+    "ru": "Просмотр CSV, TSV и JSON Lines с фильтрацией строк и сортировкой по столбцам.",
+    "zh": "浏览 CSV、TSV 和 JSON Lines 记录，筛选行并按列排序。"
   },
   "kinds": ["viewer"],
   "settings": [
@@ -13,30 +15,33 @@
       "key": "header",
       "name": {
         "en": "Column names in CSV and TSV",
-        "ru": "Названия столбцов CSV и TSV"
+        "ru": "Названия столбцов CSV и TSV",
+        "zh": "CSV 和 TSV 列名"
       },
       "default": "auto",
       "choices": [
-        { "value": "auto", "name": { "en": "Detect automatically", "ru": "Определять автоматически" } },
-        { "value": "first", "name": { "en": "Use first row", "ru": "Из первой строки" } },
-        { "value": "none", "name": { "en": "Number columns", "ru": "Нумеровать столбцы" } }
+        { "value": "auto", "name": { "en": "Detect automatically", "ru": "Определять автоматически", "zh": "自动检测" } },
+        { "value": "first", "name": { "en": "Use first row", "ru": "Из первой строки", "zh": "使用首行" } },
+        { "value": "none", "name": { "en": "Number columns", "ru": "Нумеровать столбцы", "zh": "用数字标记列" } }
       ]
     },
     {
       "key": "cell_width",
       "name": {
         "en": "Maximum cell width",
-        "ru": "Максимальная ширина ячейки"
+        "ru": "Максимальная ширина ячейки",
+        "zh": "单元格最大宽度"
       },
       "description": {
         "en": "Hover over a shortened value to see it in full.",
-        "ru": "Наведите указатель на сокращённое значение, чтобы увидеть его целиком."
+        "ru": "Наведите указатель на сокращённое значение, чтобы увидеть его целиком.",
+        "zh": "将鼠标指针悬停在截断的值上可查看完整内容。"
       },
       "default": "32",
       "choices": [
-        { "value": "16", "name": { "en": "16 characters", "ru": "16 символов" } },
-        { "value": "24", "name": { "en": "24 characters", "ru": "24 символа" } },
-        { "value": "32", "name": { "en": "32 characters", "ru": "32 символа" } }
+        { "value": "16", "name": { "en": "16 characters", "ru": "16 символов", "zh": "16 个字符" } },
+        { "value": "24", "name": { "en": "24 characters", "ru": "24 символа", "zh": "24 个字符" } },
+        { "value": "32", "name": { "en": "32 characters", "ru": "32 символа", "zh": "32 个字符" } }
       ]
     }
   ]

@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Images",
-    "ru": "Изображения"
+    "ru": "Изображения",
+    "zh": "图像"
   },
   "description": {
     "en": "Preview raster images and read their orientation.",
-    "ru": "Просмотр растровых изображений с учётом ориентации."
+    "ru": "Просмотр растровых изображений с учётом ориентации.",
+    "zh": "预览位图并读取图像方向。"
   },
   "kinds": [
     "viewer"
@@ -15,11 +17,13 @@
       "key": "auto_orientation",
       "name": {
         "en": "Apply image orientation",
-        "ru": "Учитывать ориентацию изображения"
+        "ru": "Учитывать ориентацию изображения",
+        "zh": "应用图像方向"
       },
       "description": {
         "en": "Rotate or flip the preview according to the image metadata.",
-        "ru": "Поворачивать или отражать изображение при просмотре по данным файла."
+        "ru": "Поворачивать или отражать изображение при просмотре по данным файла.",
+        "zh": "根据图像元数据旋转或翻转预览。"
       },
       "default": true
     }

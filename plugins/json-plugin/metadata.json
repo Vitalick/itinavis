@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "JSON",
-    "ru": "JSON"
+    "ru": "JSON",
+    "zh": "JSON"
   },
   "description": {
     "en": "Explore objects and arrays as a collapsible tree.",
-    "ru": "Просмотр объектов и массивов в виде сворачиваемого дерева."
+    "ru": "Просмотр объектов и массивов в виде сворачиваемого дерева.",
+    "zh": "在可折叠的树状视图中浏览对象和数组。"
   },
   "kinds": [
     "viewer"

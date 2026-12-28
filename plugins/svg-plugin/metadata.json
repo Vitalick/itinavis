@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "SVG images",
-    "ru": "Изображения SVG"
+    "ru": "Изображения SVG",
+    "zh": "SVG 图像"
   },
   "description": {
     "en": "Preview static vector graphics without loading linked images.",
-    "ru": "Просмотр статичной векторной графики без загрузки связанных изображений."
+    "ru": "Просмотр статичной векторной графики без загрузки связанных изображений.",
+    "zh": "预览静态矢量图形，不加载链接的图像。"
   },
   "kinds": ["viewer"]
 }

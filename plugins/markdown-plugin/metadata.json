@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Markdown",
-    "ru": "Markdown"
+    "ru": "Markdown",
+    "zh": "Markdown"
   },
   "description": {
     "en": "Read formatted Markdown and navigate the source by heading.",
-    "ru": "Просмотр Markdown с оформлением и переходом к разделам по оглавлению."
+    "ru": "Просмотр Markdown с оформлением и переходом к разделам по оглавлению.",
+    "zh": "阅读排版后的 Markdown，按标题定位到源文件中的相应位置。"
   },
   "kinds": [
     "viewer"
@@ -15,11 +17,13 @@
       "key": "outline",
       "name": {
         "en": "Open the outline first",
-        "ru": "Сразу открывать оглавление"
+        "ru": "Сразу открывать оглавление",
+        "zh": "优先打开大纲"
       },
       "description": {
         "en": "In formatted and split views, select a heading to jump to the section.",
-        "ru": "В режиме с оформлением или в двойном режиме выберите заголовок для перехода к разделу."
+        "ru": "В режиме с оформлением или в двойном режиме выберите заголовок для перехода к разделу.",
+        "zh": "在格式化视图和分栏视图中选择标题，跳转到相应章节。"
       },
       "default": false
     },
@@ -27,7 +31,8 @@
       "key": "line_numbers",
       "name": {
         "en": "Show source line numbers in the outline",
-        "ru": "Показывать номера строк исходника в оглавлении"
+        "ru": "Показывать номера строк исходника в оглавлении",
+        "zh": "在大纲中显示源文件行号"
       },
       "default": true
     }
