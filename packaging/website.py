@@ -18,11 +18,12 @@ STABLE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
 def release_notes(body):
-    """Split the two underlined sections of the annotated release tag."""
-    headings = list(re.finditer(r"^(Changes since|Изменения с) v[^\n]+\n-+\s*$", body, re.M))
+    """Read localized sections from both old and new annotated tags."""
+    locales = {"Changes since": "en", "Изменения с": "ru", "自": "zh"}
+    headings = list(re.finditer(r"^(" + "|".join(locales) + r") v[^\n]+\n-+\s*$", body, re.M))
     notes = {}
     for i, heading in enumerate(headings):
-        language = "en" if heading[1] == "Changes since" else "ru"
+        language = locales[heading[1]]
         end = headings[i + 1].start() if i + 1 < len(headings) else len(body)
         notes[language] = body[heading.end():end].strip()
     return notes

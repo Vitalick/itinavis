@@ -83,7 +83,7 @@ impl Platform for Native {
 #[derive(Clone)]
 enum ReleaseNotes {
     GitHub(String),
-    Website { en: String, ru: String },
+    Website { en: String, ru: String, zh: String },
 }
 
 impl ReleaseNotes {
@@ -91,6 +91,7 @@ impl ReleaseNotes {
         match self {
             Self::GitHub(body) => return body,
             Self::Website { ru, .. } if language.starts_with("ru") && !ru.trim().is_empty() => ru,
+            Self::Website { zh, .. } if language.starts_with("zh") && !zh.trim().is_empty() => zh,
             Self::Website { en, .. } => en,
         }
         .trim()

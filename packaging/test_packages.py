@@ -514,6 +514,11 @@ class PackageTests(unittest.TestCase):
             "Changes since v1.2.8\n--------------------\n\n- One\n- Two\n\n"
             "Изменения с v1.2.8\n------------------\n\n- Один\n- Два\n")
         self.assertEqual(notes, {"en": "- One\n- Two", "ru": "- Один\n- Два"})
+        self.assertEqual(website.release_notes(
+            "Changes since v1.2.8\n--------------------\n\n- One\n\n"
+            "Изменения с v1.2.8\n------------------\n\n- Один\n\n"
+            "自 v1.2.8 以来的更改\n--------------\n\n- 一\n"),
+            {"en": "- One", "ru": "- Один", "zh": "- 一"})
         website.prepare(source, "1.2.9", web, notes)
         website.prepare(source, "1.2.9", web, notes)
         for name in names:

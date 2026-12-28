@@ -22,6 +22,7 @@ struct Entry {
 struct Notes {
     en: String,
     ru: String,
+    zh: String,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +109,7 @@ pub(super) fn query(
         notes: ReleaseNotes::Website {
             en: metadata.notes.en,
             ru: metadata.notes.ru,
+            zh: metadata.notes.zh,
         },
         package: Package::new(asset.size, &asset.sha256),
     }))

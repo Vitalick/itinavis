@@ -188,8 +188,9 @@ fn release_notes_preserve_github_formatting_and_fall_back_to_english_on_the_site
     let website = ReleaseNotes::Website {
         en: "New tabs".into(),
         ru: "  ".into(),
+        zh: String::new(),
     };
-    for locale in ["ru", "en"] {
+    for locale in ["ru", "en", "zh-CN"] {
         assert_eq!(github.text(locale), body);
         assert_eq!(website.text(locale), "New tabs");
     }

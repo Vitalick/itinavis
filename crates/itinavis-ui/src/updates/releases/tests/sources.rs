@@ -60,7 +60,7 @@ fn feed(site: &str, github: &str) -> Routes {
             routes.insert(INDEX.into(), (200, index));
             let path = format!("/itinavis.com/updates/v{version}/metadata.json");
             let metadata = json!({"schema":1, "version":version, "branch":branch,
-                "notes":{"en":"New tabs","ru":"Новые вкладки"},
+                "notes":{"en":"New tabs","ru":"Новые вкладки","zh":"新标签页"},
                 "assets":[{"name":name,"size":7,"sha256":sha(bytes)}]})
             .to_string()
             .into_bytes();
@@ -365,6 +365,7 @@ fn compares_both_signed_sources_by_version_and_prefers_website_on_ties() {
     assert_eq!(site.source, Source::Website);
     assert_eq!(site.version, Version::new(42, 10, 0));
     assert_eq!(site.notes.text("ru"), "Новые вкладки");
+    assert_eq!(site.notes.text("zh-CN"), "新标签页");
     assert_eq!(site.notes.text("en"), "New tabs");
     assert!(!site.mirror);
     let gh = automatic(feed("42.1.0", "42.2.0"));

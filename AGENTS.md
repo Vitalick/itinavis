@@ -60,7 +60,7 @@ Follow the [Itinavis UI style reference](docs/STYLE_REFERENCE.md) when designing
 
 - Use annotated tags named `vX.Y.Z`, matching the workspace version in `Cargo.toml`. The release script uses the annotation as the GitHub release notes.
 - Read the previous release tag's annotation and compare its commit with the release commit. In the template below, replace `vX.Y.Z` with the new tag and `vA.B.C` with the previous release tag.
-- Describe only user-visible changes since that release. Write concise English bullets followed by a full Russian translation in the same order. Use backticks for file names, commands and shortcuts. Keep the blank lines and match each underline to its heading.
+- Describe only user-visible changes since that release. Write concise English bullets followed by full Russian and Simplified Chinese translations in the same order. Use backticks for file names, commands and shortcuts. Keep the blank lines and match each underline to its heading.
 - When asked to finalize a tag or draft its text, return the complete annotation in one copyable block. Leave the roadmap unchanged unless the user also requests cleanup, either now or later.
 - For cleanup, carry unfinished work and pending checks forward with their current status. Remove the target release section and its index link and status from `ROADMAP.md`. Update the series summary or remove the row if empty. Verify the remaining links in the roadmap.
 - The user creates the tag manually from the annotation. Neither finalization nor cleanup authorizes creating or pushing a tag.
@@ -77,6 +77,11 @@ Changes since vA.B.C
 ------------------
 
 - <Same change in Russian>
+
+自 vA.B.C 以来的更改
+--------------
+
+- <Same change in Simplified Chinese>
 ```
 
 ## Local work
