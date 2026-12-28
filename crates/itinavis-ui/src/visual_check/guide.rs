@@ -23,6 +23,12 @@ fn guide_ru() {
     capture("ru");
 }
 
+#[test]
+#[ignore = "Use testing/docker/Test-Guide.ps1 on a Windows desktop"]
+fn guide_zh() {
+    capture("zh");
+}
+
 fn connect(prefix: &str) -> Connection {
     assert_eq!(env::var("ITINAVIS_TEST_SSH_HOST").unwrap(), "127.0.0.1");
     Connection::open(Options {
@@ -42,10 +48,10 @@ const FILE: &str = "website.zip";
 const BYTES: usize = 4 * 1024 * 1024;
 
 fn pinned_command(language: &str) -> &'static str {
-    if language == "ru" {
-        "Прочитать"
-    } else {
-        "Read file"
+    match language {
+        "ru" => "Прочитать",
+        "zh" => "读取文件",
+        _ => "Read file",
     }
 }
 
@@ -101,7 +107,7 @@ fn capture(language: &'static str) {
                 (name): {
                     "body": format!("cat /srv/{language}/releases/{{{{value}}}}"),
                     "language": "bash",
-                    "prompt": if language == "ru" { "Имя файла" } else { "File name" }
+                    "prompt": match language { "ru" => "Имя файла", "zh" => "文件名", _ => "File name" }
                 }
             });
             crate::settings::write_json(&path, &command).unwrap();
@@ -146,6 +152,7 @@ fn capture(language: &'static str) {
                 guide.highlights(cx, &web, &remote).await;
                 guide.command(cx, web, build).await;
                 guide.overview(cx, language).await;
+                media::save_overview(language);
                 send.send(()).unwrap();
                 cx.update(|cx| cx.quit());
             })

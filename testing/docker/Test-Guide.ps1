@@ -1,7 +1,7 @@
 #Requires -Version 7.3
-# Run after building the debug plugins. Capture both guides in isolated profiles.
+# Run after building the debug plugins. Capture the guides in isolated profiles.
 [CmdletBinding()]
-param([ValidateSet('en','ru')] [string[]] $Language = @('en','ru'))
+param([ValidateSet('en','ru','zh')] [string[]] $Language = @('en','ru','zh'))
 $ErrorActionPreference = 'Stop'
 $fixtureScript = Join-Path $PSScriptRoot 'Test-OpenSSH.ps1'
 $manifest = (Resolve-Path (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
@@ -27,27 +27,21 @@ $manifest = (Resolve-Path (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
         }
     }
 }
-if ($Language -contains 'en' -and $Language -contains 'ru') {
-    foreach ($lang in $Language) {
-        cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui "visual_check::guide::files::files_$lang" -- --exact --ignored --nocapture
-        if ($LASTEXITCODE) { throw "Local file capture failed for $lang" }
-    }
+if ($Language -contains 'en') {
+    cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui visual_check::guide::files::files_en -- --exact --ignored --nocapture
+    if ($LASTEXITCODE) { throw 'Local file capture failed.' }
     cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui visual_check::guide::media::guide_media -- --exact --ignored
     if ($LASTEXITCODE) { throw 'Cannot assemble guide images.' }
     $debug = Join-Path (Split-Path -Parent $manifest) 'target/debug'
-    foreach ($lang in $Language) {
-        cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui "visual_check::recipients::recipients_$lang" -- --exact --ignored --nocapture
-        if ($LASTEXITCODE) { throw "Tab drag capture failed for $lang" }
-        foreach ($scene in 'workspace_grid','tabs::arrange','windows::detach') {
-            $capture = "visual_check::grid::$($scene)_$lang"
-            cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui $capture -- --exact --ignored --nocapture
-            if ($LASTEXITCODE) { throw "Workspace capture failed for $capture" }
-        }
-        foreach ($name in 'tab-drag','workspace','four-panes','move-pane','detach') {
-            foreach ($variant in $name,"$name-demo") {
-                Copy-Item -LiteralPath (Join-Path $debug "$variant-$lang.png") -Destination (Join-Path $debug 'guide/images')
-            }
+    foreach ($scene in 'recipients::recipients','grid::workspace_grid','grid::tabs::arrange','grid::windows::detach') {
+        $capture = "visual_check::$($scene)_en"
+        cargo test --offline --locked --manifest-path $manifest -p itinavis-ui --bin itinavis-ui $capture -- --exact --ignored --nocapture
+        if ($LASTEXITCODE) { throw "Workspace capture failed for $capture" }
+    }
+    foreach ($name in 'tab-drag','workspace','four-panes','move-pane','detach') {
+        foreach ($variant in $name,"$name-demo") {
+            Copy-Item -LiteralPath (Join-Path $debug "$variant-en.png") -Destination (Join-Path $debug 'guide/images')
         }
     }
-    Write-Output 'Review the generated images under target/debug/guide/images before copying them into docs/images.'
 }
+Write-Output 'Review the generated images under target/debug/guide/images before copying them into docs/images.'
