@@ -1,7 +1,7 @@
 //! Shared toolbar controls for the server and saved command sidebars.
 use crate::assets::IconName;
 use gpui_kit::{
-    App, Div, ParentElement, Styled,
+    App, Bounds, Div, ParentElement, Pixels, Styled,
     component::{ActiveTheme, Sizable},
     div,
 };
@@ -12,6 +12,111 @@ use gpui_kit::{
 };
 use itinavis::label;
 use itinavis_ui_components::{Button, ButtonGroup};
+use std::cmp::Ordering;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TreeOrder {
+    #[default]
+    Alphabetic,
+    Logical,
+    Manual,
+}
+
+impl TreeOrder {
+    pub(crate) fn compare(self, a: &str, b: &str) -> Ordering {
+        match self {
+            Self::Alphabetic => a.to_lowercase().cmp(&b.to_lowercase()),
+            Self::Logical => {
+                logical_compare(a.to_lowercase().as_bytes(), b.to_lowercase().as_bytes())
+            }
+            Self::Manual => Ordering::Equal,
+        }
+    }
+}
+
+// Compare digit runs without parsing integers, including very long numbers.
+fn logical_compare(mut a: &[u8], mut b: &[u8]) -> Ordering {
+    fn number(bytes: &[u8]) -> (&[u8], &[u8]) {
+        let digits = bytes.iter().take_while(|d| d.is_ascii_digit()).count();
+        let (digits, rest) = bytes.split_at(digits);
+        let leading = digits.iter().take_while(|&&d| d == b'0').count();
+        (&digits[leading..], rest)
+    }
+    while let (Some(x), Some(y)) = (a.first(), b.first()) {
+        let order = if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (left, tail_a) = number(a);
+            let (right, tail_b) = number(b);
+            (a, b) = (tail_a, tail_b);
+            left.len().cmp(&right.len()).then_with(|| left.cmp(right))
+        } else {
+            (a, b) = (&a[1..], &b[1..]);
+            x.cmp(y)
+        };
+        if !order.is_eq() {
+            return order;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropPosition {
+    Before,
+    Inside,
+    After,
+}
+
+impl DropPosition {
+    pub(crate) fn at(bounds: Bounds<Pixels>, y: Pixels, folder: bool) -> Self {
+        let offset = y - bounds.top();
+        let edge = bounds.size.height * if folder { 0.25 } else { 0.5 };
+        if offset < edge {
+            Self::Before
+        } else if offset >= bounds.size.height - edge {
+            Self::After
+        } else {
+            Self::Inside
+        }
+    }
+
+    pub(crate) fn indicator(self, cx: &App) -> Div {
+        let indicator = div().absolute().left_0().right_0();
+        match self {
+            Self::Inside => indicator
+                .top_0()
+                .bottom_0()
+                .rounded_sm()
+                .border_2()
+                .border_color(cx.theme().link),
+            Self::Before => indicator.top_0().h_0p5().bg(cx.theme().link),
+            Self::After => indicator.bottom_0().h_0p5().bg(cx.theme().link),
+        }
+    }
+}
+
+#[test]
+fn logical_order_compares_runs_of_any_length_and_ignores_case() {
+    use TreeOrder::*;
+    assert!(Logical.compare("Узел 2.9", "узел 2.10").is_lt());
+    assert!(Logical.compare("n99", "n1000000000000000000000000").is_lt());
+    assert!(Logical.compare("n02a", "N2b").is_lt());
+    assert!(Alphabetic.compare("Узел 2", "узел 10").is_gt());
+    assert!(Manual.compare("A", "B").is_eq());
+}
+
+#[test]
+fn only_folders_accept_a_drop_inside_the_row() {
+    use gpui_kit::{px, size};
+    let bounds = Bounds::new(Default::default(), size(px(120.), px(20.)));
+    assert_eq!(DropPosition::at(bounds, px(3.), true), DropPosition::Before);
+    assert_eq!(DropPosition::at(bounds, px(7.), true), DropPosition::Inside);
+    assert_eq!(
+        DropPosition::at(bounds, px(7.), false),
+        DropPosition::Before
+    );
+    assert_eq!(DropPosition::at(bounds, px(18.), true), DropPosition::After);
+}
 
 pub(crate) fn action(id: &'static str, icon: IconName, key: &'static str) -> Button {
     Button::new(id)
