@@ -1,4 +1,14 @@
 ssh:
+  public_key:
+    title: "Public-Key Assistant"
+    hint: "Choose an OpenSSH public key (.pub) and check its SHA256 fingerprint before copying it."
+    select: "Choose public key…"
+    key: "Public key"
+    invalid: "Choose a .pub file containing one OpenSSH public key without options."
+    unreadable: "Couldn’t read the file. Check its location and permissions."
+    install: "For a standard OpenSSH setup, add the copied key on a new line in ~/.ssh/authorized_keys for your account on the server. Keep the existing keys. Test a new login before closing your current session."
+    copy: "Copy public key"
+    copied: "Public key copied"
   quick:
     enter: "Enter host"
     protocol: "Protocol"
