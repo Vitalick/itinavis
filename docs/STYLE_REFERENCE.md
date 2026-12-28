@@ -1,4 +1,4 @@
-English | [Русский](STYLE_REFERENCE.ru.md)
+English | [Русский](STYLE_REFERENCE.ru.md) | [简体中文](STYLE_REFERENCE.zh.md)
 
 # Itinavis UI style reference
 
@@ -6,7 +6,7 @@ English | [Русский](STYLE_REFERENCE.ru.md)
 
 **Functionality takes priority over visual similarity.** Use the mockups as a guide to grouping, hierarchy and interaction. Pixel-perfect reproduction is unnecessary. Adapt sizes, spacing and placement to fit the full set of actions and settings, the platform and the language.
 
-Both language editions use the same Russian mockups. They show selected parts of the interface. For the current application, use the screenshots and instructions in the user guide.
+All language editions use the same Russian mockups. They show selected parts of the interface. For the current application, use the screenshots and instructions in the user guide.
 
 ## Before changing a screen
 
@@ -53,5 +53,5 @@ Keep modal dialogs below the title bar and clear of system controls. On short wi
 ## Review the result
 
 - Compare the working screen with the original inventory. Exercise each moved action with the mouse and keyboard. Check that saved values survive reopening and that cancelling discards only unsaved changes.
-- Check light and dark themes in English and Russian. Resize with a menu or dialog open. Look for clipped labels, hidden buttons, overlapping controls and lost focus.
+- Check light and dark themes in English, Russian and Simplified Chinese. Resize with a menu or dialog open. Look for clipped labels, hidden buttons, overlapping controls and lost focus.
 - Verify the affected workflows on each supported platform. Update the user guide and its localized screenshots when the interface ships.
