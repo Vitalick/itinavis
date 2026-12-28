@@ -5230,6 +5230,7 @@ dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
  "chrono",
+ "csv",
  "dirs 6.0.0",
  "embed-resource",
  "encoding_rs",

@@ -50,6 +50,107 @@ fn text_profile(line: &str, draft: &Catalog) -> Result<Profile, &'static str> {
     Ok(profile)
 }
 
+/// Also accept one record per line with a named header, e.g.
+/// hostname,session_name,folder,username,port,protocol. Never infer columns
+/// from the first record or display ignored fields in the preview.
+struct Columns {
+    delimiter: u8,
+    names: Vec<String>,
+}
+
+fn fields(line: &str, delimiter: u8) -> Result<csv::StringRecord, &'static str> {
+    csv::ReaderBuilder::new()
+        .delimiter(delimiter)
+        .has_headers(false)
+        .trim(csv::Trim::All)
+        .from_reader(line.as_bytes())
+        .records()
+        .next()
+        .ok_or(ADDRESS)?
+        .map_err(|_| ADDRESS)
+}
+
+impl Columns {
+    fn header(line: &str) -> Result<Option<Self>, &'static str> {
+        let Some(delimiter) = line.bytes().find(|b| matches!(b, b',' | b';' | b'\t')) else {
+            return Ok(None);
+        };
+        let mut names = Vec::new();
+        for field in &fields(line, delimiter)? {
+            let name = field.to_ascii_lowercase().replace(['_', ' ', '-'], "");
+            let name = match name.as_str() {
+                "host" | "hostname" => "hostname",
+                "name" | "sessionname" => "sessionname",
+                "username" | "user" => "username",
+                "group" | "folder" => "folder",
+                "port" | "protocol" | "description" => name.as_str(),
+                _ => "",
+            };
+            if !name.is_empty() && names.iter().any(|n| n == name) {
+                return Err(INVALID);
+            }
+            names.push(name.to_owned());
+        }
+        Ok(names
+            .iter()
+            .any(|n| n == "hostname")
+            .then_some(Self { delimiter, names }))
+    }
+
+    fn profile(&self, line: &str, draft: &Catalog) -> Result<Profile, &'static str> {
+        let row = fields(line, self.delimiter)?;
+        if row.len() != self.names.len() {
+            return Err(ADDRESS);
+        }
+        let get = |key: &str| {
+            self.names
+                .iter()
+                .position(|k| k == key)
+                .and_then(|i| row.get(i))
+                .unwrap_or("")
+        };
+        let host = get("hostname");
+        if host.is_empty() || host.contains(['@', '/', '\\']) {
+            return Err(ADDRESS);
+        }
+        let mut profile = text_profile(host, draft)?;
+        if profile.port != 22
+            || (host.contains(':')
+                && host.parse::<std::net::Ipv6Addr>().is_err()
+                && !host.ends_with(']'))
+        {
+            return Err(ADDRESS);
+        }
+        profile.name = match get("sessionname") {
+            "" => host,
+            name => name,
+        }
+        .to_owned();
+        profile.group = get("folder").replace('\\', "/");
+        profile.user = get("username").to_owned();
+        if profile.user.contains([':', '@']) {
+            return Err(ADDRESS);
+        }
+        if !get("port").is_empty() {
+            profile.port = get("port")
+                .parse::<u16>()
+                .ok()
+                .filter(|n| *n != 0)
+                .ok_or(ADDRESS)?;
+        }
+        profile.prefs.mode = Some(match get("protocol").to_ascii_lowercase().as_str() {
+            "" | "ssh" | "ssh2" => catalog::Mode::Terminal,
+            "sftp" => catalog::Mode::Files,
+            _ => return Err(ADDRESS),
+        });
+        if !get("description").is_empty() {
+            profile.prefs.description = Some(get("description").into());
+        }
+        profile.validate()?;
+        Ok(profile)
+    }
+}
+
 impl Plan {
     pub(super) fn read_text(path: &Path, base: &Catalog) -> Result<Self, &'static str> {
         let text = read_utf8(path, INVALID)?;
@@ -63,13 +164,22 @@ impl Plan {
         let mut names: BTreeSet<_> = base
             .profiles
             .iter()
-            .filter(|p| p.group.is_empty())
-            .map(|p| p.name.to_lowercase())
+            .map(|p| (p.group.clone(), p.name.to_lowercase()))
             .collect();
+        let mut columns = None;
+        let mut first = true;
         for (index, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
+            // Leading and trailing tabs are empty columns in TSV records.
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
+            }
+            if first {
+                first = false;
+                columns = Columns::header(line)?;
+                if columns.is_some() {
+                    continue;
+                }
             }
             if plan.rows.len() >= 4096 {
                 return Err(INVALID);
@@ -77,14 +187,21 @@ impl Plan {
             let number = format!("{line_label} {}", index + 1);
             let mut name = number.clone();
             let mut protocol = String::new();
-            let result = text_profile(line, &draft).and_then(|profile| {
+            let mut group = String::new();
+            let result = match &columns {
+                Some(header) => header.profile(line, &draft),
+                None => text_profile(trimmed, &draft),
+            }
+            .and_then(|profile| {
+                draft.ensure_group(&profile.group)?;
+                group.clone_from(&profile.group);
                 name.clone_from(&profile.name);
                 protocol = if profile.prefs.mode == Some(catalog::Mode::Files) {
                     "SFTP".into()
                 } else {
                     "SSH".into()
                 };
-                if !names.insert(name.to_lowercase()) {
+                if !names.insert((group.clone(), name.to_lowercase())) {
                     return Err("legacy.duplicate");
                 }
                 draft.profiles.push(profile.clone());
@@ -94,10 +211,15 @@ impl Plan {
                 title: if protocol.is_empty() {
                     number
                 } else {
-                    format!("{number} · {name} · {protocol}")
+                    let folder = if group.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{group}/")
+                    };
+                    format!("{number} · {folder}{name} · {protocol}")
                 },
                 name,
-                group: String::new(),
+                group,
                 protocol,
                 report: Report::default(),
                 checked: result.is_ok(),
@@ -109,6 +231,46 @@ impl Plan {
             return Err(INVALID);
         }
         Ok(plan.filter_plugins(blocker))
+    }
+}
+
+#[test]
+fn import_text_table_understands_named_fields_and_ignores_secrets() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("list.csv");
+    for sep in [",", ";", "\t"] {
+        let text = concat!(
+            "Session_Name,Hostname,User,Port,Folder,Protocol,Description,Password\n",
+            "Build,vm.test,dev,2200,Cloud/West,SSH2,\"Test, one\",DO_NOT_IMPORT\n",
+            "Build,other.test,dev,,Cloud/East,SFTP,,\n",
+            "Build,duplicate.test,dev,22,Cloud/East,SSH,,\n",
+            "Bad,invalid.test,dev,70000,,SSH,,\n",
+            "Too,few,columns\n"
+        );
+        std::fs::write(&path, text.replace(',', sep)).unwrap();
+        let base = Catalog::default();
+        let plan = Plan::read_text(&path, &base).unwrap();
+        let saved = plan.apply(&base).unwrap();
+        assert_eq!(
+            saved.profiles.len(),
+            2,
+            "{sep:?} {:?}",
+            plan.rows.iter().map(|r| r.reason).collect::<Vec<_>>()
+        );
+        let first = &saved.profiles[0];
+        assert_eq!(
+            (first.name.as_str(), first.group.as_str(), first.port),
+            ("Build", "Cloud/West", 2200)
+        );
+        assert_eq!(first.prefs.description, Some(format!("Test{sep} one")));
+        assert_eq!(saved.profiles[1].prefs.mode, Some(catalog::Mode::Files));
+        assert!(
+            !serde_json::to_string(&saved)
+                .unwrap()
+                .contains("DO_NOT_IMPORT")
+        );
+        assert!(plan.rows.iter().all(|r| !r.title.contains("DO_NOT_IMPORT")));
+        assert!(plan.rows[2..].iter().all(|r| !r.checked));
     }
 }
 

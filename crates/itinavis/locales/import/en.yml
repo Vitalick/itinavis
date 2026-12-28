@@ -53,7 +53,7 @@ legacy:
 
   text:
     address: "Invalid SSH or SFTP address"
-    hint: "Use one address per line, such as user@host:2222 or sftp://host. The default is SSH on port 22. Omit passwords and private keys."
+    hint: "Use one address per line, such as user@host:2222 or sftp://host. The default is SSH on port 22. Omit passwords and private keys. For a table, include a header such as hostname,username,port,folder."
     invalid: "Choose a UTF-8 file up to 4 MiB with 1 to 4096 SSH or SFTP addresses, one per line."
     line: "Line"
     title: "Import settings from a text file…"
