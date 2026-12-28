@@ -611,9 +611,8 @@ impl Workspace {
                 Some("menu.requires.destination")
             }
             Create if !p.can_create() => Some("menu.requires.dir"),
-            Mark | Measure if p.current().is_none() || !p.ready() => {
-                Some("menu.requires.selection")
-            }
+            Mark if p.current().is_none() || !p.ready() => Some("menu.requires.selection"),
+            Measure if !p.can_mark_cursor() => Some("menu.requires.selection"),
             Computer if p.folder().source.is_remote() => Some("menu.requires.local"),
             Quick if self.preview.is_none() && p.on_parent() => Some("menu.requires.selection"),
             Manage if self.settings.bars.commands.is_empty() => Some("menu.no_commands"),

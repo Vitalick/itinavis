@@ -20,7 +20,11 @@ impl FilePane {
         let Some(entry) = self.selected_items().pop() else {
             return;
         };
-        let Some(index) = self.entries.iter().position(|e| e.path == entry.path) else {
+        let row = if self.current_folder_marked() {
+            Row::Parent
+        } else if let Some(index) = self.entries.iter().position(|e| e.path == entry.path) {
+            Row::Entry(index)
+        } else {
             return;
         };
         let Ok(name) = self.folder.source.transfer_name(&entry.path) else {
@@ -32,7 +36,7 @@ impl FilePane {
             return;
         };
         let field = cx.new(|cx| InputState::new(win, cx).default_value(name.to_owned()));
-        self.select(index, cx);
+        self.choose(row, cx);
         let events = cx.subscribe_in(&field, win, |pane, field, event: &InputEvent, _, cx| {
             let Some(edit) = &mut pane.rename else { return };
             if edit.busy || edit.field != *field {
@@ -73,9 +77,9 @@ impl FilePane {
     }
 
     fn submit_rename(&mut self, cx: &mut Context<Self>) {
+        let folder = self.selection_source();
         let Some(edit) = &mut self.rename else { return };
         let name = edit.field.read(cx).value();
-        let folder = self.folder.clone();
         let Ok(destination) = folder.source.child(
             edit.path.parent().unwrap_or(&folder.path),
             OsStr::new(name.as_str()),
@@ -92,6 +96,10 @@ impl FilePane {
         edit.error = None;
         let field = edit.field.clone();
         let original = folder.at(edit.path.clone());
+        let renamed_folder = self
+            .folder
+            .same_location(&original)
+            .then(|| original.clone());
         let job = cx.background_spawn(async move { original.rename(OsStr::new(name.as_str())) });
         cx.spawn(async move |pane, cx| {
             let result = job.await;
@@ -101,6 +109,12 @@ impl FilePane {
                     Ok(target) => {
                         if current.is_some() {
                             pane.finish_rename(cx);
+                            if renamed_folder
+                                .as_ref()
+                                .is_some_and(|dir| pane.folder.same_location(dir))
+                            {
+                                pane.go_to(target.clone(), cx);
+                            }
                         }
                         cx.emit(PaneEvent::Renamed(folder, Some(target)));
                     }
@@ -134,7 +148,7 @@ impl FilePane {
         let Some(edit) = self
             .rename
             .as_ref()
-            .filter(|e| entry.is_some_and(|item| item.path == e.path))
+            .filter(|e| entry.map_or(&self.folder.path, |item| &item.path) == &e.path)
         else {
             return title.into_any_element();
         };

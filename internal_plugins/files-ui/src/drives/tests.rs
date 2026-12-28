@@ -1321,7 +1321,12 @@ fn status_fields_distinguish_cursor_and_marks_and_can_be_hidden(cx: &mut TestApp
     pane.update(cx, |p, cx| {
         assert_eq!(
             p.status_text(),
-            format!("{} · [..]", label("settings.style.cursor_name"))
+            format!(
+                "{} · [..] · {} · {}",
+                label("settings.style.cursor_name"),
+                label("usage.folder.space_key"),
+                label("usage.folder.space_mark")
+            )
         );
         p.set_mask("a".into(), cx);
         p.step(1, cx);

@@ -978,7 +978,9 @@ Use **Hide criteria** to make room for results. **Reset** clears all conditions.
 
 Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **Tools > Disk usage**. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
 
-**Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
+**Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click the row to go up. The cursor returns to the folder you left if it is visible. The row stays first even in an empty or filtered list. The `\` or `/` button jumps to the root, where the first available item is selected. You can show a disabled `[..]` row there. F7 creates folders in the current directory, including when the list is empty.
+
+**Select the current folder.** In a folder such as `/Users`, press Space on `[..]` to mark `/Users`, measure its size, or both, according to your folder settings. The size appears on the row. Right-click `[..]` to open the menu for `/Users`. If the right button marks items, click to toggle the mark or hold to open the menu. Marking the folder clears marks on its contents and vice versa. At the root, `[..]` is for navigation only.
 
 [↑ Tasks](#tasks)
 

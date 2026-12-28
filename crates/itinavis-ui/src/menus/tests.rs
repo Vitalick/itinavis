@@ -779,7 +779,7 @@ async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext
     cx.run_until_parked();
     cx.simulate_window_resize(window, size(px(1400.), px(720.)));
     let keys = Bars::default();
-    // Nothing acts on '..' in a non-empty folder. View and Edit follow
+    // The initial cursor on '..' has no explicit mark. View and Edit follow
     // the cursor even with several marks, but Rename needs one target.
     for count in 0..=2 {
         cx.update(|cx| {

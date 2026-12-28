@@ -33,7 +33,7 @@ impl Workspace {
         else {
             return;
         };
-        let folder = view.folder().clone();
+        let folder = view.selection_source();
         let address = Address::for_item(&folder, &entry);
         let owner = cx.weak_entity();
         let content = cx.new(|cx| {
@@ -129,7 +129,7 @@ impl Card {
         if !pane.ready()
             || !pane.writable()
             || !Arc::ptr_eq(&pane.folder().source, &self.folder.source)
-            || pane.folder().path != self.folder.path
+            || pane.selection_source().path != self.folder.path
             || !self.owner.upgrade().is_some_and(|owner| {
                 owner
                     .read(cx)

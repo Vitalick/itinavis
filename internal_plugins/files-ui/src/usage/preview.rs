@@ -140,8 +140,8 @@ impl FilePane {
         cx: &mut Context<Self>,
     ) {
         if self.measurement_pending(&path)
-            || !self.on_folder()
-            || self.current().is_none_or(|e| e.path != path)
+            || (!self.on_folder() && !self.on_parent())
+            || self.cursor_path() != Some(&path)
         {
             return;
         }
@@ -170,7 +170,7 @@ impl FilePane {
             let Some(path) = self.sizes.queue.pop_front() else {
                 return;
             };
-            if path.parent() == Some(&self.folder.path) {
+            if path == self.folder.path || path.parent() == Some(&self.folder.path) {
                 self.start_scan(self.folder.at(path), false, cx);
             }
         }

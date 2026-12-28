@@ -48,7 +48,9 @@ impl MarkedSize {
 impl FilePane {
     pub(crate) fn refresh_marked(&mut self) {
         self.marked_size = MarkedSize::default();
-        if !self.marked.is_empty() {
+        if self.current_folder_marked() {
+            self.marked_size.add(self.current_folder_entry().size);
+        } else if !self.marked.is_empty() {
             for entry in &self.entries {
                 if self.marked.contains(&entry.path) {
                     self.marked_size.add(entry.size);
@@ -65,7 +67,9 @@ impl FilePane {
         let mut parts = Vec::new();
         if marked > 0 && (fields.counts || fields.size) {
             let mut summary = label("selection.marked");
-            if fields.counts {
+            if self.current_folder_marked() {
+                summary.push_str(&format!(" · {}", self.path_label(&self.folder.path)));
+            } else if fields.counts {
                 summary.push_str(&format!(" {marked} {} {total}", label("selection.of")));
             }
             parts.push(summary);
@@ -107,13 +111,16 @@ impl FilePane {
         {
             parts.push(format!("{} · {total}", label("status.items")));
         }
-        if fields.hints && self.on_folder() && self.active {
+        if fields.hints
+            && self.active
+            && (self.on_folder() || (self.on_parent() && self.can_mark_cursor()))
+        {
             let action = match self.options.folder_space {
                 FolderSpace::Measure => "usage.folder.space_measure",
                 FolderSpace::MarkAndMeasure | FolderSpace::Mark
                     if self
-                        .current()
-                        .is_some_and(|e| self.marked.contains(&e.path)) =>
+                        .cursor_path()
+                        .is_some_and(|path| self.marked.contains(path)) =>
                 {
                     "usage.folder.unmark"
                 }

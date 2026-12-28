@@ -772,7 +772,9 @@ fn opening_a_folder_selects_parent_and_returning_selects_the_folder_left_behind(
 }
 
 #[gpui_kit::test]
-async fn parent_row_is_navigation_only_even_when_filtered_or_empty(cx: &mut TestAppContext) {
+async fn parent_row_targets_the_current_folder_and_still_navigates_when_filtered(
+    cx: &mut TestAppContext,
+) {
     let source = Arc::new(Source::default());
     let (window, pane) = cx
         .update(|cx| {
@@ -795,16 +797,21 @@ async fn parent_row_is_navigation_only_even_when_filtered_or_empty(cx: &mut Test
         assert!(p.on_parent() && p.current().is_none());
         assert_eq!(p.selected_items().len(), 1);
         assert_eq!(p.selected_items()[0].path, Path::new("/root/alpha"));
-        p.mark_all(cx);
-        p.mark(cx);
         p.measure(cx);
+        assert_eq!(p.selected_items().len(), 1);
+        assert_eq!(p.selected_items()[0].path, Path::new("/root"));
+        assert_eq!(p.selected_items()[0].kind, Kind::Folder);
+        // Automatic measurements of remote folders are off.
         assert!(p.scan.is_none() && p.selected_file().is_none());
+        p.measure(cx);
         assert!(!p.has_selection() && !p.can_move() && !p.can_create());
         assert!(p.selected_items().is_empty());
         p.mark_all(cx);
         assert_eq!(p.marked.len(), 4);
         p.set_mask("missing*".into(), cx);
         assert!(p.entries.is_empty() && p.marked.is_empty() && p.on_parent());
+        p.measure(cx);
+        assert_eq!(p.selected_items()[0].path, Path::new("/root"));
     });
     assert_eq!(source.0.load(Ordering::Relaxed), 1);
     cx.update_window(window, |_, win, cx| {

@@ -271,7 +271,7 @@ impl Workspace {
         if items.is_empty() || !pane.ready() || pane.is_computer() {
             return;
         }
-        let folder = pane.folder().clone();
+        let folder = pane.selection_source();
         if folder.source.local_staging() {
             let paths = ExternalPaths(items.into_iter().map(|item| item.path).collect());
             self.copy_local_paths(&paths, cx);

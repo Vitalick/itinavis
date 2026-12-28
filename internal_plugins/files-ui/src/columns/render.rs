@@ -298,6 +298,40 @@ impl FilePane {
         )
     }
 
+    pub(crate) fn parent_row_cells(&self, name: Div, size: Option<String>) -> Div {
+        let size = size.map(|text| {
+            div()
+                .id("current-folder-size")
+                .test_support()
+                .truncate()
+                .text_right()
+                .child(text)
+        });
+        if self.brief()
+            || self.navigation() == Navigation::Columns
+            || !self
+                .set()
+                .fields
+                .iter()
+                .any(|f| f.visible && f.id == "size")
+        {
+            return name.children(size);
+        }
+        let mut name = Some(name);
+        let mut size = size;
+        self.cells(|_, field, width| {
+            let cell = div().flex_none().h_full().w(width).flex().items_center();
+            match field.id.as_str() {
+                "name" => cell.children(name.take()),
+                "size" => cell
+                    .px_1()
+                    .children(size.take().map(|d| d.flex_1().min_w_0())),
+                _ => cell,
+            }
+            .into_any_element()
+        })
+    }
+
     pub(crate) fn row_cells(
         &self,
         entry: &Entry,

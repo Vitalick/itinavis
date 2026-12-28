@@ -180,6 +180,86 @@ async fn keyboard_menu_reveals_the_file_cursor_after_scrolling_away(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn parent_row_right_click_marks_measures_and_opens_the_current_folder_menu(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("Users");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("file"), b"hello").unwrap();
+    std::fs::write(temp.path().join("outside"), b"outside").unwrap();
+    let location = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.clone(),
+    };
+    let options = PaneOptions {
+        right_button_marks: true,
+        system_context_menu: false,
+        ..Default::default()
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(location, options, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(700.), px(640.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.step(1, cx));
+    for marked in [true, false] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.right_click("parent-row", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let p = pane.read(cx);
+            assert!(p.on_parent());
+            assert_eq!(p.current_folder_marked(), marked);
+            assert_eq!(p.has_selection(), marked);
+            let size = win.find("current-folder-size").bounds();
+            let column = p.set().fields.iter().position(|f| f.id == "size").unwrap();
+            let header = win.find(("column", column)).bounds();
+            assert!(size.left() >= header.left() && size.right() <= header.right());
+            assert_eq!(p.current_folder_entry().size, Some(5));
+            if marked {
+                assert_eq!(p.selection_source().path, temp.path());
+                assert_eq!(p.selected_items()[0].path, dir);
+                assert_eq!(p.marked_size.bytes, 5);
+                assert!(p.selection_conflicts_with(&dir.join("child")));
+            }
+        })
+        .unwrap();
+    }
+    pane.update(cx, |p, cx| {
+        p.options.right_button_marks = false;
+        p.step(1, cx);
+        p.mark(cx);
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.right_click("parent-row", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let p = pane.read(cx);
+        assert!(p.on_parent());
+        assert!(p.marked.is_empty());
+        assert_eq!(p.cursor_path(), Some(dir.as_path()));
+        assert!(win.find("popup-menu").visible());
+        assert!(win.find("shortcut-F8").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn right_click_measures_a_newly_marked_local_folder(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("Documents");

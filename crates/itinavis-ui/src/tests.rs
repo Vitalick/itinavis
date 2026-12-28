@@ -338,8 +338,30 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     });
     press(cx, "left");
     cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
+    press(cx, "space");
+    cx.update(|cx| {
+        let pane = workspace.read(cx).active_pane(cx);
+        assert!(pane.on_parent());
+        let selected = pane.selected_items();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].path, temp.path());
+        assert_eq!(selected[0].size, Some(8));
+    });
+    press(cx, "alt-enter");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("properties.copy_path", cx);
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|item| item.text()),
+            Some(temp.path().display().to_string())
+        );
+    })
+    .unwrap();
+    press(cx, "escape");
+    press(cx, "space");
+    cx.update(|cx| assert!(!workspace.read(cx).active_pane(cx).has_selection()));
     for key in [
-        "f2", "shift-f6", "space", "f3", "ctrl-q", "f5", "f6", "f7", "f8", "ctrl-r",
+        "f2", "shift-f6", "f3", "ctrl-q", "f5", "f6", "f7", "f8", "ctrl-r",
     ] {
         press(cx, key);
         cx.update_window(window, |_, win, cx| {
@@ -462,6 +484,30 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
             entry
         )
     });
+    press(cx, "enter");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.right_click("parent-row", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    press(cx, "down");
+    press(cx, "enter");
+    settle_dialog(cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("path-entry").value(), Some("[docs]"));
+        win.input("renamed", cx);
+    })
+    .unwrap();
+    press(cx, "enter");
+    settle_dialog(cx);
+    let renamed = temp.path().join("renamed");
+    assert_eq!(
+        std::fs::read(renamed.join("note.txt")).unwrap(),
+        b"contents"
+    );
+    cx.update(|cx| assert_eq!(workspace.read(cx).active_pane(cx).folder().path, renamed));
 }
 
 #[gpui_kit::test]

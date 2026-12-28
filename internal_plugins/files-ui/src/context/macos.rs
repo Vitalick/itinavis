@@ -88,7 +88,7 @@ impl FilePane {
                     && pane.folder.path == folder
                     && pane.marked == marks
                     && !pane.nested_map_selection()
-                    && pane.current().is_some_and(|e| e.path == path)
+                    && pane.cursor_path() == Some(path)
                     && pane
                         .menu_paths(Some(path))
                         .iter()
@@ -117,9 +117,14 @@ impl FilePane {
                 };
                 let _ = owner.update(cx, |p, cx| {
                     if valid(p, &path, &paths) && p.writable() {
+                        let refresh = if path == p.folder.path {
+                            destination.clone()
+                        } else {
+                            p.folder.path.clone()
+                        };
                         let job =
                             cx.background_spawn(async move { native::rename(&path, &destination) });
-                        p.watch_mac_action(job, true, cx);
+                        p.watch_mac_action(job, Some(refresh), cx);
                     }
                 });
                 return;
@@ -137,7 +142,7 @@ impl FilePane {
     fn watch_mac_action(
         &self,
         job: Task<Result<(), String>>,
-        reload: bool,
+        refresh: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
         let folder = self.folder.path.clone();
@@ -147,8 +152,14 @@ impl FilePane {
                 if p.folder.path != folder {
                     return;
                 }
-                if reload && p.ready() {
-                    p.reload(cx);
+                if p.ready()
+                    && let Some(target) = refresh
+                {
+                    if result.is_ok() && target != folder {
+                        p.go_to(target, cx);
+                    } else {
+                        p.reload(cx);
+                    }
                 }
                 if let Err(message) = result {
                     p.error = Some(message);
@@ -192,7 +203,7 @@ impl FilePane {
             Action::Reveal => ws.activateFileViewerSelectingURLs(&urls),
             Action::Info => {
                 let job = cx.background_spawn(async move { inspect(&paths) });
-                self.watch_mac_action(job, false, cx);
+                self.watch_mac_action(job, None, cx);
             }
             Action::Copy => cx.emit(PaneEvent::CopyLocalFiles(ExternalPaths(paths.into()))),
             Action::CopyPath => {
@@ -223,7 +234,13 @@ impl FilePane {
                 let job = cx.background_spawn(async move {
                     recv.recv().await.unwrap_or_else(|_| Err(failed()))
                 });
-                self.watch_mac_action(job, true, cx);
+                let folder = &self.folder.path;
+                let refresh = if action == Action::Trash && paths.first() == Some(folder) {
+                    folder.parent().unwrap_or(folder).to_owned()
+                } else {
+                    folder.clone()
+                };
+                self.watch_mac_action(job, Some(refresh), cx);
             }
             // The caller handles window-bound actions and volume removal.
             Action::Rename
@@ -271,8 +288,9 @@ impl FileContextMenu for FilePane {
         {
             return menu;
         }
-        let single = self.has_single_selection()
-            && (self.marked.is_empty() || self.marked.contains(&**path));
+        let single = self.on_parent()
+            || (self.has_single_selection()
+                && (self.marked.is_empty() || self.marked.contains(&**path)));
         for key in [
             "properties.title",
             "files.reveal_finder",
@@ -291,13 +309,18 @@ impl FileContextMenu for FilePane {
                     if !pane.ready()
                         || pane.folder.source.is_remote()
                         || !pane.folder.source.local_staging()
-                        || pane.current().is_none_or(|entry| entry.path != *target)
+                        || pane.cursor_path() != Some(&target)
                         || pane.marked != *marks
                     {
                         return;
                     }
                     match key {
-                        "properties.title" => cx.emit(PaneEvent::Properties),
+                        "properties.title" => {
+                            if pane.on_parent() && !pane.current_folder_marked() {
+                                pane.mark_current_folder(cx);
+                            }
+                            cx.emit(PaneEvent::Properties);
+                        }
                         "files.reveal_finder" => {
                             if let Some(urls) = pane
                                 .menu_paths(Some(&target))

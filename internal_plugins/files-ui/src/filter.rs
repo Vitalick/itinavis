@@ -187,6 +187,7 @@ impl FilePane {
                 continue;
             }
             if mark.unwrap_or_else(|| !self.marked.contains(&entry.path)) {
+                self.marked.remove(&self.folder.path);
                 self.marked.insert(entry.path.clone());
             } else {
                 self.marked.remove(&entry.path);
@@ -241,7 +242,11 @@ impl FilePane {
                 marks: HashSet::new(),
             });
             if draft.folder == self.folder.path {
-                self.marked.extend(draft.marks.drain());
+                if self.marked.contains(&self.folder.path) {
+                    draft.marks.clear();
+                } else {
+                    self.marked.extend(draft.marks.drain());
+                }
                 cursor.clone_from(&draft.cursor);
             }
         }
@@ -262,7 +267,7 @@ impl FilePane {
                     .extract_if(.., |e| !visible(e, self.options) || !self.mask.accepts(e)),
             );
         }
-        if !self.marked.is_empty() {
+        if !self.marked.is_empty() && !self.current_folder_marked() {
             let mut previous = std::mem::take(&mut self.marked);
             self.marked.extend(
                 self.entries

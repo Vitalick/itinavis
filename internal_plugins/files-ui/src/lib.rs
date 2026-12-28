@@ -548,6 +548,9 @@ impl FilePane {
         if self.marked.is_empty() {
             return self.current().cloned().into_iter().collect();
         }
+        if self.current_folder_marked() {
+            return vec![self.current_folder_entry()];
+        }
         self.entries
             .iter()
             .filter(|e| self.marked.contains(&e.path))
@@ -559,7 +562,15 @@ impl FilePane {
         if !self.ready() || self.nested_map_selection() {
             return;
         }
-        if let Some(Row::Entry(i)) = self.selected {
+        if self.on_parent() && self.can_mark_cursor() {
+            if !self.current_folder_marked() {
+                self.mark_current_folder(cx);
+                return;
+            }
+            self.clear_folder_mark();
+            cx.emit(PaneEvent::Selection);
+            cx.notify();
+        } else if let Some(Row::Entry(i)) = self.selected {
             if self.entries[i].kind == Kind::Other {
                 return;
             }
@@ -1069,6 +1080,10 @@ impl FilePane {
     }
 
     fn reconcile_parent_cursor(&mut self, cx: &mut Context<Self>) {
+        if !self.parent_row_in_layout() && self.current_folder_marked() {
+            self.clear_folder_mark();
+            cx.emit(PaneEvent::Selection);
+        }
         if self.selected == Some(Row::Parent)
             && (!self.parent_row_in_layout() || (self.on_parent() && !self.can_parent()))
         {
@@ -1188,6 +1203,18 @@ impl FilePane {
     fn parent_row(&self, folder: &Path, in_main_listing: bool, cx: &Context<Self>) -> AnyElement {
         let enabled = folder.parent().is_some() || (in_main_listing && self.can_parent());
         let selected = in_main_listing && self.on_parent();
+        let target = in_main_listing && enabled && folder.file_name().is_some();
+        let marked = target && self.current_folder_marked();
+        let size = target
+            .then(|| {
+                let entry = self.current_folder_entry();
+                self.size_state(&entry).or_else(|| {
+                    entry
+                        .size
+                        .map(|bytes| format_size(bytes, self.options.exact_bytes))
+                })
+            })
+            .flatten();
         let help = label(
             if enabled && folder.parent().is_none() && self.folder.source.archive_file().is_none() {
                 "drives.all"
@@ -1201,16 +1228,29 @@ impl FilePane {
         let style = self.options.selection;
         let tile = in_main_listing && self.layout() != FileLayout::List;
         let folder = folder.to_owned();
-        self.file_style(0, selected, false, cx)
+        let row = self
+            .file_style(0, selected, marked, cx)
             .id("parent-row")
             .when(in_main_listing, |row| {
                 self.measure_selection_item(row, None)
             })
             .test_support()
             .role(Role::ListBoxOption)
-            .aria_selected(false)
+            .aria_selected(marked)
             .when(selected, |d| d.aria_active_descendant())
-            .aria_label(format!("[..] · {help}"))
+            .when(selected && target, |d| d.child(self.cursor_menu_target()))
+            .when(marked, |d| {
+                d.aria_description(label("settings.style.marked_row"))
+            })
+            .aria_label(if target {
+                let path = self.path_label(&folder);
+                match &size {
+                    Some(size) => format!("[..] · {help} · {path} · {size}"),
+                    None => format!("[..] · {help} · {path}"),
+                }
+            } else {
+                format!("[..] · {help}")
+            })
             .tooltip(move |win, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(help.clone()).build(win, cx)
             })
@@ -1220,40 +1260,61 @@ impl FilePane {
             .w_full()
             .flex()
             .items_center()
-            .map(|row| match self.design() {
-                FileDesign::Classic => row.gap_2().px_3(),
-                _ => row.gap_1().px_2(),
-            })
             .when(!enabled, |d| d.text_color(cx.theme().muted_foreground))
             .when(tile, |d| {
-                d.h_full().px_0().rounded_md().child(self.tile_content(
-                    None,
-                    "[..]".into(),
-                    selected,
-                    false,
-                    cx,
-                ))
+                d.h_full().px_0().rounded_md().child(
+                    self.tile_content(
+                        None,
+                        size.as_ref()
+                            .map_or_else(|| "[..]".into(), |size| format!("[..] · {size}").into()),
+                        selected,
+                        marked,
+                        cx,
+                    ),
+                )
             })
             .when(!tile, |d| {
-                d.child(if self.design() == FileDesign::Classic {
-                    Icon::new(IconName::ArrowUp).small()
-                } else {
-                    Icon::new(IconName::ArrowUp).size_4()
-                })
-                .child(
-                    style
-                        .name("[..]".into(), selected, false, false, cx)
-                        .when_some(self.ink(selected, false, cx), |d, color| {
-                            d.text_color(color)
-                        }),
-                )
-                .when(!enabled, |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .truncate()
-                            .child(label("navigation.already_root")),
+                let name = div()
+                    .flex()
+                    .items_center()
+                    .size_full()
+                    .min_w_0()
+                    .map(|row| match self.design() {
+                        FileDesign::Classic => row
+                            .gap_2()
+                            .px_3()
+                            .child(Icon::new(IconName::ArrowUp).small()),
+                        _ => row
+                            .gap_1()
+                            .px_2()
+                            .child(Icon::new(IconName::ArrowUp).size_4()),
+                    })
+                    .child(
+                        style
+                            .name("[..]".into(), selected, marked, false, cx)
+                            .when_some(self.ink(selected, marked, cx), |d, color| {
+                                d.text_color(color)
+                            })
+                            .map(|title| {
+                                if target {
+                                    self.editable_name(None, title, cx)
+                                } else {
+                                    title.into_any_element()
+                                }
+                            }),
                     )
+                    .when(!enabled, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .truncate()
+                                .child(label("navigation.already_root")),
+                        )
+                    });
+                d.child(if target {
+                    self.parent_row_cells(name, size)
+                } else {
+                    name
                 })
             })
             .when(enabled, |d| {
@@ -1280,10 +1341,14 @@ impl FilePane {
             .map(|row| {
                 itinavis_ui_components::motion::hover_fill(
                     row,
-                    (enabled && !selected).then_some(hover),
+                    (enabled && !selected && !marked).then_some(hover),
                 )
-            })
-            .into_any_element()
+            });
+        if target {
+            self.row_context(row, Row::Parent, Arc::from(self.folder.path.as_path()), cx)
+        } else {
+            row.into_any_element()
+        }
     }
 
     fn item_row(&self, ix: usize, cx: &Context<Self>) -> AnyElement {
@@ -1295,13 +1360,12 @@ impl FilePane {
         let selected = self.selected == Some(Row::Entry(i));
         let marked = self.marked.contains(&entry.path);
         let context_path = path.clone();
-        let press_path = path.clone();
-        let owner = cx.weak_entity();
         let hover = cx.theme().list_hover;
         let name = self.entry_name(&path, entry.kind == Kind::Folder);
         let drag_path = path.clone();
-        let drag_owner = owner.clone();
-        self.file_style(ix, selected, marked, cx)
+        let drag_owner = cx.weak_entity();
+        let row = self
+            .file_style(ix, selected, marked, cx)
             .id(path.clone())
             .map(|row| self.measure_selection_item(row, Some(i)))
             .test_support()
@@ -1357,28 +1421,6 @@ impl FilePane {
                     .external_drag_payload(|drag: &FileDrag, _, cx| drag.external_payload(cx))
                 },
             )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |pane, e: &MouseDownEvent, win, cx| {
-                    if pane
-                        .entries
-                        .get(i)
-                        .is_none_or(|entry| entry.path != *press_path)
-                    {
-                        cx.stop_propagation();
-                        return;
-                    }
-                    if pane.options.right_button_marks {
-                        cx.stop_propagation();
-                        pane.start_right(i, e.position, win, cx);
-                    } else {
-                        pane.focus_context(i, cx);
-                        if pane.system_menu(Some(&press_path), win, cx) {
-                            cx.stop_propagation();
-                        }
-                    }
-                }),
-            )
             .when(self.options.right_button_marks, |d| {
                 d.on_mouse_move(cx.listener(move |pane, e: &MouseMoveEvent, _, cx| {
                     if e.pressed_button == Some(MouseButton::Right) {
@@ -1417,16 +1459,8 @@ impl FilePane {
                     row,
                     (!selected && !marked).then_some(hover),
                 )
-            })
-            .context_menu(move |menu, _, cx| {
-                let Some(owner) = owner.upgrade() else {
-                    return menu;
-                };
-                owner.update(cx, |pane, cx| {
-                    pane.render_file_menu(menu, i, &context_path, cx)
-                })
-            })
-            .into_any_element()
+            });
+        self.row_context(row, Row::Entry(i), context_path, cx)
     }
 
     fn listing(&self, cx: &Context<Self>) -> Div {

@@ -714,7 +714,7 @@ impl Workspace {
         if items.is_empty() {
             return;
         }
-        let source = pane.folder().clone();
+        let source = pane.selection_source();
         let source_name = self.transfer_source_name(self.active, &source, cx);
         self.transfer_entries(action, source, source_name, items, win, cx);
     }

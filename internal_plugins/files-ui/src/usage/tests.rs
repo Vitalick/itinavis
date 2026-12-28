@@ -83,6 +83,26 @@ fn id(map: &SizeMap, path: &str) -> usize {
 }
 
 #[gpui_kit::test]
+fn parent_row_measure_only_counts_the_open_folder_without_marking_it(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), measure_settings(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.on_parent());
+        p.measure(cx);
+        assert!(p.measurement_pending(Path::new("/root")));
+        p.measure(cx);
+        assert!(!p.measurement_pending(Path::new("/root")));
+        p.measure(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.current_folder_entry().size, Some(1000));
+        assert!(!p.has_selection());
+        assert!(p.on_parent());
+    });
+}
+
+#[gpui_kit::test]
 fn detached_maps_follow_a_pending_measurement_and_share_a_parent_scan(cx: &mut TestAppContext) {
     use crate::activity::Status;
     let source = Arc::new(Source::default());

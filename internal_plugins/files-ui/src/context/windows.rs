@@ -22,6 +22,15 @@ mod theme;
 #[cfg(test)]
 mod theme_test;
 
+// Explorer resolves every selected item relative to its containing directory.
+fn shell_menu_directory<'a>(folder: &'a Path, path: Option<&Path>) -> &'a Path {
+    if path == Some(folder) {
+        folder.parent().unwrap_or(folder)
+    } else {
+        folder
+    }
+}
+
 impl FileContextMenu for FilePane {
     const DEFAULT_SYSTEM_MENU: bool = true;
     const COPY_LOCAL_FILES: bool = true;
@@ -44,7 +53,8 @@ impl FileContextMenu for FilePane {
             .last_input_was_keyboard()
             .then(|| self.context_menu_anchor())
             .flatten();
-        let Some(show) = prepare(&folder, &paths, win, anchor, cx.theme().is_dark()) else {
+        let directory = shell_menu_directory(&folder, path);
+        let Some(show) = prepare(directory, &paths, win, anchor, cx.theme().is_dark()) else {
             return false;
         };
         // TrackPopupMenu spins a native message loop. Release all GPUI window
@@ -346,7 +356,9 @@ fn shell_builds_local_file_selection_and_folder_menus_without_invoking_them() {
         drop(menu);
         let folder = dir.join("folder");
         std::fs::create_dir(&folder).unwrap();
-        assert!(build(dir, &[&folder], owner).is_some());
+        let directory = shell_menu_directory(&folder, Some(&folder));
+        assert_eq!(directory, dir);
+        assert!(build(directory, &[&folder], owner).is_some());
         assert!(build(dir, &[&a, &b], owner).is_some());
         assert!(build(dir, &[], owner).is_some());
         let root = dir.ancestors().last().unwrap();

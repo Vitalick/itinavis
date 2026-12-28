@@ -54,6 +54,9 @@ fn accepts_selection(source: &FilePane, target: &Location) -> bool {
     if !folder.same_storage(target) {
         return true;
     }
+    if source.current_folder_marked() && same_folder(&source.selection_source(), target) {
+        return false;
+    }
     if same_folder(folder, target) {
         return source.branch_view() && !source.selection_conflicts_with(&folder.path);
     }
@@ -75,6 +78,7 @@ impl Workspace {
     pub(crate) fn duplicate_target(&self, cx: &App) -> Option<TabId> {
         self.matching_targets(cx, |source, target| {
             !source.branch_view()
+                && !source.current_folder_marked()
                 && source.folder().source.local_staging()
                 && target.source.local_staging()
                 && same_folder(source.folder(), target)

@@ -51,14 +51,52 @@ pub(super) trait FileContextMenu: Sized + 'static {
 impl FileContextMenu for FilePane {}
 
 impl FilePane {
-    pub(super) fn focus_context(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(super) fn row_context(
+        &self,
+        element: impl ContextMenuExt + IntoElement + 'static,
+        row: Row,
+        path: Arc<Path>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let owner = cx.weak_entity();
+        let pressed = path.clone();
+        element
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |pane, e: &MouseDownEvent, win, cx| {
+                    if !pane.ready() || pane.row_path(row) != Some(&pressed) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if pane.options.right_button_marks {
+                        cx.stop_propagation();
+                        pane.start_right(row, e.position, win, cx);
+                    } else {
+                        pane.focus_context(row, &pressed, cx);
+                        if pane.system_menu(Some(&pressed), win, cx) {
+                            cx.stop_propagation();
+                        }
+                    }
+                }),
+            )
+            .context_menu(move |menu, _, cx| {
+                let Some(owner) = owner.upgrade() else {
+                    return menu;
+                };
+                owner.update(cx, |pane, cx| pane.render_file_menu(menu, row, &path, cx))
+            })
+            .into_any_element()
+    }
+
+    fn focus_context(&mut self, row: Row, path: &Path, cx: &mut Context<Self>) {
         self.gestures = Default::default();
-        if !self.marked.is_empty() && !self.marked.contains(&self.entries[i].path) {
+        if !self.marked.is_empty() && !self.marked.contains(path) {
             self.marked.clear();
+            self.marked_size = Default::default();
             cx.emit(PaneEvent::Selection);
             cx.notify();
         }
-        self.select(i, cx);
+        self.choose(row, cx);
         cx.emit(PaneEvent::FocusList);
     }
 
@@ -73,6 +111,7 @@ impl FilePane {
     fn menu_paths<'a>(&'a self, path: Option<&'a Path>) -> Vec<&'a Path> {
         match path {
             None => Vec::new(),
+            Some(p) if p == self.folder.path => vec![p],
             Some(p) if self.marked.contains(p) => self
                 .entries
                 .iter()
@@ -88,7 +127,7 @@ impl FilePane {
             || !self.folder.source.local_staging()
             || self.folder.source.is_remote()
             || !PaneCommand::Copy.available()
-            || self.current().is_none_or(|entry| entry.path != path)
+            || self.cursor_path() != Some(path)
         {
             return;
         }
@@ -110,23 +149,27 @@ impl FilePane {
         self.use_system_menu() && self.show_system_menu(path, win, cx)
     }
 
-    pub(super) fn render_file_menu(
+    fn render_file_menu(
         &mut self,
         mut menu: PopupMenu,
-        i: usize,
+        row: Row,
         path: &Path,
         cx: &mut Context<Self>,
     ) -> PopupMenu {
-        if self.entries.get(i).is_none_or(|e| e.path != path) {
+        if !self.ready() || self.row_path(row) != Some(path) {
             return menu;
         }
         cx.emit(PaneEvent::Activate);
-        self.select(i, cx);
+        self.choose(row, cx);
+        let is_folder = row == Row::Parent || self.on_folder();
         let path = Arc::<Path>::from(path);
         let marks = Arc::new(self.marked.clone());
         menu = self.desktop_actions(menu, Some(&path), cx);
         // The context menu requests the system association even for archives.
-        if self.entries[i].kind == Kind::File || self.app_bundle(&self.entries[i]) {
+        if self
+            .current()
+            .is_some_and(|e| e.kind == Kind::File || self.app_bundle(e))
+        {
             let target = path.clone();
             let owner = cx.weak_entity();
             menu = menu.item(
@@ -161,10 +204,20 @@ impl FilePane {
                     .disabled(!self.command_enabled(action, &path))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |p, cx| {
-                            if p.current().is_some_and(|e| e.path == *path)
+                            if p.cursor_path() == Some(&path)
                                 && p.marked == *marks
                                 && p.command_enabled(action, &path)
                             {
+                                if row == Row::Parent && action == Some(PaneCommand::Create) {
+                                    // Creating a child does not select the whole folder.
+                                    p.selected = None;
+                                } else if row == Row::Parent && !p.current_folder_marked() {
+                                    p.mark_current_folder(cx);
+                                } else if row != Row::Parent && p.current_folder_marked() {
+                                    p.clear_folder_mark();
+                                    cx.emit(PaneEvent::Selection);
+                                    cx.notify();
+                                }
                                 cx.emit(action.map_or(PaneEvent::Rename, PaneEvent::Command));
                             }
                         });
@@ -203,7 +256,10 @@ impl FilePane {
             );
         }
         menu = self.extra_file_actions(menu, &path, &marks, cx);
-        if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
+        if row != Row::Parent
+            && self.activities.in_tabs()
+            && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files)
+        {
             let owner = cx.weak_entity();
             let target = path.clone();
             menu = menu.item(
@@ -219,7 +275,7 @@ impl FilePane {
                     }),
             );
         }
-        if self.entries[i].kind == Kind::Folder && ActivityKind::Space.enabled() {
+        if is_folder && ActivityKind::Space.enabled() {
             let owner = cx.weak_entity();
             let target = path.clone();
             let caption = if self.activities.in_tabs() {
@@ -230,15 +286,15 @@ impl FilePane {
             menu = menu.item(crate::shortcut::file_menu_item(caption, "").on_click(
                 move |_, win, cx| {
                     let _ = owner.update(cx, |p, cx| {
-                        if p.current().is_some_and(|e| e.path == *target) {
-                            p.open_analysis(true, win, cx);
+                        if p.cursor_path() == Some(&target) {
+                            p.open_analysis(row != Row::Parent, win, cx);
                         }
                     });
                 },
             ));
         }
         if !self.folder.source.is_remote()
-            && self.entries[i].kind == Kind::Folder
+            && is_folder
             && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal)
         {
             let owner = cx.weak_entity();
@@ -247,8 +303,8 @@ impl FilePane {
                     move |_, _, cx| {
                         let _ = owner.update(cx, |p, cx| {
                             if !p.folder.source.is_remote()
-                                && p.current()
-                                    .is_some_and(|e| e.path == *path && e.kind == Kind::Folder)
+                                && p.cursor_path() == Some(&path)
+                                && (p.on_parent() || p.on_folder())
                             {
                                 cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
                             }
@@ -270,6 +326,15 @@ impl FilePane {
     pub(super) fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
         if action.is_some_and(|command| !command.available()) {
             return false;
+        }
+        if self.on_parent() && path == self.folder.path {
+            return match action {
+                Some(PaneCommand::Copy) => true,
+                None | Some(PaneCommand::Move | PaneCommand::Delete | PaneCommand::Create) => {
+                    self.writable()
+                }
+                _ => false,
+            };
         }
         match action {
             None => {
@@ -298,7 +363,7 @@ impl FilePane {
         let folder = self.folder.path.clone();
         let layer = div()
             .id("files-background")
-            .when(self.current().is_none(), |d| {
+            .when(self.cursor_path().is_none(), |d| {
                 d.child(self.cursor_menu_target())
             })
             .test_support()

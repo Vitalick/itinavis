@@ -2,6 +2,19 @@
 use super::*;
 
 impl FilePane {
+    pub(crate) fn current_folder_entry(&self) -> Entry {
+        let size = self
+            .snapshots
+            .get(&self.folder)
+            .map(|(report, root)| report.nodes[root].bytes)
+            .or_else(|| {
+                self.snapshots
+                    .total(&self.folder)
+                    .map(|report| report.progress.bytes)
+            });
+        Entry::posix(self.folder.path.clone(), Kind::Folder, size)
+    }
+
     /// Seed a new tab before its first listing arrives. Reports remain shared and
     /// immutable. The new listing still checks its own entries against the snapshot.
     pub fn inherit_sizes(&mut self, original: &Self) {
@@ -29,14 +42,14 @@ impl FilePane {
 
     pub fn measure(&mut self, cx: &mut Context<Self>) {
         self.interrupt_navigation(cx);
-        if !self.ready() || self.on_parent() || self.nested_map_selection() {
+        if !self.can_mark_cursor() {
             return;
         }
-        if !self.on_folder() {
+        if !self.on_parent() && !self.on_folder() {
             self.mark(cx);
             return;
         }
-        let Some(path) = self.current().map(|e| e.path.clone()) else {
+        let Some(path) = self.cursor_path().map(Path::to_owned) else {
             return;
         };
         if self.options.folder_space == FolderSpace::Measure {
@@ -208,7 +221,7 @@ impl FilePane {
             }
         } else if let Some(entry) = rows.find(|e| e.path == job.path && e.kind == Kind::Folder) {
             entry.size = Some(report.progress.bytes);
-        } else if self.folder.path.starts_with(&job.path) {
+        } else if self.folder.path != job.path && self.folder.path.starts_with(&job.path) {
             let cursor = self.current().map(|e| e.path.clone());
             self.entries.append(&mut self.hidden);
             self.restore_sizes();

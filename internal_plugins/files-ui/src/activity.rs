@@ -501,6 +501,7 @@ impl FilePane {
 
     pub fn can_batch_rename(&self) -> bool {
         self.activities.in_tabs()
+            && !self.current_folder_marked()
             && !self.search_offline
             && self.can_move()
             && (!self.branch_view()
