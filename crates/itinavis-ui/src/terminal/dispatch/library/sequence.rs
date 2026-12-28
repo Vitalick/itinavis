@@ -72,7 +72,9 @@ pub(super) fn parse(
             return Err("snippet.too_long");
         }
     }
-    if !text.is_empty() {
+    // Delivery skips empty packets but uses the last timestamp to start the
+    // next recipient. Preserve a final pause even when no more text follows.
+    if !text.is_empty() || !result.is_empty() {
         result.push((at, text));
     }
     if result.is_empty() {

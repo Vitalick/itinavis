@@ -216,6 +216,22 @@ impl Workspace {
             .collect()
     }
 
+    fn attach_temporary_dispatch(&mut self, form: &Entity<Dispatch>, cx: &mut Context<Self>) {
+        let previous = self.command_dispatch.replace(form.clone());
+        // Both a synchronous send and the end of a delayed series notify this
+        // form. A tab switch may already have removed it.
+        cx.observe(form, move |w, form, cx| {
+            if w.command_dispatch.as_ref() == Some(&form) && !form.read(cx).sending() {
+                w.command_dispatch = previous.clone();
+                if let Some(error) = &form.read(cx).error {
+                    w.notice = Some(error.clone());
+                }
+                cx.notify();
+            }
+        })
+        .detach();
+    }
+
     fn run_saved_command(
         &mut self,
         action: SavedAction,
@@ -254,22 +270,14 @@ impl Workspace {
         if targets.is_empty() || targets.iter().any(|r| r.live(self, cx).is_none()) {
             return Err(UNAVAILABLE);
         }
-        if self.visible_dispatch(cx).is_none() {
-            if self.command_dispatch.is_none() {
-                self.command_dispatch = self.create_dispatch(true, win, cx);
-            }
-            if let Some(form) = &self.command_dispatch {
-                if form.read(cx).active != self.active {
-                    return Err(UNAVAILABLE);
-                }
-                form.update(cx, |bar, cx| {
-                    bar.manual = true;
-                    bar.picker = false;
-                    cx.notify();
-                });
-            }
-        }
-        let form = self.visible_dispatch(cx).cloned().ok_or(UNAVAILABLE)?;
+        // Never promote a hidden terminal draft to the file tab's command bar.
+        // Keep the one-shot form detached until the user approves the recipients.
+        let original = self.command_dispatch.clone();
+        let visible = self.visible_dispatch(cx).cloned();
+        let needs_temporary_bar = visible.is_none();
+        let form = visible
+            .or_else(|| self.create_dispatch(true, win, cx))
+            .ok_or(UNAVAILABLE)?;
         let confirm = self.settings.confirm_saved_broadcast && targets.len() > 1;
         let names = targets
             .iter()
@@ -282,24 +290,38 @@ impl Workspace {
         let payload = std::rc::Rc::new(payload);
         // Recheck the approved sessions after the parameter prompt and confirmation.
         let send = move |cx: &mut App| {
-            let unchanged = owner.upgrade().is_some_and(|w| {
-                let w = w.read(cx);
-                w.active == active
-                    && w.visible_dispatch(cx) == Some(&form)
+            let accepted = owner.update(cx, |w, cx| {
+                let unchanged = w.active == active
+                    && w.settings.command
+                    && !w.dispatch_blocked(cx)
+                    && !w.sending_commands(cx)
+                    && w.command_dispatch == original
+                    && w.visible_dispatch(cx).is_none() == needs_temporary_bar
                     && w.saved_targets(&action, cx)
                         .iter()
                         .map(Recipient::identity)
-                        .eq(targets.iter().map(Recipient::identity))
+                        .eq(targets.iter().map(Recipient::identity));
+                if !unchanged {
+                    w.notice = Some(label(UNAVAILABLE));
+                    cx.notify();
+                    return false;
+                }
+                if needs_temporary_bar {
+                    w.attach_temporary_dispatch(&form, cx);
+                }
+                true
             });
+            if !matches!(accepted, Ok(true)) {
+                return false;
+            }
             form.update(cx, |bar, cx| {
-                if bar.active != active
-                    || bar.sending()
-                    || bar.stagger_commands(cx) != stagger
-                    || !unchanged
-                {
+                if bar.active != active || bar.sending() || bar.stagger_commands(cx) != stagger {
                     bar.error = Some(label(UNAVAILABLE));
                 } else {
                     bar.picker = false;
+                    if needs_temporary_bar {
+                        bar.choose(|r| targets.iter().any(|target| target.id == r.id), cx);
+                    }
                     let messages = match payload.as_ref() {
                         Payload::Command(text) => vec![(Duration::ZERO, Message::Command(text))],
                         Payload::String(steps) => steps

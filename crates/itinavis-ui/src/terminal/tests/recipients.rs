@@ -1526,6 +1526,120 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
 }
 
 #[gpui_kit::test]
+async fn saved_command_broadcast_returns_to_the_file_tab_after_cancel_or_delivery(
+    cx: &mut TestAppContext,
+) {
+    crate::settings::write_json(
+        &crate::settings::config_file("terminal-commands.json").unwrap(),
+        &serde_json::json!({"Local":"cd nested", "Back":"cd ..", "All":"echo all"}),
+    )
+    .unwrap();
+    let tabs = Terminals::open_count(cx, 2).await;
+    let root = tabs._dir.path();
+    std::fs::create_dir(root.join("nested")).unwrap();
+    tabs.toggle_checks(cx, &[1]);
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.input("unsent", cx);
+        tabs.workspace.update(cx, |w, cx| {
+            w.settings.confirm_saved_broadcast = true;
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+            w.create_tab(
+                0,
+                Some(Location {
+                    source: Arc::new(LocalFiles),
+                    path: root.to_owned(),
+                }),
+                win,
+                cx,
+            );
+        });
+    });
+    for (confirm, stagger) in [(false, false), (true, false), (true, true)] {
+        tabs.act(cx, |win, cx| {
+            tabs.workspace
+                .update(cx, |w, _| w.settings.stagger_commands = stagger);
+            assert!(win.try_find("terminal-command").is_none());
+            win.click("saved-command-All", cx);
+            win.press("shift-enter", cx);
+        });
+        tabs.act(cx, |win, cx| {
+            assert!(win.has_active_dialog(cx));
+            assert!(win.try_find("terminal-command").is_none());
+            win.click(if confirm { "ok" } else { "cancel" }, cx);
+        });
+        if confirm {
+            assert_eq!(tabs.receivers[0].try_recv().unwrap(), b"echo all\r");
+            if stagger {
+                assert!(tabs.receivers[1].is_empty());
+                cx.background_executor
+                    .advance_clock(std::time::Duration::from_millis(150));
+                cx.run_until_parked();
+            }
+            assert_eq!(tabs.receivers[1].try_recv().unwrap(), b"echo all\r");
+        }
+        tabs.act(cx, |win, cx| {
+            assert!(win.try_find("terminal-command").is_none());
+            assert!(
+                win.find(("local-command", tabs.workspace.read(cx).active))
+                    .visible()
+            );
+            win.double_click("saved-command-Local", cx);
+        });
+        tabs.act(cx, |win, cx| {
+            assert_eq!(
+                tabs.workspace.read(cx).active_pane(cx).folder().path,
+                root.join("nested")
+            );
+            win.double_click("saved-command-Back", cx);
+        });
+        assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    }
+    tabs.act(cx, |win, cx| win.click(("tab", 0usize), cx));
+    tabs.assert_draft_targets(cx, &[1]);
+    tabs.act(cx, |win, cx| {
+        win.click("terminal-command", cx);
+        win.press("enter", cx);
+    });
+    assert_eq!(tabs.receivers[1].try_recv().unwrap(), b"unsent\r");
+    assert!(tabs.receivers[0].is_empty());
+}
+
+#[gpui_kit::test]
+async fn saved_command_stagger_waits_for_the_trailing_string_pause(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    crate::settings::write_json(
+        &crate::settings::config_file("terminal-commands.json").unwrap(),
+        &serde_json::json!({"Keys": {"body": r"x\p", "options": {"send_string": true}}}),
+    )
+    .unwrap();
+    let tabs = Terminals::open_count(cx, 2).await;
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.settings.confirm_saved_broadcast = false;
+            w.settings.stagger_commands = true;
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    });
+    tabs.act(cx, |win, cx| {
+        win.click("saved-command-Keys", cx);
+        win.press("shift-enter", cx);
+    });
+    assert_eq!(tabs.receivers[0].try_recv().unwrap(), b"x");
+    cx.background_executor
+        .advance_clock(Duration::from_millis(1149));
+    cx.run_until_parked();
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+    cx.background_executor
+        .advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(tabs.receivers[1].try_recv().unwrap(), b"x");
+    assert!(tabs.receivers.iter().all(Receiver::is_empty));
+}
+
+#[gpui_kit::test]
 async fn saved_command_scopes_keep_the_draft_targets_and_parse_only_send_strings(
     cx: &mut TestAppContext,
 ) {
