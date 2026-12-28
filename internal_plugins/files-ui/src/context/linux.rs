@@ -54,29 +54,31 @@ impl FileContextMenu for FilePane {
             let uris = uris.clone();
             let owner = cx.weak_entity();
             let folder = folder.clone();
-            menu = menu.item(PopupMenuItem::new(label(key)).on_click(move |_, _, cx| {
-                let uris = uris.clone();
-                let folder = folder.clone();
-                let owner = owner.clone();
-                let request = cx
-                    .background_executor()
-                    .spawn(async move { request(method, &uris).await });
-                cx.spawn(async move |cx| {
-                    if request.await.is_err() {
-                        let _ = owner.update(cx, |pane, cx| {
-                            if pane.folder.path == folder && pane.use_system_menu() {
-                                if method == "ShowItemProperties" {
-                                    pane.error = Some(label("properties.failed"));
-                                    cx.notify();
-                                } else {
-                                    cx.open_with_system(&folder);
+            menu = menu.item(
+                crate::shortcut::file_menu_item(key, "").on_click(move |_, _, cx| {
+                    let uris = uris.clone();
+                    let folder = folder.clone();
+                    let owner = owner.clone();
+                    let request = cx
+                        .background_executor()
+                        .spawn(async move { request(method, &uris).await });
+                    cx.spawn(async move |cx| {
+                        if request.await.is_err() {
+                            let _ = owner.update(cx, |pane, cx| {
+                                if pane.folder.path == folder && pane.use_system_menu() {
+                                    if method == "ShowItemProperties" {
+                                        pane.error = Some(label("properties.failed"));
+                                        cx.notify();
+                                    } else {
+                                        cx.open_with_system(&folder);
+                                    }
                                 }
-                            }
-                        });
-                    }
-                })
-                .detach();
-            }));
+                            });
+                        }
+                    })
+                    .detach();
+                }),
+            );
         }
         menu.separator()
     }

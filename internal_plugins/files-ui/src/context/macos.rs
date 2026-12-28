@@ -279,9 +279,9 @@ impl FileContextMenu for FilePane {
             "settings.context_menu.open",
         ] {
             let item = if key == "properties.title" {
-                menu_item(label(key), "Alt+Enter", None).disabled(!single)
+                crate::shortcut::file_menu_item(key, "Alt+Enter").disabled(!single)
             } else {
-                PopupMenuItem::new(label(key))
+                crate::shortcut::file_menu_item(key, "")
             };
             let owner = cx.weak_entity();
             let target = path.clone();

@@ -130,13 +130,15 @@ impl FilePane {
             let target = path.clone();
             let owner = cx.weak_entity();
             menu = menu.item(
-                menu_item(label("common.open"), "Ctrl+Enter", None).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |p, cx| {
-                        if p.current().is_some_and(|e| e.path == *target) {
-                            p.open_external(cx);
-                        }
-                    });
-                }),
+                crate::shortcut::file_menu_item("common.open", "Ctrl+Enter").on_click(
+                    move |_, _, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.current().is_some_and(|e| e.path == *target) {
+                                p.open_external(cx);
+                            }
+                        });
+                    },
+                ),
             );
         }
         for (key, shortcut, action) in [
@@ -155,7 +157,7 @@ impl FilePane {
             let marks = marks.clone();
             let owner = cx.weak_entity();
             menu = menu.item(
-                menu_item(label(key), shortcut, None)
+                crate::shortcut::file_menu_item(key, shortcut)
                     .disabled(!self.command_enabled(action, &path))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |p, cx| {
@@ -177,31 +179,35 @@ impl FilePane {
             let target = path.clone();
             let selection = marks.clone();
             if PaneCommand::Copy.available() {
-                menu = menu.item(menu_item(label("common.copy"), "Ctrl+C", None).on_click(
-                    move |_, _, cx| {
-                        let _ = owner.update(cx, |p, cx| {
-                            if p.marked == *selection {
-                                p.copy_menu_files(&target, cx);
-                            }
-                        });
-                    },
-                ));
+                menu = menu.item(
+                    crate::shortcut::file_menu_item("common.copy", "Ctrl+C").on_click(
+                        move |_, _, cx| {
+                            let _ = owner.update(cx, |p, cx| {
+                                if p.marked == *selection {
+                                    p.copy_menu_files(&target, cx);
+                                }
+                            });
+                        },
+                    ),
+                );
             }
             let target = path.clone();
-            menu = menu.item(PopupMenuItem::new(label("properties.copy_path")).on_click(
-                move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        target.to_string_lossy().into_owned(),
-                    ))
-                },
-            ));
+            menu = menu.item(
+                crate::shortcut::file_menu_item("properties.copy_path", "").on_click(
+                    move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            target.to_string_lossy().into_owned(),
+                        ))
+                    },
+                ),
+            );
         }
         menu = self.extra_file_actions(menu, &path, &marks, cx);
         if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
             let owner = cx.weak_entity();
             let target = path.clone();
             menu = menu.item(
-                menu_item(label("batch.title"), "Ctrl+M", None)
+                crate::shortcut::file_menu_item("batch.title", "Ctrl+M")
                     .disabled(!self.can_batch_rename())
                     .on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |p, cx| {
@@ -221,15 +227,15 @@ impl FilePane {
             } else {
                 "usage.map.title"
             };
-            menu = menu.item(
-                PopupMenuItem::new(label(caption)).on_click(move |_, win, cx| {
+            menu = menu.item(crate::shortcut::file_menu_item(caption, "").on_click(
+                move |_, win, cx| {
                     let _ = owner.update(cx, |p, cx| {
                         if p.current().is_some_and(|e| e.path == *target) {
                             p.open_analysis(true, win, cx);
                         }
                     });
-                }),
-            );
+                },
+            ));
         }
         if !self.folder.source.is_remote()
             && self.entries[i].kind == Kind::Folder
@@ -237,25 +243,28 @@ impl FilePane {
         {
             let owner = cx.weak_entity();
             menu = menu.item(
-                PopupMenuItem::new(label("terminal.directory.here")).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |p, cx| {
-                        if !p.folder.source.is_remote()
-                            && p.current()
-                                .is_some_and(|e| e.path == *path && e.kind == Kind::Folder)
-                        {
-                            cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
-                        }
-                    });
-                }),
+                crate::shortcut::file_menu_item("terminal.directory.here", "").on_click(
+                    move |_, _, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if !p.folder.source.is_remote()
+                                && p.current()
+                                    .is_some_and(|e| e.path == *path && e.kind == Kind::Folder)
+                            {
+                                cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
+                            }
+                        });
+                    },
+                ),
             );
         }
         let owner = cx.weak_entity();
-        menu.separator()
-            .item(
-                menu_item(label("common.refresh"), "Ctrl+R", None).on_click(move |_, _, cx| {
+        menu.separator().item(
+            crate::shortcut::file_menu_item("common.refresh", "Ctrl+R").on_click(
+                move |_, _, cx| {
                     let _ = owner.update(cx, FilePane::reload);
-                }),
-            )
+                },
+            ),
+        )
     }
 
     pub(super) fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
@@ -348,8 +357,8 @@ impl FilePane {
             }
             let owner = owner.clone();
             let dir = dir.clone();
-            menu = menu.item(
-                menu_item(label(caption), key, None).on_click(move |_, _, cx| {
+            menu = menu.item(crate::shortcut::file_menu_item(caption, key).on_click(
+                move |_, _, cx| {
                     let _ = owner.update(cx, |p, cx| {
                         if !p.ready()
                             || p.folder.path != dir.path
@@ -373,8 +382,8 @@ impl FilePane {
                             _ => (),
                         }
                     });
-                }),
-            );
+                },
+            ));
         }
         menu
     }

@@ -199,7 +199,7 @@ impl Search {
         let item = |key, shortcut, f: fn(&mut Self, usize, &mut Window, &mut Context<Self>)| {
             let owner = cx.weak_entity();
             let path = path.to_owned();
-            menu_item(label(key), shortcut, None).on_click(move |_, win, cx| {
+            crate::shortcut::file_menu_item(key, shortcut).on_click(move |_, win, cx| {
                 let _ = owner.update(cx, |s, cx| {
                     if s.results.hits.get(i) == Some(&path) {
                         f(s, i, win, cx);
