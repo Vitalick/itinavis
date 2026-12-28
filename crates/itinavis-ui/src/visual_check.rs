@@ -697,6 +697,28 @@ fn workspace_snapshots(sample: Sample) {
         .unwrap();
 }
 
+fn dialog_snapshot(
+    win: &mut gpui_kit::Window,
+    output: &Path,
+    name: &str,
+    language: &str,
+) -> Result<(), String> {
+    use image::GenericImageView;
+    let surface = win.within("dialog").find("surface").bounds();
+    let image = win.render_to_image().map_err(|e| e.to_string())?;
+    let scale = win.scale_factor();
+    let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+    let x = edge(surface.left()).saturating_sub(12);
+    let y = edge(surface.top()).saturating_sub(12);
+    let right = (edge(surface.right()) + 12).min(image.width());
+    let bottom = (edge(surface.bottom()) + 12).min(image.height());
+    image
+        .view(x, y, right - x, bottom - y)
+        .to_image()
+        .save(output.join(format!("debug/{name}-{language}.png")))
+        .map_err(|e| e.to_string())
+}
+
 async fn server_snapshots(
     cx: &mut gpui_kit::AsyncApp,
     window: gpui_kit::AnyWindowHandle,
@@ -736,9 +758,40 @@ async fn server_snapshots(
                 .save(output.join(format!("debug/import-settings-{language}.png")))
                 .map_err(|e| e.to_string())?;
             win.close_dialog(cx);
+            crate::settings::write_json(
+                &crate::settings::config_file("login-accounts.json").unwrap(),
+                &serde_json::json!([{"title":"Build","user":"dev","method":"Agent","key":"","reference":null}]),
+            ).unwrap();
             Ok::<_, String>(())
         })
         .map_err(|e| e.to_string())??;
+        for (item, name, control) in [
+            (Item::SavedCredentials, "saved-credentials", "access-add"),
+            (Item::QuickConnect, "quick-connect", "quick-protocol"),
+        ] {
+            cx.update_window(window, |_, win, cx| {
+                workspace.update(cx, |w, cx| w.perform(item, win, cx));
+                win.render_frame(cx);
+                if item == Item::QuickConnect {
+                    win.click("ssh.host", cx);
+                    win.input("vm-1.test", cx);
+                    win.click("ssh.user", cx);
+                    win.input("dev", cx);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find(control).visible());
+                dialog_snapshot(win, output, name, language)?;
+                win.close_dialog(cx);
+                Ok::<_, String>(())
+            })
+            .map_err(|e| e.to_string())??;
+        }
     }
     cx.update_window(window, |_,win,cx|{
                         workspace.update(cx,|w,cx|{
@@ -911,26 +964,13 @@ async fn server_snapshots(
                 .map_err(|e| e.to_string())?;
         }
         cx.update_window(window, |_, win, _| {
-            use image::GenericImageView;
             assert!(win.find("snippet.language").visible());
             assert!(
                 win.find("snippet.body").bounds().bottom()
                     <= win.find("snippet.prompt").bounds().top()
             );
             assert!(win.find("snippet.prompt").bounds().bottom() <= win.find("ok").bounds().top());
-            let surface = win.within("dialog").find("surface").bounds();
-            let image = win.render_to_image().map_err(|e| e.to_string())?;
-            let scale = win.scale_factor();
-            let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
-            let x = edge(surface.left()).saturating_sub(12);
-            let y = edge(surface.top()).saturating_sub(12);
-            let right = (edge(surface.right()) + 12).min(image.width());
-            let bottom = (edge(surface.bottom()) + 12).min(image.height());
-            image
-                .view(x, y, right - x, bottom - y)
-                .to_image()
-                .save(output.join(format!("debug/command-editor-{language}.png")))
-                .map_err(|e| e.to_string())
+            dialog_snapshot(win, output, "command-editor", language)
         })
         .map_err(|e| e.to_string())??;
         cx.update_window(window, |_, win, cx| {

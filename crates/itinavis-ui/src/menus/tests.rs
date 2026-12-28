@@ -28,7 +28,7 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
     assert!(!Item::New.available_with(|_| false));
     let files_only = |p| matches!(p, Plugin::Ssh | Plugin::Sftp | Plugin::Files);
     assert!(Item::Session.available_with(files_only));
-    assert!(!Item::QuickConnect.available_with(files_only));
+    assert!(Item::QuickConnect.available_with(files_only));
     assert!(!Item::Session.available_with(|p| p == Plugin::Ssh));
     assert!(Item::Servers.available_with(|p| p == Plugin::Import));
     assert!(!Item::Session.available_with(|p| p == Plugin::Import));
@@ -46,7 +46,7 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
         assert!(Item::New.available_with(only));
         assert_eq!(
             Item::QuickConnect.available_with(only),
-            plugin == Plugin::Ssh
+            matches!(plugin, Plugin::Ssh | Plugin::Sftp)
         );
         assert!(!Item::LocalShell.available_with(only));
     }
@@ -111,13 +111,14 @@ fn file_actions_are_grouped_in_function_key_order() {
         [
             "menu.file",
             "menu.edit",
+            "settings.sections.tools",
             "menu.view",
             "menu.window",
             "menu.help"
         ]
     );
     for (parent, children) in [
-        ("files-menu", &["network-menu", "tools-menu"][..]),
+        ("files-menu", &["network-menu"][..]),
         ("actions-menu", &["select-menu", "search-menu"]),
         ("view-menu", &["config-menu"]),
     ] {
@@ -379,7 +380,7 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
             }
             let menus = cx.get_menus().unwrap();
             assert_eq!(menus[0].name.as_ref(), "Itinavis");
-            assert_eq!(menus.len(), 6);
+            assert_eq!(menus.len(), 7);
             let commands = |index: usize| {
                 menus[index]
                     .items
@@ -406,7 +407,8 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
                         .any(|row| matches!(row, OwnedMenuItem::Submenu(_)))
                 );
             }
-            let rows = menus.into_iter().nth(3).unwrap().items;
+            assert!(commands(3).contains(&Item::SavedCredentials));
+            let rows = menus.into_iter().nth(4).unwrap().items;
             rows.into_iter()
                 .find_map(|row| match row {
                     OwnedMenuItem::Action { action, .. }
@@ -451,7 +453,7 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
     cx.update_window(second, |_, win, cx| {
         win.render_frame(cx);
         let menus = cx.get_menus().unwrap();
-        assert!(!menus[3].items.iter().any(|row| {
+        assert!(!menus[4].items.iter().any(|row| {
             matches!(row, OwnedMenuItem::Action { action, .. } if action.partial_eq(command.as_ref()))
         }));
     }).unwrap();
@@ -1136,7 +1138,7 @@ async fn window_quick_preview_tracks_selection_and_shortcut(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
+async fn window_pinned_commands_show_full_names_scroll_and_share_the_library_menu(
     cx: &mut TestAppContext,
 ) {
     crate::tests::use_window_menu(cx);
@@ -1155,7 +1157,7 @@ async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
     }
     crate::settings::write_json(&path, &entries).unwrap();
     crate::settings::write_json(&path.with_extension("pinned.json"), &names).unwrap();
-    let (window, _) = cx
+    let (window, workspace) = cx
         .update(|cx| {
             gpui_kit::init(cx);
             bind_keys(cx);
@@ -1183,9 +1185,14 @@ async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
             .find(format!("pinned-command-{}", names.last().unwrap()))
             .bounds();
         assert!(win.find(second).bounds().right() <= last.left());
-        assert!(last.size.width <= win.rem_size() * 8.);
+        assert!(last.size.width > win.rem_size() * 8.);
+        let viewport = win.find("pinned-viewport").bounds();
+        assert_eq!(
+            win.find("pinned-scroll").bounds().bottom(),
+            viewport.bottom()
+        );
         let divider = win.find("pinned-commands-divider").bounds();
-        assert!(last.right() < divider.left());
+        assert!(viewport.right() < divider.left());
         assert!(divider.right() < win.find("search.files").bounds().left());
         win.click(second, cx);
     })
@@ -1207,38 +1214,40 @@ async fn window_pinned_commands_load_without_opening_sidebar_and_fold_into_menu(
     .unwrap();
     cx.simulate_window_resize(window, size(px(760.), px(520.)));
     cx.run_until_parked();
-    let expected = cx
-        .update_window(window, |_, win, cx| {
-            win.render_frame(cx);
-            assert!(win.try_find("library-panel").is_none());
-            let expected = names
-                .iter()
-                .find(|name| win.try_find(format!("pinned-command-{name}")).is_none())
-                .unwrap();
-            let overflow = win.find(menu).bounds();
-            assert!(win.find("help-menu").bounds().right() <= overflow.left());
-            let divider = win.find("pinned-commands-divider").bounds();
-            assert!(overflow.right() < divider.left());
-            assert!(divider.right() < win.find("search.files").bounds().left());
-            assert!(win.find("window-new").bounds().right() <= win.viewport_size().width);
-            win.click(menu, cx);
-            win.render_frame(cx);
-            assert!(win.find("popup-menu").visible());
-            win.press("down", cx);
-            win.press("enter", cx);
-            expected
-        })
-        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let view = win.find("pinned-viewport").bounds();
+        assert!(win.find("help-menu").bounds().right() <= view.left());
+        assert!(view.right() < win.find("pinned-commands-divider").bounds().left());
+        assert!(win.find("window-new").bounds().right() <= win.viewport_size().width);
+        win.scroll(
+            "pinned-commands",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-12000.))),
+            cx,
+        );
+    })
+    .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.has_active_dialog(cx));
-        assert!(win.find("snippet.value").visible());
-        assert!(win.try_find("library-panel").is_none());
-        assert_eq!(
-            win.find("snippet.parameter-command").label(),
-            Some(expected.as_str())
+        let last = format!("pinned-command-{}", names.last().unwrap());
+        let scroll = &workspace.read(cx).menus.pinned_scroll;
+        assert!(
+            win.find(last.clone()).visible(),
+            "last {:?} view {:?} offset {:?} max {:?}",
+            win.find(last.clone()).bounds(),
+            win.find("pinned-viewport").bounds(),
+            scroll.offset(),
+            scroll.max_offset()
         );
+        win.right_click(last, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("popup-menu").visible());
+        assert!(win.try_find("library-panel").is_none());
     })
     .unwrap();
 }
@@ -1423,19 +1432,14 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     }
     cx.simulate_window_resize(window, size(px(1280.), px(800.)));
     cx.run_until_parked();
-    for key in ["alt", "up", "right"] {
+    for key in ["alt", "right", "right"] {
         press(cx, key);
     }
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let bottom = win.find("shortcut-Ctrl+Alt+K").bounds();
-        // Focusing Tools can also open its first enabled action's submenu.
-        let popup = win
-            .find_all("submenu")
-            .into_iter()
-            .map(|menu| menu.bounds())
-            .find(|bounds| bounds.contains(&bottom.center()))
-            .expect("Tools contains the terminal shortcut");
+        let popup = win.find("popup-menu").bounds();
+        assert!(popup.contains(&bottom.center()));
         assert!(
             bottom.bottom() <= popup.bottom() && popup.bottom() <= win.viewport_size().height,
             "{bottom:?} {popup:?}"
@@ -1911,7 +1915,7 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 match key {
-                    "files-menu" | "launcher-name" | "launcher-command" | "ok" | "cancel" => {
+                    "tools-menu" | "launcher-name" | "launcher-command" | "ok" | "cancel" => {
                         win.click(key, cx)
                     }
                     s if s.starts_with('=') => win.input(&s[1..], cx),
@@ -1927,9 +1931,7 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
     actions(
         cx,
         &[
-            "files-menu",
-            "up",
-            "right",
+            "tools-menu",
             "up",
             "enter",
             "launcher-name",
@@ -1942,9 +1944,9 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
     let settings = Settings::read();
     assert_eq!(settings.bars.commands.len(), 1);
     assert_eq!(settings.bars.commands[0].name, "Родитель");
-    actions(cx, &["files-menu", "up", "right", "up", "enter", "cancel"]);
+    actions(cx, &["tools-menu", "up", "enter", "cancel"]);
     cx.update(|cx| assert_eq!(w.read(cx).active_pane(cx).folder().path, temp.path()));
-    actions(cx, &["files-menu", "up", "right", "up", "enter", "ok"]);
+    actions(cx, &["tools-menu", "up", "enter", "ok"]);
     cx.update(|cx| {
         assert_eq!(
             w.read(cx).active_pane(cx).folder().path,

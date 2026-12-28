@@ -84,6 +84,17 @@ impl Workspace {
             .collect()
     }
 
+    pub(crate) fn pinned_appearance(&self, name: &str, cx: &App) -> (Option<String>, Option<Hsla>) {
+        let Some(command) = self
+            .command_library
+            .as_ref()
+            .and_then(|view| view.read(cx).saved.get(name))
+        else {
+            return (None, None);
+        };
+        (command.tooltip(name), command.icon_color())
+    }
+
     pub(crate) fn run_pinned_command(
         &mut self,
         name: &str,

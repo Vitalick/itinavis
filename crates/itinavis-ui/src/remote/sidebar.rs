@@ -297,6 +297,17 @@ impl Workspace {
         self.panel_width(window) < window.rem_size() * f32::from(DEFAULT_WIDTH)
     }
 
+    // The command row also holds three clipboard buttons. Keep the two
+    // selection groups aligned when the lists share a sidebar.
+    pub(crate) fn compact_selection(&self, window: &Window) -> bool {
+        let minimum = if self.server_view.commands_visible {
+            26.
+        } else {
+            f32::from(DEFAULT_WIDTH)
+        };
+        self.panel_width(window) < window.rem_size() * minimum
+    }
+
     fn panel_width(&self, window: &Window) -> Pixels {
         let width =
             f32::from(self.server_view.width) + f32::from(self.server_view.width_fraction) / 256.;
@@ -594,100 +605,6 @@ impl Workspace {
             }
         })
         .detach();
-    }
-
-    pub(crate) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if !SshChannels::current().terminal {
-            self.notice = Some(label("plugins.unavailable"));
-            cx.notify();
-            return;
-        }
-        let host = cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.host")));
-        let user = cx.new(|cx| InputState::new(win, cx).placeholder(profiles::system_user()));
-        let port = cx.new(|cx| InputState::new(win, cx).default_value("22"));
-        let key =
-            cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.authentication.auto")));
-        let owner = cx.weak_entity();
-        let anchor = self.active;
-        host.update(cx, |f, cx| f.focus(win, cx));
-        win.open_alert_dialog(cx, move |dialog, _, _| {
-            let owner = owner.clone();
-            let mut dialog = dialog
-                .confirm()
-                .title(label("ssh.sidebar.quick_connect"))
-                .footer(buttons("ssh.login"));
-            for (name, field) in [
-                ("ssh.host", &host),
-                ("ssh.port", &port),
-                ("ssh.user", &user),
-            ] {
-                dialog = dialog
-                    .child(label(name))
-                    .child(Input::new(field).id(name).aria_label(label(name)));
-            }
-            let (host, user, port, key) = (host.clone(), user.clone(), port.clone(), key.clone());
-            let picker = key.clone();
-            dialog
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            Button::new("pick-quick-key")
-                                .small()
-                                .label(label("ssh.credentials.pick_key"))
-                                .on_click(move |_, win, cx| {
-                                    key_picker::pick_for_input(&picker, win, cx);
-                                }),
-                        )
-                        .child(
-                            div().min_w_0().flex_1().child(
-                                Input::new(&key)
-                                    .id("quick-key")
-                                    .small()
-                                    .cleanable(true)
-                                    .aria_label(label("ssh.keyfile")),
-                            ),
-                        ),
-                )
-                .child(div().text_xs().child(label("ssh.hints.auto")))
-                .on_ok(move |_, win, cx| {
-                    let host = host.read(cx).value().trim().to_owned();
-                    let user = user.read(cx).value().trim().to_owned();
-                    let user = if user.is_empty() {
-                        profiles::system_user()
-                    } else {
-                        user
-                    };
-                    let profile = catalog::Profile {
-                        storage: None,
-                        id: 0,
-                        name: String::new(),
-                        group: String::new(),
-                        favorite: false,
-                        host,
-                        port: port.read(cx).value().parse().unwrap_or_default(),
-                        user,
-                        private_key: key.read(cx).value().trim().to_owned(),
-                        agent: None,
-                        prefs: Preferences::default(),
-                    };
-                    if let Err(key) = profile.validate() {
-                        let _ = owner.update(cx, |w, cx| {
-                            w.notice = Some(label(key));
-                            cx.notify();
-                        });
-                        return false;
-                    }
-                    let req = Request::from_profile(&profile, &catalog::Catalog::default(), anchor);
-                    let owner = owner.clone();
-                    win.defer(cx, move |win, cx| {
-                        let _ = owner.update(cx, |w, cx| w.queue_connections(vec![req], win, cx));
-                    });
-                    true
-                })
-        });
     }
 
     pub(crate) fn open_saved_profile(&mut self, id: u64, win: &mut Window, cx: &mut Context<Self>) {

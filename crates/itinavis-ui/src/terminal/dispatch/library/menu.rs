@@ -13,7 +13,7 @@ fn action_item(key: &'static str) -> PopupMenuItem {
         "snippet.paste" => "Ctrl+V",
         "snippet.delete" => "Delete",
         "common.rename" => "F2",
-        _ => return PopupMenuItem::new(label(key)),
+        _ => return crate::menus::action_icon(key, PopupMenuItem::new(label(key))),
     };
     shortcut_item(key, shortcut).accessibility_label(label(key))
 }
@@ -95,46 +95,52 @@ impl Library {
                 .unwrap_or_default();
             let nested = owner.clone();
             let target = key.clone();
-            let menu = menu.submenu(label("snippet.send_to"), win, cx, move |menu, _, _| {
-                let send = |title: &'static str, action: CommandAction, enabled: bool| {
-                    let owner = nested.clone();
-                    let key = target.clone();
-                    action_item(title)
-                        .disabled(!enabled)
-                        .on_click(move |_, win, cx| {
-                            let _ = owner.update(cx, |s, cx| action(s, &key, win, cx));
-                        })
-                };
-                menu.item(send(
-                    "snippet.send_active",
-                    |s, key, win, cx| {
-                        s.choose(key.clone(), win, cx);
-                        s.use_selected(SavedAction::Active, win, cx);
-                    },
-                    sessions.iter().any(|r| r.checked),
-                ))
-                .item(send(
-                    "snippet.send_all",
-                    |s, key, win, cx| {
-                        s.choose(key.clone(), win, cx);
-                        s.use_selected(SavedAction::All, win, cx);
-                    },
-                    !sessions.is_empty(),
-                ))
-                .item(send(
-                    "snippet.send_groups",
-                    Self::choose_command_groups,
-                    !sessions.is_empty(),
-                ))
-                .item(send(
-                    "snippet.send_visible",
-                    |s, key, win, cx| {
-                        s.choose(key.clone(), win, cx);
-                        s.use_selected(SavedAction::Visible, win, cx);
-                    },
-                    sessions.iter().any(|r| r.visible),
-                ))
-            });
+            let menu = menu.submenu_with_icon(
+                Some(crate::assets::IconName::Send.into()),
+                label("snippet.send_to"),
+                win,
+                cx,
+                move |menu, _, _| {
+                    let send = |title: &'static str, action: CommandAction, enabled: bool| {
+                        let owner = nested.clone();
+                        let key = target.clone();
+                        action_item(title)
+                            .disabled(!enabled)
+                            .on_click(move |_, win, cx| {
+                                let _ = owner.update(cx, |s, cx| action(s, &key, win, cx));
+                            })
+                    };
+                    menu.item(send(
+                        "snippet.send_active",
+                        |s, key, win, cx| {
+                            s.choose(key.clone(), win, cx);
+                            s.use_selected(SavedAction::Active, win, cx);
+                        },
+                        sessions.iter().any(|r| r.checked),
+                    ))
+                    .item(send(
+                        "snippet.send_all",
+                        |s, key, win, cx| {
+                            s.choose(key.clone(), win, cx);
+                            s.use_selected(SavedAction::All, win, cx);
+                        },
+                        !sessions.is_empty(),
+                    ))
+                    .item(send(
+                        "snippet.send_groups",
+                        Self::choose_command_groups,
+                        !sessions.is_empty(),
+                    ))
+                    .item(send(
+                        "snippet.send_visible",
+                        |s, key, win, cx| {
+                            s.choose(key.clone(), win, cx);
+                            s.use_selected(SavedAction::Visible, win, cx);
+                        },
+                        sessions.iter().any(|r| r.visible),
+                    ))
+                },
+            );
             let menu = if key.imported {
                 menu
             } else {
@@ -147,7 +153,11 @@ impl Library {
                         },
                         |s, key, _, cx| s.toggle_pinned(&key.name, cx),
                     )
-                    .icon(crate::assets::IconName::Pin),
+                    .icon(if pinned {
+                        crate::assets::IconName::PinOff
+                    } else {
+                        crate::assets::IconName::Pin
+                    }),
                 )
             };
             menu.item(
@@ -217,23 +227,29 @@ impl Library {
         .item(action("snippet.collapse_all", |s, _, _, cx| {
             s.expand_all(false, cx)
         }))
-        .submenu(label("snippet.order"), win, cx, move |mut menu, _, _| {
-            use sidebar_tree::TreeOrder;
-            for (choice, title) in [
-                (TreeOrder::Alphabetic, "snippet.alphabetic"),
-                (TreeOrder::Logical, "snippet.logical"),
-                (TreeOrder::Manual, "snippet.manual"),
-            ] {
-                let owner = ordering.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(label(title))
-                        .checked(order == choice)
-                        .on_click(move |_, win, cx| {
-                            let _ = owner.update(cx, |s, cx| s.change_order(choice, win, cx));
-                        }),
-                );
-            }
-            menu
-        })
+        .submenu_with_icon(
+            Some(crate::assets::IconName::ListOrdered.into()),
+            label("snippet.order"),
+            win,
+            cx,
+            move |mut menu, _, _| {
+                use sidebar_tree::TreeOrder;
+                for (choice, title) in [
+                    (TreeOrder::Alphabetic, "snippet.alphabetic"),
+                    (TreeOrder::Logical, "snippet.logical"),
+                    (TreeOrder::Manual, "snippet.manual"),
+                ] {
+                    let owner = ordering.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label(title))
+                            .checked(order == choice)
+                            .on_click(move |_, win, cx| {
+                                let _ = owner.update(cx, |s, cx| s.change_order(choice, win, cx));
+                            }),
+                    );
+                }
+                menu
+            },
+        )
     }
 }

@@ -11,7 +11,7 @@ use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 mod bars;
 mod context;
-pub(super) use context::bind_context_menu;
+pub(super) use context::{action_icon, bind_context_menu};
 mod desktop;
 mod dialogs;
 mod layout;
@@ -94,7 +94,9 @@ items! {
     LockAll => ("terminal.lock.toggle_all", ""),
     Quick => ("viewer.quick", "Ctrl+Q"),
     Servers => ("ssh.sidebar.servers", "Ctrl+N"),
-    QuickConnect => ("ssh.sidebar.quick_connect", ""),
+    QuickConnect => ("ssh.sidebar.quick_connect", "Alt+Q"),
+    AgentKeys => ("ssh.access.keys", ""),
+    SavedCredentials => ("ssh.access.accounts", ""),
     Computer => ("drives.all", ""),
     Sidebar => ("ssh.sidebar.title", ""),
     Session => ("tabs.connect", ""),
@@ -161,7 +163,7 @@ impl Item {
     pub(crate) fn available(self) -> bool {
         use Item::*;
         match self {
-            Servers | Sidebar | Session | Focus | New | Columns | Rows => {
+            Servers | Sidebar | Session | QuickConnect | Focus | New | Columns | Rows => {
                 self.available_with(enabled)
             }
             _ => self.available_with(|p| itinavis_plugins::menu_action(p, self.plugin_action())),
@@ -185,7 +187,13 @@ impl Item {
                     .into_iter()
                     .any(has)
             }
-            QuickConnect => remote::ssh_terminal_available(has),
+            QuickConnect => {
+                remote::ssh_terminal_available(has)
+                    || has(Plugin::Sftp)
+                    || has(Plugin::Telnet)
+                    || has(Plugin::Raw)
+            }
+            AgentKeys | SavedCredentials => has(Plugin::Ssh),
             Stream => [Plugin::Telnet, Plugin::Raw, Plugin::Serial]
                 .into_iter()
                 .any(has),
@@ -272,6 +280,8 @@ pub(super) struct TabOptions {
 
 #[derive(Default)]
 pub(super) struct MenuState {
+    pinned_scroll: ScrollHandle,
+    pinned_hover: bool,
     alt_pressed_here: Option<AltSnapshot>,
     popup: Option<Popup>,
 }
@@ -480,6 +490,9 @@ impl Workspace {
                     | Import
                     | ImportXml
                     | Servers
+                    | AgentKeys
+                    | SavedCredentials
+                    | QuickConnect
                     | Sidebar
             ))
             .then_some("window.empty");
@@ -713,6 +726,8 @@ impl Workspace {
             Quick => self.toggle_preview(cx),
             Servers | Sidebar => self.toggle_servers(win, cx),
             QuickConnect => self.quick_connect(win, cx),
+            AgentKeys => self.manage_agent_keys(win, cx),
+            SavedCredentials => self.manage_credentials(win, cx),
             Session => self.connect_dialog(win, cx),
             Workspace => self.environment_dialog(view::Purpose::Current, win, cx),
             Remember => self.environment_dialog(view::Purpose::Remember, win, cx),
@@ -960,7 +975,10 @@ impl Workspace {
                 if let Some(cmd) = row.item() {
                     if let Some((_, submenu)) = submenus.iter().find(|(command, _)| *command == cmd)
                     {
-                        menu = menu.item(PopupMenuItem::submenu(row.title(), submenu.clone()));
+                        menu = menu.item(
+                            PopupMenuItem::submenu(row.title(), submenu.clone())
+                                .icon(bars::toolbar_icon(cmd)),
+                        );
                         continue;
                     }
                     let key = match cmd {
@@ -974,16 +992,19 @@ impl Workspace {
                     } else {
                         row.title()
                     };
-                    menu = menu.item(
-                        itinavis_files_ui::menu_item(title, key, why.map(label))
-                            .checked(self.checked(cmd, cx))
-                            .on_click(move |_, win, cx| {
-                                let _ = owner.update(cx, |w, cx| {
-                                    w.close_menu(win, cx);
-                                    w.perform(cmd, win, cx);
-                                });
-                            }),
-                    );
+                    let checked = self.checked(cmd, cx);
+                    let item = itinavis_files_ui::menu_item(title, key, why.map(label));
+                    let item = if checked {
+                        item.checked(true)
+                    } else {
+                        item.icon(bars::toolbar_icon(cmd))
+                    };
+                    menu = menu.item(item.on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.close_menu(win, cx);
+                            w.perform(cmd, win, cx);
+                        });
+                    }));
                 } else if let Some(action) = row.launcher(&self.settings.bars).cloned() {
                     menu = menu.item(
                         PopupMenuItem::new(action.name.clone())
@@ -1035,6 +1056,28 @@ impl Workspace {
 
     pub(super) fn menu_keys(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         if win.has_active_dialog(cx) {
+            return;
+        }
+        let keys = e.keystroke.modifiers;
+        if self.menus.popup.is_none()
+            && keys.alt
+            && !keys.platform
+            && !keys.control
+            && !keys.shift
+            && Item::QuickConnect.available()
+            && matches!(e.keystroke.key.as_str(), "r" | "q")
+        {
+            self.menus.cancel_alt();
+            if e.keystroke.key == "r" && Self::show_enter_host(win) {
+                self.enter_host.update(cx, |field, cx| {
+                    field.focus(win, cx);
+                    field.select_all(win, cx);
+                });
+            } else {
+                self.quick_connect(win, cx);
+            }
+            win.prevent_default();
+            cx.stop_propagation();
             return;
         }
         if self.menus.popup.is_none() && self.tab_keys(&e.keystroke, win, cx) {
@@ -1278,6 +1321,9 @@ impl Workspace {
                 .items_center()
                 .justify_end()
                 .pr_1()
+                .when(Item::QuickConnect.available(), |row| {
+                    row.child(self.quick_toolbar(win, cx))
+                })
                 .child(self.window_actions(width < win.rem_size() * 52., cx));
             return self.title_row(row, win, cx);
         }
@@ -1365,7 +1411,10 @@ impl Workspace {
                         ))
                     })
             }))
-            .child(div().min_w_1());
+            .child(div().min_w_1())
+            .when(Item::QuickConnect.available() && !tight, |row| {
+                row.child(self.quick_toolbar(win, cx))
+            });
         if width < win.rem_size() * 64. && updates::has_update_action(cx) {
             let actions = div()
                 .flex()

@@ -368,7 +368,8 @@ impl Manager {
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         let owner = owner.clone();
-        menu.submenu(
+        menu.submenu_with_icon(
+            Some(assets::IconName::FolderSearch.into()),
             label("server.actions.tree"),
             win,
             cx,

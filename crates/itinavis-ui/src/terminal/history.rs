@@ -283,12 +283,15 @@ impl Shell {
                 ),
             )
             .item(
-                PopupMenuItem::new(label("terminal.history.copy")).on_click(move |_, _, cx| {
-                    let _ = copy.update(cx, |s, cx| s.copy_history(cx));
-                }),
+                PopupMenuItem::new(label("terminal.history.copy"))
+                    .icon(crate::assets::IconName::Copy)
+                    .on_click(move |_, _, cx| {
+                        let _ = copy.update(cx, |s, cx| s.copy_history(cx));
+                    }),
             )
             .item(
                 PopupMenuItem::new(label("terminal.history.clear"))
+                    .icon(crate::assets::IconName::Trash)
                     .disabled(alternate)
                     .on_click(move |_, _, cx| {
                         let _ = clear.update(cx, |s, cx| s.clear_history(cx));

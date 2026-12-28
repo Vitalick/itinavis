@@ -83,7 +83,7 @@ Place a directory named after the plugin ID under `plugins/`. Include a UTF-8 `p
 
 The plugin supplies translations in `name` and `description`, including those of individual settings. Specify a boolean `default` for a checkbox or a string for a text field. For a fixed list, add `choices` with stable `value` strings and localized `name` objects. The host stores values in `plugin-settings.json` per workspace. Use these fields for non-secret preferences only. The executable receives its own settings as a JSON object in `ITINAVIS_PLUGIN_SETTINGS`. Rust programs can call `itinavis_plugin_sdk::settings()`. Legacy manifests using `title` or the former `lister` kind still load.
 
-Build the sample with `cargo build -p itinavis-plugin-sdk --example file-info`. Copy the program from `target/debug/examples/` and the manifest from `sdk/itinavis-plugin-sdk/examples/` to `plugins/file-info/`. Restart and open **File > Tools > File information**. The Rust helper `itinavis_plugin_sdk::run` handles one request and returns bytes. Any language can implement the protocol.
+Build the sample with `cargo build -p itinavis-plugin-sdk --example file-info`. Copy the program from `target/debug/examples/` and the manifest from `sdk/itinavis-plugin-sdk/examples/` to `plugins/file-info/`. Restart and open **Tools > File information**. The Rust helper `itinavis_plugin_sdk::run` handles one request and returns bytes. Any language can implement the protocol.
 
 IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They must be unique. The program must be in the plugin directory. Use `extensions` for file extensions without dots. The registry rejects invalid manifests, unknown API versions, absent executables and attempts to override reserved IDs.
 

@@ -384,7 +384,7 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn open_stream(
+    pub(crate) fn open_stream(
         &self,
         id: PaneId,
         profile: Profile,

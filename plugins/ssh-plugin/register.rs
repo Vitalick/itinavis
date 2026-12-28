@@ -44,7 +44,7 @@ register! {
     optional: [Terminal, Sftp],
     schemes: ["ssh"],
     commands: ["key", "exec"],
-    menu: [QuickConnect],
+    menu: [QuickConnect, AgentKeys, SavedCredentials],
     handler: handler,
     bytes: bytes,
 }

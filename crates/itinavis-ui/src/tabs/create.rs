@@ -12,6 +12,7 @@ pub(crate) enum Content {
     Stream,
     Sftp,
     Ssh,
+    QuickConnect,
     Servers,
 }
 
@@ -244,6 +245,13 @@ impl Workspace {
         if channels && remote::ssh_terminal_available(enabled) {
             choices.push(Some((Content::Ssh, "tabs.new_tab.ssh", Icon::Terminal)));
         }
+        if menus::Item::QuickConnect.available() {
+            choices.push(Some((
+                Content::QuickConnect,
+                "ssh.sidebar.quick_connect",
+                Icon::Zap,
+            )));
+        }
         if servers {
             choices.push(Some((
                 Content::Servers,
@@ -265,6 +273,7 @@ impl Workspace {
         match what {
             Content::LocalShell => self.new_local_shell(id, split, win, cx),
             Content::Stream => self.stream_dialog_at(id, split, win, cx),
+            Content::QuickConnect => self.quick_connect_at(id, split, "", win, cx),
             Content::Servers => self.choose_server_at(id, split, win, cx),
             Content::Sftp | Content::Ssh => {
                 self.open_channel(id, matches!(what, Content::Ssh), split, win, cx)

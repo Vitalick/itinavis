@@ -120,7 +120,7 @@ impl Manager {
         let action =
             |key, can_run: bool, callback: fn(&mut Self, &mut Window, &mut Context<Self>)| {
                 let weak = owner.clone();
-                PopupMenuItem::new(label(key))
+                crate::menus::action_icon(key, PopupMenuItem::new(label(key)))
                     .disabled(!can_run)
                     .on_click(move |_, win, cx| {
                         let _ = weak.update(cx, |m, cx| callback(m, win, cx));
@@ -150,46 +150,52 @@ impl Manager {
         );
         let target = m.single_target(cx);
         if !include_import && show_tree && (target.is_some() || store.mark_count() > 0) {
-            menu = menu.submenu(label("server.actions.profiles"), win, cx, {
-                let owner = owner.clone();
-                move |menu, _, _| {
-                    let mut menu = menu
-                        .item(
-                            super::context::action(&owner, "server.actions.cut", |m, _, cx| {
-                                m.copy_selection(true, cx)
-                            })
-                            .disabled(disabled),
-                        )
-                        .item(super::context::action(
-                            &owner,
-                            "server.actions.copy",
-                            |m, _, cx| m.copy_selection(false, cx),
-                        ))
-                        .item(super::context::action(
-                            &owner,
-                            "server.actions.copy_path",
-                            |m, _, cx| m.copy_path(cx),
-                        ));
-                    if let Some(Target::Profile(id)) = target {
-                        menu = menu.item(
+            menu = menu.submenu_with_icon(
+                Some(assets::IconName::Folders.into()),
+                label("server.actions.profiles"),
+                win,
+                cx,
+                {
+                    let owner = owner.clone();
+                    move |menu, _, _| {
+                        let mut menu = menu
+                            .item(
+                                super::context::action(&owner, "server.actions.cut", |m, _, cx| {
+                                    m.copy_selection(true, cx)
+                                })
+                                .disabled(disabled),
+                            )
+                            .item(super::context::action(
+                                &owner,
+                                "server.actions.copy",
+                                |m, _, cx| m.copy_selection(false, cx),
+                            ))
+                            .item(super::context::action(
+                                &owner,
+                                "server.actions.copy_path",
+                                |m, _, cx| m.copy_path(cx),
+                            ));
+                        if let Some(Target::Profile(id)) = target {
+                            menu = menu.item(
+                                super::context::action(
+                                    &owner,
+                                    "server.actions.duplicate",
+                                    move |m, w, cx| m.duplicate_profile(id, w, cx),
+                                )
+                                .disabled(disabled),
+                            );
+                        }
+                        menu.item(
                             super::context::action(
                                 &owner,
-                                "server.actions.duplicate",
-                                move |m, w, cx| m.duplicate_profile(id, w, cx),
+                                "server.actions.properties",
+                                Self::properties,
                             )
-                            .disabled(disabled),
-                        );
-                    }
-                    menu.item(
-                        super::context::action(
-                            &owner,
-                            "server.actions.properties",
-                            Self::properties,
+                            .disabled(disabled || target.is_none()),
                         )
-                        .disabled(disabled || target.is_none()),
-                    )
-                }
-            });
+                    }
+                },
+            );
         }
         if include_import && !disabled && enabled(Plugin::Import) {
             let weak = owner.clone();
@@ -453,11 +459,11 @@ impl Manager {
                             }
                             let order = order.clone();
                             menu.separator().item(
-                                PopupMenuItem::new(label("server.catalog.reset_order")).on_click(
-                                    move |_, _, cx| {
+                                PopupMenuItem::new(label("server.catalog.reset_order"))
+                                    .icon(assets::IconName::RotateCcw)
+                                    .on_click(move |_, _, cx| {
                                         let _ = order.update(cx, |m, cx| m.reset_order(cx));
-                                    },
-                                ),
+                                    }),
                             )
                         }),
                 )

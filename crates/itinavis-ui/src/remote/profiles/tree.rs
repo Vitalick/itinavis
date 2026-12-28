@@ -1191,7 +1191,14 @@ impl Manager {
                     .aria_label(label("server.catalog.search")),
             )
             .child(self.view_options(narrow, cx))
-            .when(!live, |d| d.child(self.selection_bar(narrow, cx)))
+            .when(!live, |d| {
+                let compact = self.sidebar
+                    && self
+                        .owner
+                        .upgrade()
+                        .is_some_and(|w| w.read(cx).compact_selection(win));
+                d.child(self.selection_bar(compact, cx))
+            })
             .child(
                 selection_tree::list(cx)
                     .id("ssh-profiles")

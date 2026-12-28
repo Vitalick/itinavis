@@ -2,7 +2,7 @@ use super::*;
 use itinavis_ui_components::DropdownMenu;
 
 mod icons;
-use icons::toolbar_icon;
+pub(super) use icons::toolbar_icon;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bar {

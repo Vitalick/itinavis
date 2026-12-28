@@ -379,7 +379,15 @@ impl Render for Library {
                     ),
             )
             .capture_key_down(cx.listener(Self::library_key))
-            .child(self.command_list(narrow, cx))
+            .child(
+                self.command_list(
+                    narrow,
+                    owner
+                        .as_ref()
+                        .is_some_and(|w| w.read(cx).compact_selection(win)),
+                    cx,
+                ),
+            )
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
     }
 }

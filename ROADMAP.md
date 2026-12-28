@@ -42,7 +42,7 @@ While dragging files between panes, over folders and onto tabs, show the operati
 
 - [x] Windows - 0.6.6, 12 `file_drag` tests passed, including OLE effect changes, cancellation and shortcut creation without overwrites.
 - [ ] macOS - 0.6.6, verify AppKit modifiers at release. Option copies, Command moves and Command+Option creates a symbolic link.
-- [ ] Linux - 0.6.6, verify Ctrl+Shift creates a symlink on the local filesystem. A second drop leaves the first link intact.
+- [x] Linux - 0.6.6, isolated Docker check. Ctrl+Shift selected a symbolic link and repeating the operation created a second link without overwriting the first.
 
 ### Organize servers and saved commands directly in their lists
 
@@ -54,16 +54,19 @@ Click an already selected name once or press F2 to rename it in place. Enter acc
 
 ### Duplicate, find and connect to saved servers
 
-**CHECKING**
+**DONE**
 
 - Add **Duplicate…** to the server menu. Select the suggested unique name in a dialog with editable name, host and port. Keep the original unchanged and inherit other applicable settings.
 - Keep the live filter. Add a separate **Find…** dialog with independent options for server name, host, description, folder name and case sensitivity. **Find next** reveals each match in the tree.
 - Keep existing server and folder menus. Offer terminal, SFTP, file transfer and combined sessions where supported, opening in tabs, a new window or a new tab group. Support connecting a folder in tabs, quick connect, creating servers and folders, cut, copy, copy path, paste, delete, rename, desktop shortcuts, properties, export and XML import.
 - Include expand and collapse all, refresh, alphabetical, logical and manual order, descriptions and transfer session visibility. Give common actions toolbar buttons with tooltips. Keep secondary actions accessible in narrow panels.
 
+- [x] Windows - 0.6.6, verified search, menus and duplication in a test catalog. A temporary Shell link preserved the workspace path and server ID.
+- [x] Linux - 0.6.6, checked the `.desktop` writer in Docker, including argument escaping and permissions.
+
 ### Identify pinned commands and use the same menu everywhere
 
-**IN PROGRESS**
+**DONE**
 
 Only show the folder path if another pinned command has the same name. Pinning both copies shows `Default/SomeCommand` and `Extended/SomeCommand`. Unpinning either leaves `SomeCommand`. Right-clicking a pin opens the same menu for that command as in the list, even when the sidebar is closed.
 
@@ -79,7 +82,7 @@ Extend command properties with a function selector, sending a string, descriptio
 
 ### Quick connect and Enter host
 
-**IN PROGRESS**
+**DONE**
 
 Provide **Quick connect…** on the main screen and when opening a tab. Focus **Enter host** with Alt+R. Use SSH by default for a bare host. Let the user choose the protocol and connection mode, including terminal and SFTP, before connecting. Offer the port, user, available credentials, authentication and route options, opening in a tab, optional profile saving and showing Quick connect at startup. Keep host verification and credential prompts.
 
@@ -91,11 +94,15 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 
 ### Manage SSH agent keys and saved credentials from Tools
 
-**IN PROGRESS**
+**CHECKING**
 
 - List the keys loaded in the SSH agent by type, comment and fingerprint. Add a key from a file or unload the selected identity without deleting its file. Explain when the agent is unavailable.
 - List saved credentials by title, username and authentication method. Allow adding, editing, changing the password and deleting individual entries. Use them for quick connections. Keep passwords in the system credential store and out of lists and exports.
 - Group keyboard shortcuts, key management and settings transfer in the top menu. Preserve access to existing actions.
+
+- [x] Windows - 0.6.6, the test agent added and unloaded a temporary key. The password rotation test checked Credential Manager, absence of the password in JSON and deletion of the entry.
+- [ ] Windows - in a test account running the OpenSSH agent service, use Tools to add and unload a disposable key over the named pipe. Its file must remain on disk.
+- [ ] Linux and macOS - with a disposable agent and `SSH_AUTH_SOCK` set, check adding and unloading a test key over the socket. Stopping the agent should display an availability error.
 
 ### Find individual settings in an expandable tree
 
@@ -108,6 +115,12 @@ Search section names, control labels and descriptions. Reveal matching branches 
 **DONE**
 
 Check for updates using release metadata and the required signature data. Fetch the selected installer for this OS and architecture only when needed. Do not fetch installers for other platforms or download the same file twice as part of one update. Keep integrity and signature checks before installation.
+
+### Reuse action icons in context menus
+
+**DONE**
+
+Show the same icons in Itinavis menus as on the corresponding buttons for files, servers, commands and terminal actions. Include cut, copy, paste, rename and delete. Keep shortcuts, disabled states and check marks visible. Leave native system menus under the control of the operating system.
 
 ## 0.7.0 - Docker in the file manager
 

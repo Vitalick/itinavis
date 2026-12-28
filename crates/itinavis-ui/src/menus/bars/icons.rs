@@ -1,7 +1,7 @@
 use super::*;
 
 // A command keeps its icon when moved between toolbars.
-pub(super) fn toolbar_icon(item: Item) -> assets::IconName {
+pub(in crate::menus) fn toolbar_icon(item: Item) -> assets::IconName {
     use assets::IconName;
     match item {
         Item::Rename => IconName::TextCursorInput,
@@ -51,6 +51,7 @@ pub(super) fn toolbar_icon(item: Item) -> assets::IconName {
         Item::Quick => IconName::ScanEye,
         Item::Servers => IconName::Network,
         Item::QuickConnect => IconName::Zap,
+        Item::AgentKeys | Item::SavedCredentials => IconName::KeyRound,
         Item::Computer => IconName::Monitor,
         Item::Sidebar => IconName::PanelLeft,
         Item::Session => IconName::Server,

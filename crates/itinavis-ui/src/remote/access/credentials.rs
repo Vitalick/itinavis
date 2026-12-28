@@ -1,0 +1,232 @@
+use super::*;
+use profiles::vault::{Lifetime, LoginKey};
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+
+static EDIT: Mutex<()> = Mutex::new(());
+const ERROR: &str = "ssh.access.store_error";
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::remote) enum Method {
+    #[default]
+    Auto,
+    Password,
+    Key,
+    Agent,
+    Interactive,
+    PublicKey,
+    Prompts,
+}
+
+impl Method {
+    pub(in crate::remote) const ALL: [Self; 7] = [
+        Self::Auto,
+        Self::Password,
+        Self::Key,
+        Self::Agent,
+        Self::Interactive,
+        Self::PublicKey,
+        Self::Prompts,
+    ];
+    pub(in crate::remote) fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "ssh.authentication.auto",
+            Self::Password => "ssh.authentication.only_password",
+            Self::Key => "ssh.keyfile",
+            Self::Agent => "ssh.authentication.agent",
+            Self::Interactive => "ssh.authentication.interactive",
+            Self::PublicKey => "ssh.authentication.public_auto",
+            Self::Prompts => "ssh.authentication.prompts_auto",
+        }
+    }
+    pub(in crate::remote) fn source(self) -> Option<String> {
+        Some(
+            match self {
+                Self::Auto => return None,
+                Self::Password => "ssh_only_password",
+                Self::Key => "ssh_only_key",
+                Self::Agent => "ssh_agent",
+                Self::Interactive => "ssh_interactive",
+                Self::PublicKey => "ssh_public_auto",
+                Self::Prompts => "ssh_prompts_auto",
+            }
+            .into(),
+        )
+    }
+}
+
+// Passwords never go into the JSON catalogue. The random reference is renewed
+// for every password change so a failed catalogue write cannot change a login.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::remote) struct Account {
+    pub title: String,
+    pub user: String,
+    pub method: Method,
+    pub key: String,
+    pub(super) reference: Option<[u8; 32]>,
+}
+
+impl Account {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.title.trim().is_empty()
+            || self.title.len() > 128
+            || self.title.contains(char::is_control)
+            || self.title.contains("PRIVATE KEY-----")
+            || !catalog::valid_name(&self.user)
+            || self.user.trim().is_empty()
+            || (self.method == Method::Key) == self.key.is_empty()
+            || (self.method == Method::Password) != self.reference.is_some()
+        {
+            return Err("ssh.access.invalid");
+        }
+        validate_ssh_defaults(&self.user, &self.key)
+    }
+
+    pub(in crate::remote) fn password(&self) -> Result<Zeroizing<String>, &'static str> {
+        match self.reference {
+            Some(id) => LoginKey::account(id).load().ok_or(ERROR),
+            None => Ok(Zeroizing::default()),
+        }
+    }
+}
+
+pub(in crate::remote) fn accounts() -> Result<Vec<Account>, &'static str> {
+    let path = settings::config_file("login-accounts.json").map_err(|_| ERROR)?;
+    let entries: Vec<Account> = settings::read_json(&path).map_err(|_| ERROR)?;
+    let mut references = std::collections::BTreeSet::new();
+    let mut titles = std::collections::BTreeSet::new();
+    for a in &entries {
+        a.validate()?;
+        if !titles.insert(a.title.to_lowercase())
+            || a.reference.is_some_and(|id| !references.insert(id))
+        {
+            return Err(ERROR);
+        }
+    }
+    Ok(entries)
+}
+
+pub(super) fn save(
+    previous: Option<&Account>,
+    change: Option<(Account, Zeroizing<String>)>,
+) -> Result<Vec<Account>, &'static str> {
+    let _guard = EDIT.lock().map_err(|_| ERROR)?;
+    let mut list = accounts()?;
+    if let Some(old) = previous {
+        let i = list
+            .iter()
+            .position(|a| a == old)
+            .ok_or("ssh.profile.conflict")?;
+        list.remove(i);
+    }
+    let old_id = previous.and_then(|a| a.reference);
+    let mut new_id = None;
+    if let Some((mut account, password)) = change {
+        if list
+            .iter()
+            .any(|a| a.title.to_lowercase() == account.title.to_lowercase())
+        {
+            return Err("ssh.access.invalid");
+        }
+        if account.method == Method::Password {
+            if password.is_empty() {
+                account.reference = Some(
+                    old_id
+                        .filter(|_| previous.is_some_and(|p| p.user == account.user))
+                        .ok_or("ssh.access.password_required")?,
+                );
+            } else {
+                let mut id = [0; 32];
+                SystemRandom::new().fill(&mut id).map_err(|_| ERROR)?;
+                account.reference = Some(id);
+            }
+        } else {
+            account.reference = None;
+        }
+        account.validate()?;
+        new_id = account.reference;
+        if let Some(id) = new_id.filter(|id| Some(*id) != old_id) {
+            LoginKey::account(id)
+                .store(Lifetime::Protected, password)
+                .map_err(|_| ERROR)?;
+        }
+        list.push(account);
+        list.sort_by_cached_key(|a| a.title.to_lowercase());
+    }
+    let stored = settings::config_file("login-accounts.json")
+        .and_then(|path| settings::write_json(&path, &list));
+    if stored.is_err() {
+        if let Some(id) = new_id.filter(|id| Some(*id) != old_id) {
+            let _ = LoginKey::account(id).forget();
+        }
+        return Err(ERROR);
+    }
+    if let Some(id) = old_id.filter(|id| Some(*id) != new_id) {
+        LoginKey::account(id).forget().map_err(|_| ERROR)?;
+    }
+    Ok(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Account, Method, accounts, save};
+
+    #[test]
+    #[ignore = "Uses a temporary random account in the system credential store"]
+    fn rotate_saved_password_without_writing_secrets_to_the_catalogue() {
+        if !super::Lifetime::Protected.is_supported() {
+            return;
+        }
+        let mut a = Account {
+            title: "Test rotation".into(),
+            user: "test".into(),
+            method: Method::Password,
+            key: String::new(),
+            reference: None,
+        };
+        let put = |a: Account, p: &str| Some((a, super::Zeroizing::new(p.to_owned())));
+        let one = save(None, put(a.clone(), "first test value"))
+            .unwrap()
+            .remove(0);
+        let first = one.password();
+        a.user = "updated".into();
+        let reused = save(Some(&one), put(a.clone(), ""));
+        let two = save(Some(&one), put(a, "second test value"))
+            .unwrap()
+            .remove(0);
+        let second = two.password();
+        let json =
+            std::fs::read_to_string(super::settings::config_file("login-accounts.json").unwrap());
+        save(Some(&two), None).unwrap();
+        assert_eq!(&**first.unwrap(), "first test value");
+        assert_eq!(&**second.unwrap(), "second test value");
+        assert!(reused.is_err());
+        assert!(!json.unwrap().contains("test value"));
+        assert!(one.password().is_err() && two.password().is_err());
+    }
+
+    #[test]
+    fn credentials_are_unique_and_reject_stale_edits() {
+        let mut a = Account {
+            title: "Build".into(),
+            user: "ci".into(),
+            method: Method::Agent,
+            key: String::new(),
+            reference: None,
+        };
+        let put = |a: Account| Some((a, Default::default()));
+        let rows = save(None, put(a.clone())).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(save(None, put(a.clone())).is_err());
+        a.title = "Deploy".into();
+        save(rows.first(), put(a.clone())).unwrap();
+        assert!(save(rows.first(), None).is_err());
+        assert_eq!(accounts().unwrap()[0].title, "Deploy");
+        save(Some(&a), None).unwrap();
+        assert!(accounts().unwrap().is_empty());
+        a.method = Method::Password;
+        assert!(save(None, put(a)).is_err());
+    }
+}

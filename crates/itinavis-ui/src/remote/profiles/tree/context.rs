@@ -67,7 +67,7 @@ pub(super) fn action(
         })
         .accessibility_label(label(key))
     };
-    item.on_click(move |_, win, cx| {
+    crate::menus::action_icon(key, item).on_click(move |_, win, cx| {
         let _ = owner.update(cx, |m, cx| run(m, win, cx));
     })
 }
@@ -288,7 +288,8 @@ impl Manager {
         }
         if !busy {
             let nested = owner.clone();
-            menu = menu.submenu(
+            menu = menu.submenu_with_icon(
+                Some(assets::IconName::Folders.into()),
                 label("server.actions.profiles"),
                 win,
                 cx,

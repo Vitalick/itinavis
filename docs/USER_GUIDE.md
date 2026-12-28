@@ -26,6 +26,7 @@ The file should appear in both panes with the same size. If the destination look
 - [Drag a tab to split a pane](#move-a-tab-into-a-new-pane) · [Resize panes](#resize-four-panes) · [Switch between SSH and SFTP](#switch-between-ssh-and-sftp-in-the-same-folder) · [Quick preview over SFTP](#preview-files-over-sftp)
 - [Four tabs in four panes](#turn-four-tabs-into-four-panes) · [Move a pane](#move-a-pane-with-all-its-tabs) · [Detach a tab and bring it back](#move-tabs-between-windows)
 - [Copy a file to a server](#copy-a-file-to-a-server) · [Save an SSH profile](#save-an-ssh-profile) · [Open a server](#open-a-server-with-one-click)
+- [Quick connect](#quick-connect) · [SSH keys and credentials](#manage-ssh-keys-and-credentials)
 - [Run a command on several servers](#run-a-command-on-several-servers) · [Choose recipients](#choose-recipients) · [Use direct input](#use-direct-input) · [Return to one terminal](#return-to-one-terminal)
 - [Find files](#search-for-files) · [Rename several files](#rename-several-files) · [Preview a file](#preview-a-file) · [Map disk usage](#map-disk-usage)
 - [Open the project on GitHub](#open-the-project-on-github) · [Copy a local file](#first-run---copy-a-local-file)
@@ -175,7 +176,7 @@ For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the d
 
 **F4** opens the editor in the preview pane. You can also select **Edit** in F3 and switch back to preview an unsaved draft with syntax highlighting. Editing always loads the full document. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** requests confirmation before saving. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.
 
-Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **File > Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
+Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](../crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
 
 [↑ Tasks](#tasks)
 
@@ -592,13 +593,13 @@ You need a plugin that adds a sidebar section. In **Settings > Plugins**, enable
 
 ### Find a menu command
 
-**File** includes **Network** and **Tools**. **Edit** groups F2 through F8, **Selection** and **Search**. Use **View** for file layouts and **Window** for tabs, panes and workspaces. Open **Help > Keyboard shortcuts** (F1) to check the bindings.
+**File** includes **Network**. **Tools** opens SSH key and credential managers, terminal and file utilities. **Edit** groups F2 through F8, **Selection** and **Search**. Use **View** for file layouts and **Window** for tabs, panes and workspaces. Open **Help > Keyboard shortcuts** (F1) to check the bindings.
 
 1. To open settings on Windows or Linux, choose **View > Settings > All settings…**. On macOS, use **Itinavis > All settings…**. The **Itinavis** menu also contains **About Itinavis**, **Check for updates** and **Quit Itinavis**.
 2. Select **Toolbars**. Under **Main menu items**, choose a menu or submenu and move or hide a command. Click **Apply** in the menu editor, then **OK** in settings.
 3. Reopen that menu to check the result. Shortcuts stay active even for hidden commands. You can restore a single menu or reset the whole section.
 
-On Windows and Linux, **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. In **File > Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
+On Windows and Linux, **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. In **Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
 The magnifying glass at the top right follows **Edit > Find**. It opens **Find files** in a folder, searches output in a terminal and searches the document in Preview or Edit. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
 
@@ -970,7 +971,7 @@ Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You c
 
 Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
-Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **File > Tools > Disk usage**. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
+Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Edit > Search > Find files** or **Tools > Disk usage**. Press **Ctrl+Shift+Enter** (**⇧⌘↩** on macOS) to expand the task. Press it again to restore the panes while the scan continues. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -1161,9 +1162,32 @@ The terminal tab shows the connection name, such as **develop**. File tabs inclu
 
 [↑ Tasks](#tasks)
 
+### Quick connect
+
+Enable the plugin for the protocol you need and get the address and sign-in details from the server administrator.
+
+1. Click the lightning button or choose **+ > Quick connect** (Alt+Q). In a wide window you can also press Alt+R, type `dev@host.example:2222` in **Enter host** and press Enter. In a narrow window Alt+R opens the dialog directly. Leave passwords out of the address.
+2. Check **Protocol**, **Server** and **Port**. An address without a scheme uses SSH. For files choose **SFTP** or enter `sftp://dev@host.example`. Choose **SSH terminal and SFTP** to open both. The protocol list depends on the enabled plugins.
+3. For SSH, enter your username and choose **Authentication** or select **Saved credentials**. With an active SSH connection you can use it as a jump host for this login. Choose **New tab** or **Adjacent pane** under **Destination**. Enable **Save server** to keep the profile or **Show quick connect at startup** to open the form next time.
+4. Choose **Connect**. Verify the host fingerprint before accepting it. Check the address in the opened terminal or file pane. Saving a profile keeps connection settings and leaves the password in its separate store.
+
+![SSH quick connection settings](images/quick-connect-en.png)
+
+[↑ Tasks](#tasks)
+
+### Manage SSH keys and credentials
+
+1. With the SSH plugin and a running OpenSSH agent, open **Tools > Manage agent keys…**. Choose **Add…**, select your private key file and enter its passphrase if required. Check the type, comment and fingerprint in the list. To stop using a key, select it, choose **Unload** and confirm. Its file stays on disk.
+2. Open **Tools > Manage saved credentials… > Add…**. Enter a unique **Title**, **Username** and **Authentication** method. Select a key file if needed. Saving a password requires Windows Credential Manager. Choose **Save**, then look for the entry under **Saved credentials** in **Quick connect**.
+3. Select an entry to **Edit** it or use **Change password…** to replace the saved password after changing it on the server. **Remove** asks for confirmation. Verify that the entry no longer appears in a new quick connection.
+
+![Build credential using the OpenSSH agent](images/saved-credentials-en.png)
+
+[↑ Tasks](#tasks)
+
 ### Find a saved server
 
-**Ctrl+N** (on macOS, **⌥⌘S**), the left edge button and **File > Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
+**Ctrl+N** (on macOS, **⌥⌘S**), the left edge button and **File > Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connect**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 
 Click a folder arrow to expand or collapse its branch. The lines connect each server to its folder. Search opens matching branches. Collapse one to compare results in other folders, then clear the filter to restore the previous tree.
 
@@ -1412,12 +1436,28 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 [↑ Tasks](#tasks)
 
+### Configure a saved string
+
+1. To send text without an automatic Enter, choose **Function > Send string** in the editor. **Run command** keeps backslashes literal. **Clear text** empties the editor.
+2. Try `a\pb` in a test terminal. You should see `a`, then `b` one second later. Use `\r` for carriage return, `\n` for line feed, `\\` for a backslash, `\t` for Tab, `\e` for Escape and `\b` for Backspace. Check the clipboard before using `\v`. Its text goes to every selected recipient.
+3. Set **Description** and **Icon color**. Enable **Hide tooltip** if needed. Save and check the button in the list and on the toolbar.
+
+### Organize saved commands
+
+1. In the saved command list, choose **New folder…** (Ctrl+Alt+F). To rename a command or folder, click its selected name again or press F2. Enter accepts the edit and Esc cancels it.
+2. Drag a command or folder and watch for the highlighted folder or insertion line. Dragging always moves the entry. For a copy, use **Copy** (Ctrl+C), select a folder and choose **Paste** (Ctrl+V). **Cut** (Ctrl+X) moves it when pasted.
+3. Open **Command actions > Order**. Choose **Manual** to arrange rows. Choose **Alphabetical** to reset the order and check the names in the folder. **Logical** puts number 2 before 10.
+
+[↑ Tasks](#tasks)
+
 ### Run and pin a command
 
 1. Open a terminal and check **Recipients**. Click a command once to select it. Click **Run** or double-click the command. If it contains `{{value}}`, enter the value in the dialog and click **Run**. The value replaces every `{{value}}` literally. **Cancel** closes the dialog without sending.
 2. For multiple terminals, check the names and click **Run** or **Cancel**. Delivery follows the order set on the command bar. Check the output in the chosen tabs. The existing draft stays intact. To disable the prompt, tick **Don't ask again** and confirm the run. Restore it under **Settings > Tabs and shortcuts > Confirmations**.
-3. Right-click a saved command and choose **Pin to top toolbar**. A run button appears to the left of the divider next to Search. In a narrow window, use the arrow to reach additional commands. To remove the button, choose **Unpin from top toolbar** in the same menu.
+3. Right-click a saved command and choose **Pin to top toolbar**. A run button appears to the left of the divider next to Search. Only names shared by several pinned commands show their folder paths. Scroll with the wheel or drag the scrollbar below the buttons. Right-click a button for the same menu as in the list. To remove the button, choose **Unpin from top toolbar** in the same menu.
 4. In a local file tab the command runs in the current folder. In SFTP, review the command in the linked SSH terminal's draft. To use quick view, select a file and click the eye to the right of Search. Click it again to close the preview.
+
+To target specific terminals, right-click the command and choose **Send to**. Select **Active session** (Enter), **All sessions** (Shift+Enter), **Visible sessions** or **Selected tab groups…**. Check the recipients before confirming.
 
 ![Selected Git/Status command with preview, edit and run controls](images/saved-commands-en.png)
 
@@ -1468,7 +1508,7 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 **Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](../crates/itinavis-cli/README.md).
 
-**File > Tools > Terminal profiles** (Ctrl+Shift+P) opens the [profile editor](#terminal-profiles). Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
+**Tools > Terminal profiles** (Ctrl+Shift+P) opens the [profile editor](#terminal-profiles). Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
 [↑ Tasks](#tasks)
 

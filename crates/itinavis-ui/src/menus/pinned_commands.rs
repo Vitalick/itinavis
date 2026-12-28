@@ -1,33 +1,43 @@
 use super::*;
-use itinavis_ui_components::DropdownMenu;
+use gpui_kit::component::{Icon, menu::ContextMenuExt};
+use itinavis_ui_components::strip::{scroll_strip, strip_scrollbar, strip_shadows};
 
-const BUTTON: f32 = 8.;
-const DROPDOWN: f32 = 2.75;
-const GAP: f32 = 0.25;
+// Reserve room for dragging the window. Individual commands get their natural
+// width, capped only by the viewport when the caption itself is too long.
 const CAPTION_DRAG: f32 = 2.;
-
-fn caption(name: &str) -> &str {
-    name.rsplit('/').next().unwrap_or(name)
+fn captions(names: &[String]) -> Vec<&str> {
+    let leaf = |s: &String| s.rsplit('/').next().unwrap_or_default().to_owned();
+    let mut counts = BTreeMap::<String, usize>::new();
+    for name in names {
+        *counts.entry(leaf(name)).or_default() += 1;
+    }
+    names
+        .iter()
+        .map(|name| {
+            let short = name.rsplit('/').next().unwrap_or(name);
+            if counts[short] > 1 {
+                name.as_str()
+            } else {
+                short
+            }
+        })
+        .collect()
 }
 
-fn visible_commands(names: &[String], width: Pixels, win: &Window) -> usize {
-    let rem = win.rem_size();
-    let mut room = width - rem * CAPTION_DRAG;
-    for (index, name) in names.iter().enumerate() {
-        let text = bars::caption_width(win, caption(name), rem * 0.875, FontWeight::NORMAL);
-        // The icon, inner gap and horizontal padding add two rems.
-        let button = (text + rem * 2.).min(rem * BUTTON);
-        let reserve = if index + 1 < names.len() {
-            rem * (DROPDOWN + GAP)
-        } else {
-            px(0.)
-        };
-        if button + reserve > room {
-            return index;
-        }
-        room -= button + rem * GAP;
-    }
-    names.len()
+#[::core::prelude::v1::test]
+fn pinned_command_captions_disambiguate_only_other_pins() {
+    assert_eq!(
+        captions(&["Default/SomeCommand".into(), "Extended/Other".into()]),
+        ["SomeCommand", "Other"]
+    );
+    assert_eq!(
+        captions(&[
+            "Default/SomeCommand".into(),
+            "Team/Extended/SomeCommand".into(),
+            "Other".into()
+        ]),
+        ["Default/SomeCommand", "Team/Extended/SomeCommand", "Other"]
+    );
 }
 
 impl Workspace {
@@ -37,84 +47,111 @@ impl Workspace {
         variant: ButtonCustomVariant,
         cx: &Context<Self>,
     ) -> Div {
-        let mut names = self.pinned_commands(cx);
+        let names = self.pinned_commands(cx);
         if names.is_empty() {
             return row;
         }
-        let maximum = CAPTION_DRAG + (BUTTON + GAP) * names.len() as f32;
+        let entries: Vec<_> = captions(&names)
+            .into_iter()
+            .zip(&names)
+            .map(|(caption, name)| {
+                let (tooltip, color) = self.pinned_appearance(name, cx);
+                (name.clone(), caption.to_owned(), tooltip, color)
+            })
+            .collect();
         let owner = cx.weak_entity();
-        // The remaining width accounts for the native window controls, the
-        // localized menu, update notices and the other title bar actions.
+        let scroll = self.menus.pinned_scroll.clone();
+        let hovered = self.menus.pinned_hover;
         row.child(
             container_query(move |size, win, _| {
+                let rem = win.rem_size();
+                let room = (size.width - rem * CAPTION_DRAG)
+                    .max(rem * 2.5)
+                    .min(size.width);
+                let mut width = px(0.);
                 let mut buttons = div()
+                    .id("pinned-commands")
+                    .test_support()
+                    .block_mouse_except_scroll()
                     .size_full()
                     .flex()
                     .items_center()
-                    .justify_end()
-                    .gap_1();
-                let overflow = names.split_off(visible_commands(&names, size.width, win));
-                for name in names {
-                    let owner = owner.clone();
+                    .gap_1()
+                    .overflow_x_scroll()
+                    .track_scroll(&scroll);
+                for (name, caption, tooltip, color) in entries {
+                    let click = owner.clone();
+                    let context = owner.clone();
+                    let menu_name = name.clone();
+                    let button_width =
+                        (bars::caption_width(win, &caption, rem * 0.875, FontWeight::NORMAL)
+                            + rem * 2.35)
+                            .min(room);
+                    width += button_width + rem * 0.25;
                     buttons = buttons.child(
-                        Button::new(SharedString::from(format!("pinned-command-{name}")))
-                            .occlude()
-                            .custom(variant)
-                            .small()
-                            .compact()
-                            .max_w(rems(BUTTON))
-                            .icon(assets::IconName::SquarePlay)
-                            .label(caption(&name).to_owned())
-                            .accessibility_label(name.clone())
-                            .tooltip(name.clone())
-                            .on_click(move |_, win, cx| {
-                                let _ =
-                                    owner.update(cx, |w, cx| w.run_pinned_command(&name, win, cx));
+                        div()
+                            .id(SharedString::from(format!("pinned-menu-{name}")))
+                            .flex_none()
+                            .w(button_width)
+                            .child(
+                                Button::new(SharedString::from(format!("pinned-command-{name}")))
+                                    .custom(variant)
+                                    .small()
+                                    .compact()
+                                    .w_full()
+                                    .min_w_0()
+                                    .icon(
+                                        Icon::new(assets::IconName::SquarePlay)
+                                            .when_some(color, |i, c| i.text_color(c)),
+                                    )
+                                    .label(caption)
+                                    .accessibility_label(name.clone())
+                                    .when_some(tooltip, |b, t| b.tooltip(t))
+                                    .on_click(move |_, win, cx| {
+                                        let _ = click.update(cx, |w, cx| {
+                                            w.run_pinned_command(&name, win, cx)
+                                        });
+                                    }),
+                            )
+                            .context_menu(move |menu, win, cx| {
+                                Self::pinned_command_menu(&context, &menu_name, menu, win, cx)
                             }),
                     );
                 }
-                if overflow.is_empty() {
-                    return buttons;
-                }
-                let menu = Button::new("pinned-commands-menu")
-                    .custom(variant)
-                    .small()
-                    .compact()
-                    .w(rems(DROPDOWN))
-                    .px_1()
-                    .icon(assets::IconName::SquarePlay)
-                    .dropdown_caret(true)
-                    .accessibility_label(label("snippet.library"))
-                    .tooltip(label("snippet.library"))
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, win, _| {
-                        menu = menu
-                            .accessibility_label(label("snippet.library"))
-                            .scrollable(true)
-                            .max_w((win.rem_size() * 33.).min(win.viewport_size().width - px(16.)))
-                            .max_h((win.viewport_size().height - win.rem_size() * 3.).max(px(64.)));
-                        for name in &overflow {
-                            let owner = owner.clone();
-                            let name = name.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(name.clone())
-                                    .icon(assets::IconName::SquarePlay)
-                                    .on_click(move |_, win, cx| {
-                                        let _ = owner.update(cx, |w, cx| {
-                                            w.run_pinned_command(&name, win, cx);
-                                        });
-                                    }),
-                            );
+                let overflow = width - rem * 0.25 > room;
+                let wheel = scroll.clone();
+                let state = owner.clone();
+                let body = div()
+                    .id("pinned-viewport")
+                    .test_support()
+                    .relative()
+                    .flex_none()
+                    .w(room)
+                    .h_full()
+                    .on_hover(move |over, _, cx| {
+                        let _ = state.update(cx, |w, cx| {
+                            if w.menus.pinned_hover != *over {
+                                w.menus.pinned_hover = *over;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .on_scroll(move |event: &ScrollEvent, win, cx| {
+                        if scroll_strip(&wheel, event, win) {
+                            cx.stop_propagation();
+                            let _ = owner.update(cx, |_, cx| cx.notify());
                         }
-                        menu
+                    })
+                    .child(buttons.when(!overflow, |d| d.justify_end()))
+                    .when(overflow, |d| {
+                        d.child(strip_shadows(scroll.clone()))
+                            .child(strip_scrollbar("pinned-scroll", &scroll, true, hovered))
                     });
-                // The popover around the button handles the press. Block the caption
-                // behind that entire trigger so Windows does not start a window drag.
-                buttons.child(div().occlude().child(menu))
+                div().size_full().flex().justify_end().child(body)
             })
             .h_6()
             .flex_1()
-            .min_w(rems(DROPDOWN))
-            .max_w(rems(maximum)),
+            .min_w(rems(2.5)),
         )
         .child(
             div()

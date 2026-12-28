@@ -288,7 +288,12 @@ impl Library {
             )
     }
 
-    pub(super) fn command_list(&self, narrow: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn command_list(
+        &self,
+        narrow: bool,
+        compact_selection: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let query = self.query(cx);
         let rows = self.command_rows(&query);
         let list = selection_tree::list(cx)
@@ -395,7 +400,7 @@ impl Library {
                         })),
                     ),
             )
-            .child(self.selection_bar(&query, narrow, cx))
+            .child(self.selection_bar(&query, narrow, compact_selection, cx))
             .child(list)
             .when(!self.marked.is_empty(), |d| {
                 d.child(self.selection_summary(cx))

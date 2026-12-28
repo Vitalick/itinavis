@@ -110,7 +110,8 @@ impl Manager {
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         let owner = owner.clone();
-        menu.submenu(
+        menu.submenu_with_icon(
+            Some(assets::IconName::Settings.into()),
             label("server.connection.double_click"),
             win,
             cx,

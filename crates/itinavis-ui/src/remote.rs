@@ -1,7 +1,9 @@
+mod access;
 mod attempt;
 mod availability;
 mod catalog;
 mod key_picker;
+mod quick_connect;
 pub(crate) use key_picker::pick_for_input as pick_ssh_key;
 
 pub(crate) fn validate_ssh_defaults(user: &str, key: &str) -> Result<(), &'static str> {

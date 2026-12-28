@@ -129,6 +129,11 @@ impl LoginKey {
         Self(format!("key-{hex}"))
     }
 
+    pub(in crate::remote) fn account(id: [u8; 32]) -> Self {
+        let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        Self(format!("account-{hex}"))
+    }
+
     fn is_identity(&self) -> bool {
         self.0.starts_with("key-")
     }

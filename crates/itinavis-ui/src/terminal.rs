@@ -45,7 +45,7 @@ pub(super) const INPUT_CONTEXT: &str = "TerminalInput";
 const DISPATCH_CONTEXT: &str = "TerminalDispatchInput";
 
 fn shortcut_item(name: &str, key: &str) -> PopupMenuItem {
-    itinavis_files_ui::menu_item(label(name), key, None)
+    crate::menus::action_icon(name, itinavis_files_ui::menu_item(label(name), key, None))
 }
 
 pub(super) fn bind_input_keys(cx: &mut App) {
@@ -1315,11 +1315,11 @@ impl Render for Shell {
                             }),
                     )
                     .item(
-                        PopupMenuItem::new(label("terminal.history.copy_rows")).on_click(
-                            move |_, _, cx| {
+                        PopupMenuItem::new(label("terminal.history.copy_rows"))
+                            .icon(assets::IconName::Copy)
+                            .on_click(move |_, _, cx| {
                                 let _ = rows.update(cx, |s, cx| s.copy(CopyMode::ScreenRows, cx));
-                            },
-                        ),
+                            }),
                     )
                     .when(serial, |m| {
                         m.item(PopupMenuItem::new("Break").on_click(move |_, _, cx| {

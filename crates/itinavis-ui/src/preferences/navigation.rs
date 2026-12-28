@@ -55,7 +55,16 @@ impl Preferences {
                         .justify_start()
                         .font_weight(FontWeight::BOLD)
                         .icon(chevron(open))
-                        .label(label(group))
+                        .accessibility_label(label(group))
+                        .tooltip(label(group))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_left()
+                                .truncate()
+                                .child(label(group)),
+                        )
                         .on_click(cx.listener(move |form, _, _, cx| {
                             if !searching {
                                 form.toggle_branch(group, cx);

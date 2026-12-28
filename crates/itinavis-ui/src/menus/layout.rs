@@ -15,7 +15,7 @@ impl Menu {
     // Keep saved menu IDs and per-group edits independent of their placement.
     pub(super) fn parent(&self) -> Option<&'static str> {
         match self.id {
-            "network-menu" | "tools-menu" => Some("files-menu"),
+            "network-menu" => Some("files-menu"),
             "select-menu" | "search-menu" => Some("actions-menu"),
             "config-menu" => Some("view-menu"),
             _ => None,
@@ -117,6 +117,8 @@ pub(crate) const MENUS: &[Menu] = &[
                 &[LocalShell, Focus, SendCommand, Colors],
             ),
             Section(None, &[TerminalLock, LockAll]),
+            Section(None, &[AgentKeys, SavedCredentials]),
+            Section(None, &[Shortcuts, Import, ImportXml]),
             Section(Some("menu.commands.launch"), &[Launch, Manage]),
         ],
     },

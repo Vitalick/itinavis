@@ -549,6 +549,7 @@ impl Workspace {
             )
             .item(
                 PopupMenuItem::new(label("command.history_clear"))
+                    .icon(assets::IconName::Trash)
                     .disabled(line.history.is_empty())
                     .on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {

@@ -201,7 +201,13 @@ impl Library {
         )
     }
 
-    pub(super) fn selection_bar(&self, query: &str, narrow: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn selection_bar(
+        &self,
+        query: &str,
+        narrow: bool,
+        compact_selection: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let count = self.marked.len();
         let can_select = self
             .matching_names(query)
@@ -213,45 +219,37 @@ impl Library {
             label("snippet.delete"),
             itinavis::shortcut("Delete")
         );
-        let controls =
-            sidebar_tree::selection_controls()
-                .when(self.show_checks, |d| {
-                    let matches = self.matching_names(query).cloned().collect();
-                    d.pl_1().child(self.group_checkbox(
-                        "snippet.check-all".into(),
-                        label("common.select_all"),
-                        matches,
-                        cx,
-                    ))
-                })
-                .child({
-                    let select = Button::new("snippet.select-all")
-                        .disabled(self.busy || !can_select)
-                        .on_click(cx.listener(|s, _, win, cx| {
-                            let names = s.matching_names(&s.query(cx)).cloned().collect::<Vec<_>>();
-                            s.show_checks = true;
-                            s.mark_group(&names, true, win, cx);
-                        }));
-                    let clear = Button::new("snippet.clear")
-                        .disabled(count == 0 || self.busy)
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.clear_marks();
-                            cx.notify();
-                        }));
-                    container_query(move |size, win, _| {
-                        div().size_full().flex().items_center().child(
-                            sidebar_tree::selection_actions(
-                                "snippet.selection-actions",
-                                select,
-                                clear,
-                                size.width < win.rem_size() * 16.,
-                            ),
-                        )
-                    })
-                    .h(rems(1.5))
-                    .flex_1()
-                    .min_w_0()
-                });
+        let controls = sidebar_tree::selection_controls()
+            .when(self.show_checks, |d| {
+                let matches = self.matching_names(query).cloned().collect();
+                d.pl_1().child(self.group_checkbox(
+                    "snippet.check-all".into(),
+                    label("common.select_all"),
+                    matches,
+                    cx,
+                ))
+            })
+            .child({
+                let select = Button::new("snippet.select-all")
+                    .disabled(self.busy || !can_select)
+                    .on_click(cx.listener(|s, _, win, cx| {
+                        let names = s.matching_names(&s.query(cx)).cloned().collect::<Vec<_>>();
+                        s.show_checks = true;
+                        s.mark_group(&names, true, win, cx);
+                    }));
+                let clear = Button::new("snippet.clear")
+                    .disabled(count == 0 || self.busy)
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.clear_marks();
+                        cx.notify();
+                    }));
+                sidebar_tree::selection_actions(
+                    "snippet.selection-actions",
+                    select,
+                    clear,
+                    compact_selection,
+                )
+            });
         sidebar_tree::selection_bar()
             .on_key_down(cx.listener(Self::selection_key))
             .child(controls)

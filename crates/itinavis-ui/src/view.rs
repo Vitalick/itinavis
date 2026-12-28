@@ -142,6 +142,8 @@ impl Workspace {
         }
         if self.settings.ask_at_start {
             self.environment_dialog(Purpose::FirstRun, win, cx);
+        } else if Self::quick_at_startup() && menus::Item::QuickConnect.available() {
+            self.quick_connect(win, cx);
         } else if !self.restored
             && let Some(id) = self.settings.startup_profile
         {

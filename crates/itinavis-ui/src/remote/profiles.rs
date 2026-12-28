@@ -18,6 +18,7 @@ mod legacy;
 mod network;
 mod portability;
 pub(crate) use portability::{ServerBackup, ServerImport};
+mod quick;
 mod rclone_picker;
 mod s3_picker;
 mod selection;
@@ -41,6 +42,7 @@ pub(super) fn system_user() -> String {
 /// of the editor and sidebar. The editor's uncommitted fields stay private.
 #[derive(Default)]
 pub(crate) struct ServerStore(std::cell::OnceCell<Entity<Store>>);
+
 impl ServerStore {
     fn get(&self, cx: &mut App) -> Entity<Store> {
         self.0
