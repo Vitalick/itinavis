@@ -1,4 +1,4 @@
-English | [Русский](README.ru.md)
+English | [Русский](README.ru.md) | [简体中文](README.zh.md)
 
 # Itinavis CLI
 

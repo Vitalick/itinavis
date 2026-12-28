@@ -1,4 +1,4 @@
-[English](README.md) | Русский
+[English](README.md) | Русский | [简体中文](README.zh.md)
 
 # Командная строка Itinavis
 
