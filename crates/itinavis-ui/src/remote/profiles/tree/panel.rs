@@ -73,7 +73,7 @@ impl Manager {
         let menu = menu.when(SshChannels::current().any(), |menu| {
             menu.item(
                 PopupMenuItem::new(label("ssh.sidebar.quick_connect"))
-                    .icon(assets::IconName::Link)
+                    .icon(assets::IconName::Zap)
                     .on_click(move |_, win, cx| {
                         let _ = quick.update(cx, |m, cx| m.quick_connect(win, cx));
                     }),

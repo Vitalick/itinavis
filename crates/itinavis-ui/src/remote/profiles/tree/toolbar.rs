@@ -109,7 +109,7 @@ impl Manager {
                 tool(
                     "server-quick",
                     "ssh.sidebar.quick_connect",
-                    Icon::Link,
+                    Icon::Zap,
                     "Alt+Q",
                 )
                 .on_click(cx.listener(|m, _, win, cx| m.quick_connect(win, cx))),
