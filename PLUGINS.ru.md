@@ -1,4 +1,4 @@
-[English](PLUGINS.md) | Русский
+[English](PLUGINS.md) | Русский | [简体中文](PLUGINS.zh.md)
 
 # Плагины Itinavis
 
@@ -57,11 +57,13 @@
   "kind": "interface",
   "name": {
     "en": "File information",
-    "ru": "Сведения о файле"
+    "ru": "Сведения о файле",
+    "zh": "文件信息"
   },
   "description": {
     "en": "Show the path and size of a selected local file.",
-    "ru": "Показ пути и размера выбранного локального файла."
+    "ru": "Показ пути и размера выбранного локального файла.",
+    "zh": "显示所选本地文件的路径和大小。"
   },
   "program": "file-info",
   "requires": [
@@ -73,7 +75,8 @@
       "key": "file_name_only",
       "name": {
         "en": "Omit the parent directory",
-        "ru": "Скрывать путь к папке"
+        "ru": "Скрывать путь к папке",
+        "zh": "隐藏上级目录"
       },
       "default": false
     }
@@ -128,10 +131,10 @@
 [
   {
     "id": "jobs",
-    "title": { "en": "Jobs", "ru": "Задания" },
+undefined
     "icon": "list",
     "items": [
-      { "id": "refresh", "title": { "en": "Refresh", "ru": "Обновить" }, "action": "refresh" }
+undefined
     ]
   }
 ]
