@@ -7,12 +7,13 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | Series | Focus | Releases |
 | --- | --- | --- |
 | 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **CHECKING** |
-| 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
-| 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
-| 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
-| 0.10.x | File previews and editing | [0.10.0](#0100---photo-previews) · [0.10.1](#0101---document-and-table-previews) · [0.10.2](#0102---playback-in-the-preview-pane) · [0.10.3](#0103---saving-edits) |
-| 0.11.x | Remote sessions and automation | [0.11.0](#0110---ssh-routes-and-tunnels) · [0.11.1](#0111---sftp-command-tab) · [0.11.2](#0112---session-automation) · [0.11.3](#0113---remote-desktops-on-windows) |
-| 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
+| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **IN PROGRESS** |
+| 0.8.x | Docker and container terminals | [0.8.0](#080---docker-in-the-file-manager) · [0.8.1](#081---container-terminals) |
+| 0.9.x | AI agents and plugins | [0.9.0](#090---ai-agent-integration) · [0.9.1](#091---mcp-tools-for-file-operations) · [0.9.2](#092---mcp-tools-for-terminals) |
+| 0.10.x | Network shares, storage and transfers | [0.10.0](#0100---local-network-and-smb-shares) · [0.10.1](#0101---remote-file-operations) · [0.10.2](#0102---cloud-storage) · [0.10.3](#0103---resuming-remote-transfers) · [0.10.4](#0104---scheduled-folder-synchronization) |
+| 0.11.x | File previews and editing | [0.11.0](#0110---photo-previews) · [0.11.1](#0111---document-and-table-previews) · [0.11.2](#0112---playback-in-the-preview-pane) · [0.11.3](#0113---saving-edits) |
+| 0.12.x | Remote sessions and automation | [0.12.0](#0120---ssh-routes-and-tunnels) · [0.12.1](#0121---sftp-command-tab) · [0.12.2](#0122---session-automation) · [0.12.3](#0123---remote-desktops-on-windows) |
+| 0.13.x | Settings and updates | [0.13.0](#0130---protecting-settings) · [0.13.1](#0131---workspace-settings-in-git) · [0.13.2](#0132---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
 
@@ -131,7 +132,65 @@ Show the same icons in Itinavis menus as on the corresponding buttons for files,
 
 In both list headers place new item, new folder, import and refresh to the left of the gear. Keep the panel pin and close controls. Group clipboard, duplicate or pin, edit and delete buttons on the selection row above each tree. Before Cut, place the Quick connect button with its dropdown for servers and Send command for a single command to the active terminal. Keep Find by the filter. Keep the counter and bulk connections next to the selection row. Preserve actions in narrow sidebars.
 
-## 0.7.0 - Docker in the file manager
+## 0.7.0 - Connections and file transfers
+
+**IN PROGRESS**
+
+### Choose file operations inside and outside the app
+
+**IN PROGRESS**
+
+Honor the system modifier keys when dragging local files between panes, folders, tabs and windows, including drops from the desktop file manager. Show the pending action. Keep confirmation and cancellation, prevent duplicate deletion by the source and reject unsupported links or moves.
+
+### Keep the address when Quick connect fails
+
+**IN PROGRESS**
+
+On the start page and in Quick connect (Alt+Q), keep an invalid address, explain the error beside it and let the user correct it. Preserve direct submission by Enter or lightning bolt and reuse the address in Connect… (Alt+Shift+Q).
+
+### Choose the session type in Connect
+
+**IN PROGRESS**
+
+Offer all enabled connection types from the same Connect… dialog, including Telnet, Telnet over TLS, TCP, serial ports and pipes. Remove the separate stream launcher from the start page. Keep existing session options and the chosen pane.
+
+### Inspect a server folder and focus either filter
+
+**IN PROGRESS**
+
+Give a folder its own properties with its location, contents and access to settings for the servers inside it. Keep inline rename and moving the folder separate. Use Alt+I for the server filter and Alt+Y for saved commands, showing the list when needed.
+
+### Use existing icons in context menus
+
+**IN PROGRESS**
+
+Reuse existing button icons for matching menu items, including operations on folders and selections. Preserve check marks, keyboard hints and disabled states.
+
+### Save credentials in the system store on all desktops
+
+**IN PROGRESS**
+
+Support named logins and saved connection passwords with Secret Service on Linux and Keychain on macOS alongside Windows Credential Manager. Allow changing and forgetting a password. If the store is unavailable, report it and never fall back to plaintext.
+
+### Create, convert and publish SSH keys
+
+**IN PROGRESS**
+
+Add key pair creation, private key conversion to OpenSSH, public key extraction from a certificate and a public key assistant to Tools. Keep originals intact. Review the destination before writing, and require explicit confirmation before publishing a public key.
+
+### Edit key bindings and manage credentials from Tools
+
+**IN PROGRESS**
+
+Open the keymap editor from Tools. Choose a saved login by name to change its stored password. Keep the existing agent and account managers and the shortcut reference.
+
+### Manage configuration passphrases and transfer settings
+
+**IN PROGRESS**
+
+Add the configuration passphrase action, settings export and import from XML and text to Tools. Keep existing imports and preserve the original configuration when cancelling or entering an incorrect passphrase.
+
+## 0.8.0 - Docker in the file manager
 
 ### Check and extend the plugin SDK
 
@@ -171,7 +230,7 @@ Open each item as a folder with the usual file pane controls for navigating dire
 
 **Verification.** Copy a local file into a remote volume, then from the volume into a running container. Edit the file in the container, copy it to the adjacent SFTP pane and compare the contents. Attempt to move a file into a read-only directory and check that the source remains intact. Browse a stopped container and an unused image without starting either.
 
-## 0.7.1 - Container terminals
+## 0.8.1 - Container terminals
 
 ### Terminal inside a running container
 
@@ -185,7 +244,7 @@ Offer a terminal only for a running container with an available shell. For a sto
 
 Explore which other container runtimes can open an interactive terminal in a selected running container. Check whether the Docker workflow for selecting a host and container can be reused locally and over SSH.
 
-## 0.8.0 - AI agent integration
+## 0.9.0 - AI agent integration
 
 ### Built-in MCP server
 
@@ -203,7 +262,7 @@ For example, the disk usage analyzer could list the largest folders and the tabl
 
 **Verification.** Check that an agent can discover and call the example tool. Disable the plugin and check that the tool disappears and cannot be called by its previous name. Decline an operation that needs confirmation and check that the target stays unchanged and the log shows the refusal.
 
-## 0.8.1 - MCP tools for file operations
+## 0.9.1 - MCP tools for file operations
 
 ### Finding and reading files
 
@@ -218,7 +277,7 @@ Let agents create, copy, move and rename files and folders within the permission
 
 **Verification.** Open a local folder and an SFTP folder side by side. Ask an agent to copy only the selected files, follow the transfer and compare the folders. Repeat with read-only access. Listing and comparison should still work, and the copy should leave the destination unchanged.
 
-## 0.8.2 - MCP tools for terminals
+## 0.9.2 - MCP tools for terminals
 
 ### Connections and terminal tabs
 
@@ -233,7 +292,7 @@ Let agents list saved commands, run a command in one or more explicitly selected
 
 **Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
 
-## 0.9.0 - Local network and SMB shares
+## 0.10.0 - Local network and SMB shares
 
 ### Find computers on the local network
 
@@ -253,7 +312,7 @@ Support Windows file sharing, Linux servers running Samba and Macs with SMB file
 
 **Verification.** On a network with a Windows share, a Linux Samba share and a Mac sharing files over SMB, open two shares with the same name on different hosts. Check the host labels and copy a file from a read-only share to a writable one. Disable discovery for one server while keeping SMB available. Confirm that its share still opens by address.
 
-## 0.9.1 - Remote file operations
+## 0.10.1 - Remote file operations
 
 ### FTP and FTPS uploads
 
@@ -267,7 +326,7 @@ Let users lock a WebDAV file while editing and release the lock when finished. E
 
 Let users send and receive selected files over SCP through an SSH connection.
 
-## 0.9.2 - Cloud storage
+## 0.10.2 - Cloud storage
 
 ### Temporary credentials
 
@@ -279,7 +338,7 @@ Itinavis already lists buckets and lets users inspect, compare and export object
 
 Identify which management actions are still missing from the S3 pane. Possible additions include creating a bucket and changing its versioning settings. The exact actions for buckets and individual versions are still open.
 
-## 0.9.3 - Resuming remote transfers
+## 0.10.3 - Resuming remote transfers
 
 ### Interrupted SFTP transfers and multipart S3 uploads
 
@@ -287,7 +346,7 @@ After a restart, Itinavis can already resume an interrupted local copy. Extend r
 
 **Verification.** Interrupt a transfer and restart Itinavis. With an unchanged source, resume from the verified parts. If the source changed, stop before combining data from different versions.
 
-## 0.9.4 - Scheduled folder synchronization
+## 0.10.4 - Scheduled folder synchronization
 
 ### Set up a schedule in the desktop app
 
@@ -295,14 +354,14 @@ The [CLI](crates/itinavis-cli/README.md) already saves schedules and checks whet
 
 Let users save a schedule for the two folders from the desktop app. Reuse the CLI job format and the existing review screen. Leave conflicts for the user to resolve before applying changes and keep confirmations for replacements and deletions.
 
-## 0.10.0 - Photo previews
+## 0.11.0 - Photo previews
 
 ### RAW photo previews and other image formats
 
 - Start with embedded previews for RAW photos in ARW, CR2, CR3, NEF, DNG, RAF, ORF, RW2 and PEF files. When a preview is available, the viewer will show it without processing the full RAW image.
 - Add support for HEIF and HEIC photos, AVIF and JPEG XL (JXL).
 
-## 0.10.1 - Document and table previews
+## 0.11.1 - Document and table previews
 
 ### PDF on macOS and Linux
 
@@ -312,7 +371,7 @@ Bring the Windows PDF viewer's page navigation and zoom controls to macOS and Li
 
 Extend the CSV, TSV and JSON Lines viewer to show rows and columns from Parquet, ORC and Avro files.
 
-## 0.10.2 - Playback in the preview pane
+## 0.11.2 - Playback in the preview pane
 
 ### Video and animated images
 
@@ -323,7 +382,7 @@ The image viewer currently shows only the first frame of an animated GIF or WebP
 | Video | A seek bar shows the current position. Drag it to jump to another point in the video. |
 | Animated GIF, WebP and APNG | Frames play with the timing and loop count stored in the file. Animated images have no seek bar. |
 
-## 0.10.3 - Saving edits
+## 0.11.3 - Saving edits
 
 ### Recover unsaved editor drafts
 
@@ -333,7 +392,7 @@ After a crash, offer to restore unsaved drafts the next time Itinavis starts.
 
 Itinavis already opens a temporary copy of a remote file in an external editor. When the editor saves it, check the remote version and offer to upload the changes. Warn before replacing a file that has changed on the server.
 
-## 0.11.0 - SSH routes and tunnels
+## 0.12.0 - SSH routes and tunnels
 
 ### Save a route through multiple jump hosts
 
@@ -343,37 +402,37 @@ Users can already build a route one connection at a time through an open SSH ses
 
 Local, remote and SOCKS5 forwarding rules already start when the profile connects. List active tunnels by SSH session and let users start or stop individual tunnels without closing the session.
 
-## 0.11.1 - SFTP command tab
+## 0.12.1 - SFTP command tab
 
 ### Commands on servers without a shell
 
 The command line in an SFTP pane currently sends text to a linked SSH terminal draft. Add a dedicated tab that runs file commands through the current SFTP session even when the server does not allow shell access.
 
-## 0.11.2 - Session automation
+## 0.12.2 - Session automation
 
 ### Window and tab control from scripts
 
 The CLI already runs batches of file operations. Let scripts control windows and tabs in the desktop app and react to session events. For example, a script could open an SFTP tab in the same window when an SSH session connects.
 
-## 0.11.3 - Remote desktops on Windows
+## 0.12.3 - Remote desktops on Windows
 
 ### RDP tabs
 
 On Windows, open each RDP connection in a separate tab. Let users switch between the remote desktop, files and terminals without disconnecting the desktop session.
 
-## 0.12.0 - Protecting settings
+## 0.13.0 - Protecting settings
 
 ### Master password for settings
 
 A master password can already protect stored credentials and SSH keys. The exported JSON file itself is unencrypted. Let users protect application settings with a master password and choose to encrypt the entire export, including server profiles and plugin preferences. Require the password to import a protected file and continue to accept plain JSON without one.
 
-## 0.12.1 - Workspace settings in Git
+## 0.13.1 - Workspace settings in Git
 
 ### Syncing settings through Git
 
 Review changes and sync workspace settings through Git. Keys, local paths, logs and live session data will stay on the device.
 
-## 0.12.2 - Update channels after the website launch
+## 0.13.2 - Update channels after the website launch
 
 ### Stable and preview updates
 
