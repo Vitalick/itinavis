@@ -2,8 +2,8 @@
   "api": 1,
   "id": "flow-syntax",
   "kind": "viewer",
-  "name": { "en": "Flow", "ru": "Flow" },
-  "description": { "en": "Highlight Flow documents with custom syntax tokens.", "ru": "Подсветка синтаксиса документов Flow." },
+  "name": { "en": "Flow", "ru": "Flow", "zh": "Flow" },
+  "description": { "en": "Highlight Flow documents with custom syntax tokens.", "ru": "Подсветка синтаксиса документов Flow.", "zh": "使用自定义语法标记高亮显示 Flow 文档。" },
   "program": "flow-syntax",
   "adapter": "syntax",
   "extensions": ["flow"]

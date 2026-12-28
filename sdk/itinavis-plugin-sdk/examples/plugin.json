@@ -4,11 +4,13 @@
   "kind": "interface",
   "name": {
     "en": "File information",
-    "ru": "Сведения о файле"
+    "ru": "Сведения о файле",
+    "zh": "文件信息"
   },
   "description": {
     "en": "Show the path and size of a selected local file.",
-    "ru": "Показ пути и размера выбранного локального файла."
+    "ru": "Показ пути и размера выбранного локального файла.",
+    "zh": "显示所选本地文件的路径和大小。"
   },
   "program": "file-info",
   "requires": [
@@ -20,7 +22,8 @@
       "key": "prefix",
       "name": {
         "en": "File label",
-        "ru": "Подпись перед именем"
+        "ru": "Подпись перед именем",
+        "zh": "文件标签"
       },
       "default": ""
     },
@@ -28,7 +31,8 @@
       "key": "file_name_only",
       "name": {
         "en": "Omit the parent directory",
-        "ru": "Скрывать путь к папке"
+        "ru": "Скрывать путь к папке",
+        "zh": "省略父目录"
       },
       "default": false
     },
@@ -36,7 +40,8 @@
       "key": "units",
       "name": {
         "en": "File size units",
-        "ru": "Единицы размера файла"
+        "ru": "Единицы размера файла",
+        "zh": "文件大小单位"
       },
       "default": "bytes",
       "choices": [
@@ -44,14 +49,16 @@
           "value": "bytes",
           "name": {
             "en": "Bytes",
-            "ru": "Байты"
+            "ru": "Байты",
+            "zh": "字节"
           }
         },
         {
           "value": "kib",
           "name": {
             "en": "KiB",
-            "ru": "КиБ"
+            "ru": "КиБ",
+            "zh": "KiB"
           }
         }
       ]

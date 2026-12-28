@@ -4,10 +4,11 @@
   "kind": "content",
   "adapter": "size-map",
   "program": "size-map",
-  "name": { "en": "Directory map", "ru": "Карта папки" },
+  "name": { "en": "Directory map", "ru": "Карта папки", "zh": "目录分布图" },
   "description": {
     "en": "Collect folder sizes for the disk usage map.",
-    "ru": "Сбор размеров папок для карты занятого места."
+    "ru": "Сбор размеров папок для карты занятого места.",
+    "zh": "统计文件夹大小以绘制磁盘使用情况分布图。"
   },
   "requires": [
     "analysis"
