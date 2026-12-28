@@ -18,6 +18,7 @@ const SERIAL: &str = "Serial";
 #[derive(Clone, Copy)]
 pub(crate) enum StreamTarget {
     New(Option<SplitAxis>),
+    QuickConnect(EntityId, Option<SplitAxis>),
     Resume,
 }
 
@@ -527,6 +528,17 @@ impl Workspace {
         cx.spawn_in(win, async move |owner, cx| {
             let result = job.await;
             let _ = owner.update_in(cx, |w, win, cx| {
+                if let StreamTarget::QuickConnect(request, _) = target {
+                    // Keep the original diagnostics for TCP and TLS failures
+                    // after lookup, including certificate validation errors.
+                    let error = result
+                        .as_ref()
+                        .is_err_and(transport::is_resolution_error)
+                        .then_some("ssh.error.dns");
+                    if !w.finish_quick_connect(request, error, win, cx) {
+                        return;
+                    }
+                }
                 if w.files.get(&id).map(|s| s.pane.entity_id()) != anchor
                     || (anchor.is_none() && (!w.files.is_empty() || w.next_id != empty_id))
                 {
@@ -555,7 +567,9 @@ impl Workspace {
                             slot.shell = Some(shell);
                             w.focus_command(win, cx);
                             cx.notify();
-                        } else if let StreamTarget::New(split) = target {
+                        } else if let StreamTarget::New(split)
+                        | StreamTarget::QuickConnect(_, split) = target
+                        {
                             w.add_terminal_tab(id, shell, split, win, cx);
                         }
                         transfer::signal(w.settings.transfer.sound_connected);

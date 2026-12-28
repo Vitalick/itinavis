@@ -115,6 +115,9 @@ async fn invalid_quick_connect_keeps_the_address_focused_until_corrected(cx: &mu
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            assert_eq!(win.find(field).value(), Some("sftp://dev@host.test:2222"));
+            workspace.update(cx, |w, cx| w.accept_queued_quick_connect(win, cx));
+            win.render_frame(cx);
             assert!(win.try_find("enter-host-dialog").is_none());
             assert!(win.try_find("quick-protocol").is_none());
             assert_eq!(win.find("enter-host").value(), Some(""));
@@ -215,6 +218,8 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 if matches!(action, Some("inline" | "lightning" | "alt-q")) {
+                    workspace.update(cx, |w, cx| w.accept_queued_quick_connect(win, cx));
+                    win.render_frame(cx);
                     assert!(win.try_find("ssh.host").is_none());
                     assert!(win.try_find("enter-host-dialog").is_none());
                     workspace.update(cx, |w, _| {

@@ -12,7 +12,7 @@ pub(super) use render::stage_name;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(super) use tests::PendingHandshake;
+pub(super) use tests::{PendingHandshake, PendingLookup};
 
 struct Question {
     prompt: Prompt,
@@ -112,6 +112,12 @@ impl Attempt {
     ) -> Self {
         let mut attempt = Self::idle(owner, id, request, replacing, win, cx);
         attempt.run(true, win, cx);
+        if let (Some(id), Some(key)) = (attempt.request.quick_connect, attempt.problem) {
+            let owner = attempt.owner.clone();
+            win.defer(cx, move |win, cx| {
+                let _ = owner.update(cx, |w, cx| w.finish_quick_connect(id, Some(key), win, cx));
+            });
+        }
         attempt
     }
 
@@ -205,7 +211,7 @@ impl Attempt {
         // a GPUI worker or block unrelated file IO.
         let transport = Some(events);
         #[cfg(test)]
-        let transport = transport.filter(|sender| !tests::pending_handshake(cx, sender));
+        let transport = transport.filter(|sender| !tests::pending_login(cx, sender, &done));
         if let Some(events) = transport
             && std::thread::Builder::new()
                 .name("itinavis-login".into())
@@ -245,9 +251,19 @@ impl Attempt {
                 attempt.tick = None;
                 attempt.pending = None;
                 match response {
-                    Ok(opened) => attempt.finish(opened, win, cx),
+                    Ok(opened) => {
+                        if attempt.attach_quick_connect(win, cx) {
+                            attempt.finish(opened, win, cx);
+                        }
+                    }
                     Err(error) => {
                         attempt.set_problem(&error);
+                        if let Some(id) = attempt.request.quick_connect.take() {
+                            let _ = attempt.owner.update(cx, |w, cx| {
+                                w.finish_quick_connect(id, attempt.problem, win, cx)
+                            });
+                            return;
+                        }
                         if !matches!(error, ConnectError::Cancelled) {
                             attempt.signal_failure(cx);
                         }
@@ -258,6 +274,25 @@ impl Attempt {
             });
         }));
         cx.notify();
+    }
+
+    // The provider emits Network after its own lookup. Move this same login
+    // into the requested tab, preserving its prompts, host name and transport.
+    fn attach_quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.request.quick_connect.take() else {
+            return true;
+        };
+        let attempt = cx.entity();
+        self.owner
+            .update(cx, |w, cx| {
+                if !w.finish_quick_connect(id, None, win, cx) {
+                    return false;
+                }
+                (self.id, self.replacing) = w.connection_tab(&self.request, win, cx);
+                w.attach_attempt(self.id, attempt, win, cx);
+                true
+            })
+            .unwrap_or(false)
     }
 
     fn signal_failure(&self, cx: &mut Context<Self>) {
@@ -350,6 +385,11 @@ impl Attempt {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !matches!(event, LoginEvent::Stage(Stage::Resolve))
+            && !self.attach_quick_connect(win, cx)
+        {
+            return;
+        }
         match event {
             LoginEvent::EncryptedKey(id) => {
                 self.identity = Some(LoginKey::identity(id));

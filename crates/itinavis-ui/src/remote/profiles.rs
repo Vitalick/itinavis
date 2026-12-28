@@ -1091,6 +1091,7 @@ impl Manager {
             restored: false,
             follow_previous: false,
             anchor: self.anchor,
+            quick_connect: None,
             replace: self.owner.upgrade().and_then(|w| {
                 w.read(cx)
                     .files

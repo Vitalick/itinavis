@@ -130,6 +130,43 @@ pub struct Terminal {
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
+#[derive(Debug)]
+struct ResolutionError(io::Error);
+
+impl std::fmt::Display for ResolutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ResolutionError {}
+
+pub fn is_resolution_error(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|e| e.is::<ResolutionError>())
+}
+
+#[test]
+fn failed_name_resolution_is_distinct_from_a_network_failure() {
+    // A NUL cannot be passed to the OS resolver, so this never contacts DNS.
+    for protocol in [Protocol::Raw, Protocol::Telnet, Protocol::TelnetTls] {
+        let error = Terminal::open(Profile {
+            endpoint: Endpoint::Tcp {
+                protocol,
+                host: "invalid\0name".into(),
+                port: 23,
+            },
+            emulation: Emulation::default(),
+            line_ending: LineEnding::CrLf,
+        })
+        .err()
+        .unwrap();
+        assert!(is_resolution_error(&error));
+    }
+    assert!(!is_resolution_error(
+        &io::ErrorKind::ConnectionRefused.into()
+    ));
+}
+
 async fn open_stream(endpoint: &Endpoint) -> io::Result<Box<dyn Stream>> {
     match endpoint {
         Endpoint::Tcp {
@@ -140,7 +177,15 @@ async fn open_stream(endpoint: &Endpoint) -> io::Result<Box<dyn Stream>> {
             if host.trim().is_empty() || *port == 0 {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let stream = TcpStream::connect((host.as_str(), *port)).await?;
+            let addresses = tokio::net::lookup_host((host.as_str(), *port))
+                .await
+                .map_err(|error| io::Error::new(error.kind(), ResolutionError(error)))?
+                .collect::<Vec<_>>();
+            if addresses.is_empty() {
+                let kind = io::ErrorKind::AddrNotAvailable;
+                return Err(io::Error::new(kind, ResolutionError(kind.into())));
+            }
+            let stream = TcpStream::connect(&addresses[..]).await?;
             stream.set_nodelay(true)?;
             if *protocol != Protocol::TelnetTls {
                 return Ok(Box::new(stream));

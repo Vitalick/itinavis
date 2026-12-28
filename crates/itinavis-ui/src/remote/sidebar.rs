@@ -1065,6 +1065,7 @@ impl Request {
             profile: (p.id != 0).then_some(p.id),
             prefs: p.connection_prefs(&data.defaults),
             anchor,
+            quick_connect: None,
             replace: None,
             restored: false,
             follow_previous: false,

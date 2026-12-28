@@ -2,9 +2,11 @@
 use super::*;
 use crate::terminal::{StreamFields, StreamKind, StreamTarget};
 use access::{Account, Method};
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, dialog::DialogId};
 use itinavis_local::transport::{Endpoint, LineEnding, Profile as Stream, Protocol};
 mod form;
+mod pending;
+pub(crate) use pending::PendingQuickConnect;
 
 const HOST_EXAMPLE: &str = "user@host:22";
 
@@ -56,7 +58,17 @@ struct Address {
     port: u16,
     kind: Kind,
 }
-fn parse_address(raw: &str) -> Result<Address, &'static str> {
+
+// Keep the typed port for correction, including an explicit empty port.
+// Reject embedded passwords and unsupported schemes before prefilling fields.
+struct AddressParts<'a> {
+    host: &'a str,
+    user: &'a str,
+    port: Option<&'a str>,
+    kind: Kind,
+}
+
+fn split_address(raw: &str) -> Result<AddressParts<'_>, &'static str> {
     const INVALID: &str = "ssh.quick.invalid";
     let raw = raw.trim();
     let (kind, raw) = match raw.split_once("://") {
@@ -98,22 +110,46 @@ fn parse_address(raw: &str) -> Result<Address, &'static str> {
         host.split_once(':')
             .map_or((host, None), |(host, p)| (host, Some(p)))
     };
-    let port = if let Some(port) = port {
-        port.parse()
-            .ok()
-            .filter(|p: &u16| *p > 0 && port.bytes().all(|c| c.is_ascii_digit()))
-            .ok_or("ssh.profile.invalid_port")?
-    } else {
-        kind.port()
-    };
-    if !itinavis_ssh::valid_host(host) {
+    if (!host.is_empty() && !itinavis_ssh::valid_host(host))
+        || port.is_some_and(|p| p.contains(['/', '\\', '?', '#', ':']))
+    {
         return Err(INVALID);
     }
-    Ok(Address {
-        host: host.to_owned(),
-        user: user.to_owned(),
+    Ok(AddressParts {
+        host,
+        user,
         port,
         kind,
+    })
+}
+
+fn parse_port(port: &str) -> Result<u16, &'static str> {
+    port.parse()
+        .ok()
+        .filter(|p: &u16| *p > 0 && port.bytes().all(|c| c.is_ascii_digit()))
+        .ok_or("ssh.profile.invalid_port")
+}
+
+impl AddressParts<'_> {
+    fn validate(&self) -> Result<u16, &'static str> {
+        if self.host.is_empty() {
+            return Err("ssh.quick.invalid");
+        }
+        match self.port {
+            Some(port) => parse_port(port),
+            None if self.kind.port() == 0 => Err("ssh.profile.invalid_port"),
+            None => Ok(self.kind.port()),
+        }
+    }
+}
+
+fn parse_address(raw: &str) -> Result<Address, &'static str> {
+    let parts = split_address(raw)?;
+    Ok(Address {
+        port: parts.validate()?,
+        host: parts.host.to_owned(),
+        user: parts.user.to_owned(),
+        kind: parts.kind,
     })
 }
 
@@ -180,8 +216,49 @@ struct ConnectionForm {
 }
 
 struct QuickConnectDialog {
+    owner: WeakEntity<Workspace>,
+    anchor: PaneId,
+    split: Option<SplitAxis>,
     input: Entity<InputState>,
     error: Option<&'static str>,
+    dialog: Option<DialogId>,
+    connecting: bool,
+}
+
+impl QuickConnectDialog {
+    fn open_connection_form(&self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
+        if menus::Item::connection_shortcut(&event.keystroke) != Some(menus::Item::Connect) {
+            return;
+        }
+        let Some(id) = self.dialog else { return };
+        win.prevent_default();
+        cx.stop_propagation();
+        let address = self.input.read(cx).value();
+        let dialog = cx.weak_entity();
+        win.close_dialog_by_id(id, cx);
+        let _ = self.owner.update(cx, |w, cx| {
+            w.cancel_quick_connect(Some(dialog), None, cx);
+            w.connection_form_at(self.anchor, self.split, address.trim(), win, cx);
+        });
+    }
+
+    fn edited(&mut self, cx: &mut Context<Self>) {
+        if self.connecting {
+            let dialog = cx.weak_entity();
+            let address = self.input.read(cx).value();
+            if self
+                .owner
+                .update(cx, |w, cx| {
+                    w.cancel_quick_connect(Some(dialog), Some(&address), cx)
+                })
+                .unwrap_or(false)
+            {
+                self.connecting = false;
+            }
+        }
+        self.error = None;
+        cx.notify();
+    }
 }
 
 fn address_error(id: &'static str, key: &'static str, cx: &App) -> impl IntoElement {
@@ -199,6 +276,9 @@ fn address_error(id: &'static str, key: &'static str, cx: &App) -> impl IntoElem
 impl Render for QuickConnectDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
+            .capture_key_down(
+                cx.listener(|form, event, win, cx| form.open_connection_form(event, win, cx)),
+            )
             .flex()
             .flex_col()
             .gap_1()
@@ -210,6 +290,9 @@ impl Render for QuickConnectDialog {
             )
             .when_some(self.error, |d, key| {
                 d.child(address_error("quick-dialog-error", key, cx))
+            })
+            .when(self.connecting, |d| {
+                d.child(div().text_sm().child(label("ssh.connecting")))
             })
     }
 }
@@ -235,9 +318,14 @@ fn defer_stream(
 impl Workspace {
     pub(crate) fn enter_host_input(win: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
         let input = cx.new(|cx| InputState::new(win, cx).placeholder(HOST_EXAMPLE));
-        cx.subscribe_in(&input, win, |w, _, event, win, cx| match event {
+        cx.subscribe_in(&input, win, |w, field, event, win, cx| match event {
             InputEvent::PressEnter { .. } => w.quick_connect_from_home(win, cx),
-            InputEvent::Change if w.enter_host_error.take().is_some() => cx.notify(),
+            InputEvent::Change => {
+                w.cancel_quick_connect(None, Some(&field.read(cx).value()), cx);
+                if w.enter_host_error.take().is_some() {
+                    cx.notify();
+                }
+            }
             _ => {}
         })
         .detach();
@@ -245,20 +333,19 @@ impl Workspace {
     }
 
     pub(crate) fn connect_from_home(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_quick_connect(None, None, cx);
         let address = self.enter_host.read(cx).value().trim().to_owned();
         self.connection_form_at(self.active, None, &address, win, cx);
     }
 
     fn quick_connect_from_home(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let address = self.enter_host.read(cx).value();
-        if let Err(key) = self.quick_connect_at(self.active, None, &address, win, cx) {
+        self.enter_host_error = None;
+        if let Err(key) = self.quick_connect_at(self.active, None, &address, None, win, cx) {
             self.enter_host_error = Some(key);
             self.enter_host.update(cx, |input, cx| input.focus(win, cx));
             cx.notify();
-            return;
         }
-        self.enter_host
-            .update(cx, |input, cx| input.set_value("", win, cx));
     }
 
     fn quick_connect_at(
@@ -266,10 +353,14 @@ impl Workspace {
         anchor: PaneId,
         split: Option<SplitAxis>,
         address: &str,
+        dialog: Option<WeakEntity<QuickConnectDialog>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
-        // Validate before closing the compact dialog or clearing the home input.
+        self.cancel_quick_connect(dialog.clone(), Some(address), cx);
+        if self.pending_quick_connect.is_some() {
+            return Ok(());
+        }
         let Address {
             host,
             user,
@@ -279,26 +370,16 @@ impl Workspace {
         if !kind.available() {
             return Err("plugins.unavailable");
         }
-        if port == 0 {
-            return Err("ssh.profile.invalid_port");
-        }
-        let owner = cx.weak_entity();
         match kind {
             Kind::Ssh(mode) => {
                 let profile = ssh_profile(host, port, mode, user, String::new(), Method::Auto)?;
                 let mut request =
                     Request::from_profile(&profile, &catalog::Catalog::default(), anchor);
+                request.quick_connect = Some(self.begin_quick_connect(anchor, address, dialog, cx));
                 if let Some(axis) = split {
                     request.target = Destination::Split(axis);
                 }
-                win.defer(cx, move |win, cx| {
-                    let _ = owner.update(cx, |w, cx| {
-                        if w.files.is_empty() {
-                            win.focus(&w.focus, cx);
-                        }
-                        w.queue_connections(vec![request], win, cx)
-                    });
-                });
+                self.queue_connections(vec![request], win, cx);
             }
             Kind::Stream(StreamKind::Tcp(protocol)) => {
                 let profile = Stream {
@@ -310,10 +391,18 @@ impl Workspace {
                     emulation: Emulation::default(),
                     line_ending: LineEnding::CrLf,
                 };
-                defer_stream(anchor, split, profile, win, cx);
+                let id = self.begin_quick_connect(anchor, address, dialog, cx);
+                self.open_stream(
+                    anchor,
+                    profile,
+                    StreamTarget::QuickConnect(id, split),
+                    win,
+                    cx,
+                );
             }
             Kind::Stream(_) => return Err("ssh.quick.invalid"),
         }
+        cx.notify();
         Ok(())
     }
 
@@ -328,36 +417,52 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.cancel_quick_connect(None, None, cx);
         let input = cx.new(|cx| InputState::new(win, cx).placeholder(HOST_EXAMPLE));
+        let owner = cx.weak_entity();
         let form = cx.new(|cx: &mut Context<QuickConnectDialog>| {
             cx.subscribe(&input, |form, _, event, cx| {
-                if matches!(event, InputEvent::Change) && form.error.take().is_some() {
-                    cx.notify();
+                if matches!(event, InputEvent::Change) {
+                    form.edited(cx);
                 }
             })
             .detach();
             QuickConnectDialog {
+                owner,
+                anchor,
+                split,
                 input: input.clone(),
                 error: None,
+                dialog: None,
+                connecting: false,
             }
         });
         let owner = cx.weak_entity();
-        win.open_dialog(cx, move |dialog, _, _| {
-            let form = form.clone();
+        let content = form.clone();
+        let id = win.open_dialog(cx, move |dialog, _, _| {
+            let form = content.clone();
             let owner = owner.clone();
+            let cancel = owner.clone();
+            let closing = form.downgrade();
             dialog
                 .width(px(400.))
                 .title(Self::quick_connect_title())
                 .min_h_0()
                 .close_button(false)
                 .child(form.clone())
+                .on_close(move |_, _, cx| {
+                    let _ = cancel.update(cx, |w, cx| {
+                        w.cancel_quick_connect(Some(closing.clone()), None, cx)
+                    });
+                })
                 .on_ok(move |_, win, cx| {
                     let address = form.read(cx).input.read(cx).value();
-                    if let Ok(Err(key)) = owner.update(cx, |w, cx| {
-                        w.quick_connect_at(anchor, split, &address, win, cx)
+                    if let Ok(result) = owner.update(cx, |w, cx| {
+                        w.quick_connect_at(anchor, split, &address, Some(form.downgrade()), win, cx)
                     }) {
                         form.update(cx, |form, cx| {
-                            form.error = Some(key);
+                            form.error = result.err();
+                            form.connecting = result.is_ok();
                             form.input.update(cx, |field, cx| field.focus(win, cx));
                             cx.notify();
                         });
@@ -366,6 +471,7 @@ impl Workspace {
                     true
                 })
         });
+        form.update(cx, |form, _| form.dialog = Some(id));
         input.update(cx, |field, cx| field.focus(win, cx));
     }
 
@@ -457,7 +563,13 @@ impl Workspace {
                         )
                         .when_some(self.enter_host_error, |d, key| {
                             d.child(address_error("quick-home-error", key, cx))
-                        }),
+                        })
+                        .when(
+                            self.pending_quick_connect
+                                .as_ref()
+                                .is_some_and(|p| p.read(cx).dialog.is_none()),
+                            |d| d.child(div().text_sm().child(label("ssh.connecting"))),
+                        ),
                 )
             })
             .child(settings)
@@ -485,35 +597,43 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let parsed = parse_address(address);
+        let parsed = split_address(address);
         let error = if address.is_empty() {
             None
         } else {
-            parsed.as_ref().err().copied()
+            parsed
+                .as_ref()
+                .map_err(|key| *key)
+                .and_then(AddressParts::validate)
+                .err()
         };
-        let Address {
+        let AddressParts {
             host,
             user,
             kind,
             port,
-        } = parsed.unwrap_or_else(|_| Address {
-            host: String::new(),
-            user: String::new(),
+        } = parsed.unwrap_or(AddressParts {
+            host: "",
+            user: "",
             kind: Kind::Ssh(Mode::Terminal),
-            port: 22,
+            port: None,
         });
         // Keep explicit protocols intact. Never fall back to plaintext for a typed host.
-        let (kind, port) = if address.is_empty() && !kind.available() {
-            let default = Kind::all().find(|k| k.available()).unwrap_or(kind);
-            (default, default.port())
+        let kind = if address.is_empty() && !kind.available() {
+            Kind::all().find(|k| k.available()).unwrap_or(kind)
         } else {
-            (kind, port)
+            kind
+        };
+        let port = match port {
+            Some(value) => value.to_owned(),
+            None if kind.port() == 0 => String::new(),
+            None => kind.port().to_string(),
         };
         let accounts = access::accounts();
         let host = cx.new(|cx| {
             InputState::new(win, cx)
                 .placeholder(label("ssh.host"))
-                .default_value(host)
+                .default_value(host.to_owned())
         });
         let gateway = self
             .files
@@ -532,15 +652,9 @@ impl Workspace {
             user: cx.new(|cx| {
                 InputState::new(win, cx)
                     .placeholder(profiles::system_user())
-                    .default_value(user)
+                    .default_value(user.to_owned())
             }),
-            port: cx.new(|cx| {
-                InputState::new(win, cx).default_value(if port == 0 {
-                    String::new()
-                } else {
-                    port.to_string()
-                })
-            }),
+            port: cx.new(|cx| InputState::new(win, cx).default_value(port)),
             key: cx
                 .new(|cx| InputState::new(win, cx).placeholder(label("ssh.authentication.auto"))),
             method: Method::Auto,
@@ -553,6 +667,11 @@ impl Workspace {
                 .or_else(|| accounts.as_ref().err().copied()),
             accounts: accounts.unwrap_or_default(),
         });
+        let focus = if error == Some("ssh.profile.invalid_port") {
+            form.read(cx).port.clone()
+        } else {
+            host
+        };
         let owner = cx.weak_entity();
         win.open_alert_dialog(cx, move |d, _, _| {
             let (owner, form) = (owner.clone(), form.clone());
@@ -581,9 +700,9 @@ impl Workspace {
                     })
                 })
         });
-        // Let the dialog remember the workspace focus before moving it to the host.
+        // Let the dialog remember the workspace focus before moving to a field.
         if kind.uses_host() {
-            host.update(cx, |f, cx| f.focus(win, cx));
+            focus.update(cx, |f, cx| f.focus(win, cx));
         }
     }
 }
@@ -603,6 +722,9 @@ impl ConnectionForm {
         let mode = match self.kind {
             Kind::Ssh(mode) => mode,
             Kind::Stream(kind) => {
+                if matches!(kind, StreamKind::Tcp(_)) {
+                    parse_port(&read(&self.port))?;
+                }
                 let profile = self
                     .stream
                     .as_ref()
@@ -616,11 +738,7 @@ impl ConnectionForm {
         if !itinavis_ssh::valid_host(&host) {
             return Err("ssh.profile.invalid_host");
         }
-        let port = read(&self.port)
-            .parse::<u16>()
-            .ok()
-            .filter(|p| *p > 0)
-            .ok_or("ssh.profile.invalid_port")?;
+        let port = parse_port(&read(&self.port))?;
         let owner = cx.weak_entity();
         let via = if self.via {
             let session = self

@@ -253,7 +253,7 @@ impl Render for ConnectionForm {
                     })),
             )
             .when_some(self.error, |d, key| {
-                d.child(div().text_color(cx.theme().danger).child(label(key)))
+                d.child(address_error("quick-form-error", key, cx))
             })
     }
 }

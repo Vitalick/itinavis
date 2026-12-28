@@ -9,6 +9,7 @@ pub(crate) use key_tools::KeyTool;
 mod public_key_assistant;
 mod quick_connect;
 pub(crate) use key_picker::pick_for_input as pick_ssh_key;
+pub(crate) use quick_connect::PendingQuickConnect;
 
 pub(crate) fn validate_ssh_defaults(user: &str, key: &str) -> Result<(), &'static str> {
     if !user.is_empty() && !catalog::valid_name(user) {
@@ -120,6 +121,8 @@ pub(super) struct Request {
     profile: Option<u64>,
     prefs: Preferences,
     anchor: tabs::TabId,
+    /// Only direct Quick connect submissions defer their tab until DNS succeeds.
+    quick_connect: Option<EntityId>,
     /// Insert after the preceding connection in the same multi-launch.
     follow_previous: bool,
     replace: Option<EntityId>,
@@ -322,7 +325,15 @@ impl Workspace {
                 continue;
             }
             if let Err(key) = req.prepare_plugins() {
-                self.notice = Some(label(key));
+                if let Some(id) = req.quick_connect {
+                    self.finish_quick_connect(id, Some(key), win, cx);
+                } else {
+                    self.notice = Some(label(key));
+                }
+                continue;
+            }
+            if let Some(id) = req.quick_connect {
+                self.resolve_quick_connect(id, req, win, cx);
                 continue;
             }
             break req;
@@ -385,6 +396,25 @@ impl Workspace {
     }
 
     fn start_connection(&mut self, req: Request, win: &mut Window, cx: &mut Context<Self>) {
+        let (id, replace) = self.connection_tab(&req, win, cx);
+        let owner = cx.weak_entity();
+        if let Some(next) = self.server_queue.front_mut().filter(|r| r.follow_previous) {
+            next.anchor = id;
+        }
+        let attempt = cx.new(|cx| Attempt::new(owner, id, req, replace, win, cx));
+        self.attach_attempt(id, attempt, win, cx);
+        self.connecting = false;
+        if !self.server_queue.is_empty() {
+            Self::continue_queue(cx.weak_entity(), win, cx);
+        }
+    }
+
+    fn connection_tab(
+        &mut self,
+        req: &Request,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (PaneId, bool) {
         self.dismiss_preview();
         self.expanded = false;
         self.dismiss_servers(win, cx);
@@ -435,19 +465,20 @@ impl Workspace {
             self.create_tab(from, Some(channels::terminal_location()), win, cx);
             self.active
         };
-        let owner = cx.weak_entity();
-        if let Some(next) = self.server_queue.front_mut().filter(|r| r.follow_previous) {
-            next.anchor = id;
-        }
-        let attempt = cx.new(|cx| Attempt::new(owner, id, req, replace, win, cx));
+        (id, replace)
+    }
+
+    fn attach_attempt(
+        &mut self,
+        id: PaneId,
+        attempt: Entity<Attempt>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.files.get_mut(&id).unwrap().attempt = Some(attempt);
         self.activate(id, cx);
         win.focus(&self.focus, cx);
         cx.notify();
-        self.connecting = false;
-        if !self.server_queue.is_empty() {
-            Self::continue_queue(cx.weak_entity(), win, cx);
-        }
     }
 
     // Watch the shared transport once, including sessions with only an SFTP

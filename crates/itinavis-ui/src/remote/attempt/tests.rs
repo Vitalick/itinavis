@@ -193,10 +193,56 @@ pub(in crate::remote) struct PendingHandshake(
 );
 impl gpui_kit::Global for PendingHandshake {}
 
-pub(super) fn pending_handshake(
+#[derive(Default)]
+pub(in crate::remote) struct PendingLookup(std::cell::RefCell<Vec<Lookup>>);
+impl gpui_kit::Global for PendingLookup {}
+
+struct Lookup {
+    events: async_channel::Sender<LoginEvent>,
+    done: async_channel::Sender<Result<super::Opened, ConnectError>>,
+}
+
+impl PendingLookup {
+    pub(in crate::remote) fn fail(&self) {
+        let lookup = self.0.borrow_mut().pop().unwrap();
+        assert!(
+            lookup
+                .done
+                .try_send(Err(
+                    std::io::Error::from(std::io::ErrorKind::NotFound).into()
+                ))
+                .is_ok()
+        );
+    }
+
+    pub(in crate::remote) fn resolve(&self) {
+        let lookups = self.0.borrow();
+        assert_eq!(lookups.len(), 1);
+        lookups[0]
+            .events
+            .try_send(LoginEvent::Stage(Stage::Network))
+            .unwrap();
+    }
+
+    pub(in crate::remote) fn check_cancelled(&self) {
+        let mut lookups = self.0.borrow_mut();
+        assert_eq!(lookups.len(), 1);
+        assert!(lookups.pop().unwrap().events.is_closed());
+    }
+}
+
+pub(super) fn pending_login(
     cx: &gpui_kit::App,
     sender: &async_channel::Sender<LoginEvent>,
+    done: &async_channel::Sender<Result<super::Opened, ConnectError>>,
 ) -> bool {
+    if let Some(pending) = cx.try_global::<PendingLookup>() {
+        pending.0.borrow_mut().push(Lookup {
+            events: sender.clone(),
+            done: done.clone(),
+        });
+        return true;
+    }
     let Some(pending) = cx.try_global::<PendingHandshake>() else {
         return false;
     };
