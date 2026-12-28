@@ -29,3 +29,31 @@ impl SystemVault for Keychain {
         })
     }
 }
+
+#[test]
+#[ignore = "Run alone. Creates a temporary Keychain item readable only by /usr/bin/security"]
+fn restricted_keychain_item_is_not_a_missing_password() {
+    use security_framework::os::macos::keychain::SecKeychain;
+    use std::process::Command;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("restricted.vault");
+    let tag = super::system_tag(&path);
+    let security = |action: &str| {
+        let mut command = Command::new("/usr/bin/security");
+        command.args([action, "-s", SERVICE, "-a", &tag]);
+        command
+    };
+    // Suppress prompts in this test process without locking the user's keychain.
+    let _guard = SecKeychain::disable_user_interaction().unwrap();
+    let created = security("add-generic-password")
+        .args(["-T", "/usr/bin/security", "-w", "temporary test value"])
+        .status()
+        .unwrap();
+    assert!(created.success());
+    let result = Keychain::run(Action::Load, &path, Secret::default());
+    let deleted = security("delete-generic-password").output().unwrap();
+    assert!(deleted.status.success());
+    assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::PermissionDenied));
+    assert!(!path.exists());
+}
