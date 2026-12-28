@@ -116,8 +116,9 @@ impl Preferences {
                     )
                 })
                 .children(
-                    [("↑", -1isize, "toolbar.earlier"), ("↓", 1, "toolbar.later")].map(
-                        |(arrow, by, key)| {
+                    [("↑", -1isize, "toolbar.earlier"), ("↓", 1, "toolbar.later")]
+                        .into_iter()
+                        .map(|(arrow, by, key)| {
                             let other = i
                                 .checked_add_signed(by)
                                 .filter(|v| *v < rules.formats.len());
@@ -132,8 +133,7 @@ impl Preferences {
                                         cx.notify();
                                     }
                                 }))
-                        },
-                    ),
+                        }),
                 )
                 .child(
                     Button::new(("test-viewer", i))
@@ -201,6 +201,7 @@ impl Preferences {
                     ("viewer.document.rich", Mode::Formatted),
                     ("viewer.document.both", Mode::Both),
                 ]
+                .into_iter()
                 .map(|(key, m)| {
                     Button::new((key, i))
                         .small()

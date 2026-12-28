@@ -147,7 +147,15 @@ fn neutral_theme_snapshots() {
 #[test]
 #[ignore = "Manual D3D11 check of the settings pages on a Windows desktop"]
 fn plugin_settings_snapshots() {
-    workspace_snapshots(Sample::Plugins);
+    // Match the Windows executable's main stack. The larger test thread
+    // otherwise hides stack overflows when rendering the plugin list.
+    std::thread::Builder::new()
+        .name("plugin-settings".into())
+        .stack_size(1024 * 1024)
+        .spawn(|| workspace_snapshots(Sample::Plugins))
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
@@ -379,7 +387,7 @@ fn workspace_snapshots(sample: Sample) {
                     });
                 });
                 let mut output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-                if matches!(sample, Sample::Workspace) {
+                if matches!(sample, Sample::Workspace | Sample::Plugins) {
                     output.push("debug");
                 }
                 if let Sample::Editor(language) = sample {

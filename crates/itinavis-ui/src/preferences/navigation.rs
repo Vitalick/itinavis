@@ -80,7 +80,6 @@ impl Preferences {
                 );
                 count += 1;
             }
-            let selected = section == self.section && self.plugins.detail.is_none();
             if section == self.section {
                 rows = fields;
                 if self.reveal_section && (is_plugins || open) {
@@ -91,35 +90,7 @@ impl Preferences {
             if !is_plugins && !open {
                 continue;
             }
-            let button = Button::new(section.key())
-                .flex_shrink_0()
-                .flex_1()
-                .min_w_0()
-                .justify_start()
-                .small()
-                .when(compact_navigation, |b| b.xsmall())
-                .ghost()
-                .when(!is_plugins, |b| b.pl_4())
-                .icon(section.icon())
-                .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
-                .when(is_plugins, |b| b.font_weight(FontWeight::BOLD))
-                .tooltip(label(section.key()))
-                .accessibility_label(label(section.key()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_left()
-                        .truncate()
-                        .child(label(section.key())),
-                )
-                .selected(selected)
-                .toggled(selected)
-                .on_click(cx.listener(move |form, _, _, cx| {
-                    form.plugins.detail = None;
-                    form.section = section;
-                    cx.notify();
-                }));
+            let button = self.settings_section_button(section, compact_navigation, cx);
             let row = div()
                 .flex()
                 .flex_shrink_0()
@@ -148,36 +119,93 @@ impl Preferences {
             if is_plugins && open {
                 for &entry in plugin_pages {
                     let id = entry.id.as_str();
-                    let name = entry.name(self.draft.language);
                     let active = self.plugins.detail.is_some_and(|detail| detail.id == id);
                     if active && self.reveal_plugin {
                         self.navigation_scroll
                             .scroll_to_top_of_item(count.saturating_sub(1));
                         self.reveal_plugin = false;
                     }
-                    nav = nav.child(
-                        Button::new(SharedString::from(format!("settings-plugin-{id}")))
-                            .flex_shrink_0()
-                            .w_full()
-                            .justify_start()
-                            .pl_8()
-                            .small()
-                            .when(compact_navigation, |b| b.xsmall())
-                            .ghost()
-                            .selected(active)
-                            .toggled(active)
-                            .accessibility_label(name)
-                            .tooltip(name)
-                            .child(div().min_w_0().flex_1().text_left().truncate().child(name))
-                            .on_click(cx.listener(move |form, _, _, cx| {
-                                form.select_plugin(entry);
-                                cx.notify();
-                            })),
-                    );
+                    nav = nav.child(self.plugin_navigation_button(
+                        entry,
+                        active,
+                        compact_navigation,
+                        cx,
+                    ));
                     count += 1;
                 }
             }
         }
         (nav, rows)
+    }
+
+    // Keep each button's builder chain in its own stack frame. Together they
+    // can overflow the Windows main thread in unoptimized builds.
+    fn settings_section_button(
+        &self,
+        section: Section,
+        compact_navigation: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let is_plugins = section == Section::Plugins;
+        let selected = section == self.section && self.plugins.detail.is_none();
+        Button::new(section.key())
+            .flex_shrink_0()
+            .flex_1()
+            .min_w_0()
+            .justify_start()
+            .small()
+            .when(compact_navigation, |b| b.xsmall())
+            .ghost()
+            .when(!is_plugins, |b| b.pl_4())
+            .icon(section.icon())
+            .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
+            .when(is_plugins, |b| b.font_weight(FontWeight::BOLD))
+            .tooltip(label(section.key()))
+            .accessibility_label(label(section.key()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_left()
+                    .truncate()
+                    .child(label(section.key())),
+            )
+            .selected(selected)
+            .toggled(selected)
+            .on_click(cx.listener(move |form, _, _, cx| {
+                form.plugins.detail = None;
+                form.section = section;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn plugin_navigation_button(
+        &self,
+        entry: &'static itinavis_plugins::Entry,
+        active: bool,
+        compact_navigation: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let id = entry.id.as_str();
+        let name = entry.name(self.draft.language);
+        Button::new(SharedString::from(format!("settings-plugin-{id}")))
+            .flex_shrink_0()
+            .w_full()
+            .justify_start()
+            .pl_8()
+            .small()
+            .when(compact_navigation, |b| b.xsmall())
+            .ghost()
+            .selected(active)
+            .toggled(active)
+            .accessibility_label(name)
+            .tooltip(name)
+            .child(div().min_w_0().flex_1().text_left().truncate().child(name))
+            .on_click(cx.listener(move |form, _, _, cx| {
+                form.select_plugin(entry);
+                cx.notify();
+            }))
+            .into_any_element()
     }
 }
