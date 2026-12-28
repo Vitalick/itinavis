@@ -461,7 +461,14 @@ impl Attempt {
                         scopes
                             .into_iter()
                             .filter(|(scope, _)| scope.is_supported())
-                            .map(|(_, key)| Radio::new(key).label(label(key))),
+                            .map(|(scope, key)| {
+                                let caption = if scope == Lifetime::Protected {
+                                    profiles::vault::system_label().unwrap_or(key)
+                                } else {
+                                    key
+                                };
+                                Radio::new(key).label(label(caption))
+                            }),
                     )
                     .on_change(cx.listener(move |a, i: &usize, win, cx| {
                         a.scope = scopes[*i].0;

@@ -760,8 +760,7 @@ async fn shared_key_scope_survives_a_different_host_user_and_path(cx: &mut TestA
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(attempt.read(cx).scope == Lifetime::Once);
-        #[cfg(windows)]
-        {
+        if Lifetime::Protected.is_supported() {
             win.click("ssh.prompt.protected", cx);
             assert!(attempt.read(cx).scope == Lifetime::Protected);
         }
@@ -799,7 +798,7 @@ async fn shared_key_scope_survives_a_different_host_user_and_path(cx: &mut TestA
     let rotated = ask([35; 32], "copy", cx);
     assert!(rotated.is_empty());
     cx.update(|cx| assert!(attempt.read(cx).question().is_some()));
-    binding.forget().unwrap();
+    binding.forget_process().unwrap();
     assert!(binding.load().is_none());
 }
 

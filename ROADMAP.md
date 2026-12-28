@@ -168,9 +168,13 @@ Reuse existing button icons for matching menu items, including operations on fol
 
 ### Save credentials in the system store on all desktops
 
-**IN PROGRESS**
+**CHECKING**
 
 Support named logins and saved connection passwords with Secret Service on Linux and Keychain on macOS alongside Windows Credential Manager. Allow changing and forgetting a password. If the store is unavailable, report it and never fall back to plaintext.
+
+- [x] Windows - 0.7.0, reused a key passphrase across two profiles and checked the system store option in the login dialog.
+- [x] Linux - 0.7.0, wrote, replaced, read and removed test secrets in an isolated Secret Service collection in Docker.
+- [ ] macOS - run the same store tests with a login Keychain, verify changing and forgetting a named password and handling denied access. The Keychain service requires macOS.
 
 ### Create, convert and publish SSH keys
 

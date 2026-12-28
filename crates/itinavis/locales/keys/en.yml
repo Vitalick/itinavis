@@ -33,3 +33,5 @@ vault:
   repeat: "Repeat the password (at least 8 characters)"
   store: "Store"
   windows: "Windows credentials"
+  linux: "Linux Secret Service"
+  macos: "macOS Keychain"

@@ -33,3 +33,5 @@ vault:
   repeat: "Повторите пароль (от 8 символов)"
   store: "Сохранить"
   windows: "Учётные данные Windows"
+  linux: "Хранилище паролей Linux (Secret Service)"
+  macos: "Связка ключей macOS"
