@@ -1,5 +1,5 @@
 use super::*;
-use profiles::vault::{Lifetime, LoginKey};
+use profiles::vault::LoginKey;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
@@ -115,6 +115,14 @@ pub(super) fn save(
     previous: Option<&Account>,
     change: Option<(Account, Zeroizing<String>)>,
 ) -> Result<Vec<Account>, &'static str> {
+    save_with(previous, change, |id| LoginKey::account(id).forget())
+}
+
+fn save_with(
+    previous: Option<&Account>,
+    change: Option<(Account, Zeroizing<String>)>,
+    forget: impl Fn([u8; 32]) -> std::io::Result<()>,
+) -> Result<Vec<Account>, &'static str> {
     let path = settings::config_file("login-accounts.json").map_err(|_| ERROR)?;
     fs::create_dir_all(path.parent().ok_or(ERROR)?).map_err(|_| ERROR)?;
     // The catalogue is replaced atomically. Hold a separate file lock until
@@ -130,7 +138,8 @@ pub(super) fn save(
         fs::TryLockError::WouldBlock => "ssh.profile.conflict",
         fs::TryLockError::Error(_) => ERROR,
     })?;
-    let mut list = read_accounts(&path)?;
+    let original = read_accounts(&path)?;
+    let mut list = original.clone();
     if let Some(old) = previous {
         let i = list
             .iter()
@@ -166,7 +175,7 @@ pub(super) fn save(
         new_id = account.reference;
         if let Some(id) = new_id.filter(|id| Some(*id) != old_id) {
             LoginKey::account(id)
-                .store(Lifetime::Protected, password)
+                .store_protected(&password)
                 .map_err(|_| ERROR)?;
         }
         list.push(account);
@@ -174,12 +183,21 @@ pub(super) fn save(
     }
     if settings::write_json(&path, &list).is_err() {
         if let Some(id) = new_id.filter(|id| Some(*id) != old_id) {
-            let _ = LoginKey::account(id).forget();
+            let _ = forget(id);
         }
         return Err(ERROR);
     }
-    if let Some(id) = old_id.filter(|id| Some(*id) != new_id) {
-        LoginKey::account(id).forget().map_err(|_| ERROR)?;
+    if let Some(id) = old_id.filter(|id| Some(*id) != new_id)
+        && forget(id).is_err()
+    {
+        // A locked service must not orphan the old credential. Retire a new
+        // password only after the restored catalogue no longer refers to it.
+        if settings::write_json(&path, &original).is_ok()
+            && let Some(id) = new_id
+        {
+            let _ = forget(id);
+        }
+        return Err(ERROR);
     }
     Ok(list)
 }
@@ -191,7 +209,7 @@ mod tests {
     #[test]
     #[ignore = "Uses a temporary random account in the system credential store"]
     fn rotate_saved_password_without_writing_secrets_to_the_catalogue() {
-        if !super::Lifetime::Protected.is_supported() {
+        if !super::profiles::vault::Lifetime::Protected.is_supported() {
             return;
         }
         let mut a = Account {
@@ -220,6 +238,24 @@ mod tests {
         assert!(reused.is_err());
         assert!(!json.unwrap().contains("test value"));
         assert!(one.password().is_err() && two.password().is_err());
+    }
+
+    #[test]
+    fn inaccessible_store_preserves_the_saved_account_for_retry() {
+        let account = Account {
+            title: "Test rollback".into(),
+            user: "test".into(),
+            method: Method::Password,
+            key: String::new(),
+            reference: Some([9; 32]),
+        };
+        let path = super::settings::config_file("login-accounts.json").unwrap();
+        super::settings::write_json(&path, &[&account]).unwrap();
+        let result = super::save_with(Some(&account), None, |_| {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        });
+        assert_eq!(result.err(), Some(super::ERROR));
+        assert!(accounts().unwrap() == [account]);
     }
 
     #[test]

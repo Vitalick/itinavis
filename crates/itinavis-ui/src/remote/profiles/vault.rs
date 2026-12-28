@@ -12,9 +12,17 @@ use ring::{
 use std::{io, num::NonZeroU32, path::Path};
 use zeroize::Zeroizing;
 
-#[cfg(any(test, not(windows)))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::SecretService as System;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::Keychain as System;
+#[cfg(any(test, not(any(windows, target_os = "linux", target_os = "macos"))))]
 mod unsupported;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use unsupported::Unsupported as System;
 #[cfg(windows)]
 mod windows;
@@ -24,11 +32,38 @@ use windows::CredentialManager as System;
 trait SystemVault {
     const LABEL: Option<&'static str>;
 
-    fn run(action: Action, path: &Path, payload: Secret) -> io::Result<Option<Secret>>;
+    fn access(action: Action, tag: &str, payload: Secret) -> io::Result<Option<Secret>>;
+
+    fn run(action: Action, path: &Path, payload: Secret) -> io::Result<Option<Secret>> {
+        if payload.len() > MAX {
+            return Err(denied());
+        }
+        let value = Self::access(action, &system_tag(path), payload)?;
+        if value.as_ref().is_some_and(|v| v.len() > MAX) {
+            return Err(denied());
+        }
+        Ok(value)
+    }
 
     /// Forgetting an already absent verified login succeeds. Manual deletion
     /// still reports the error through the regular vault action.
-    fn forget_login(path: &Path) -> io::Result<()>;
+    fn forget_login(path: &Path) -> io::Result<()> {
+        match Self::run(Action::Remove, path, Secret::default()) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result.map(|_| ()),
+        }
+    }
+}
+
+pub(in crate::remote) fn system_label() -> Option<&'static str> {
+    System::LABEL
+}
+
+// Keep the original Windows identifier. No workspace paths, usernames or
+// endpoint details need to be visible in the system store's metadata.
+fn system_tag(path: &Path) -> String {
+    let id = digest::digest(&digest::SHA256, path.as_os_str().as_encoded_bytes());
+    id.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[test]
@@ -79,10 +114,12 @@ fn process_secret_is_bound_to_login_and_key() {
     assert_eq!(&**key.load().unwrap(), "demo");
     PROCESS.lock().unwrap().remove(&key);
 }
-#[cfg(windows)]
 #[test]
-#[ignore = "Use a disposable credential in the Windows vault"]
-fn windows_identity_roundtrip() {
+#[ignore = "Uses a temporary random identity in the system credential store"]
+fn system_identity_roundtrip() {
+    if !Lifetime::Protected.is_supported() {
+        return;
+    }
     let mut id = [0; 32];
     SystemRandom::new().fill(&mut id).unwrap();
     let key = LoginKey::identity(id);
@@ -92,11 +129,37 @@ fn windows_identity_roundtrip() {
             Zeroizing::new("temporary test value".into()),
         )
         .unwrap();
-    PROCESS.lock().unwrap().remove(&key);
+    key.forget_process().unwrap();
     let read = key.load_scoped();
     key.forget().unwrap();
     assert!(matches!(read,Some((Lifetime::Protected, value)) if *value=="temporary test value"));
     assert!(key.load().is_none());
+    key.forget().unwrap();
+}
+
+#[test]
+#[ignore = "Uses a temporary profile in the system credential store"]
+fn system_profile_roundtrip() {
+    if !Lifetime::Protected.is_supported() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("one.vault");
+    let other = dir.path().join("two.vault");
+    let run = |action, bytes: &[u8]| System::run(action, &profile, Secret::new(bytes.to_vec()));
+    run(Action::Store, b"temporary").unwrap();
+    let replacement = "[\"тест\",\"a b\",\"\"]".as_bytes();
+    run(Action::Store, replacement).unwrap();
+    let loaded = run(Action::Load, &[]);
+    let unrelated = System::run(Action::Load, &other, Secret::default());
+    run(Action::Remove, &[]).unwrap();
+    assert_eq!(loaded.unwrap().unwrap().as_slice(), replacement);
+    assert_eq!(unrelated.unwrap_err().kind(), io::ErrorKind::NotFound);
+    assert_eq!(
+        run(Action::Remove, &[]).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    assert!(!profile.exists());
 }
 
 type Secret = Zeroizing<Vec<u8>>;
@@ -116,7 +179,7 @@ pub(in crate::remote) enum Lifetime {
 
 impl Lifetime {
     pub(in crate::remote) fn is_supported(self) -> bool {
-        self != Self::Protected || System::LABEL.is_some()
+        self != Self::Protected || system_label().is_some()
     }
 }
 
@@ -186,23 +249,30 @@ impl LoginKey {
         match scope {
             Lifetime::Once => return Ok(()),
             Lifetime::Process => {}
-            Lifetime::Protected => {
-                if !scope.is_supported() {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-                System::run(
-                    Action::Store,
-                    &self.path()?,
-                    Secret::new(secret.as_bytes().to_vec()),
-                )?;
-            }
+            Lifetime::Protected => self.store_protected(&secret)?,
         }
         PROCESS.lock().map_err(|_| denied())?.insert(self, secret);
         Ok(())
     }
 
-    pub(in crate::remote) fn forget(&self) -> io::Result<()> {
+    // Named accounts read the current value from the system store and never
+    // put an extra copy in the verified SSH login cache.
+    pub(in crate::remote) fn store_protected(&self, secret: &str) -> io::Result<()> {
+        System::run(
+            Action::Store,
+            &self.path()?,
+            Secret::new(secret.as_bytes().to_vec()),
+        )?;
+        Ok(())
+    }
+
+    pub(in crate::remote) fn forget_process(&self) -> io::Result<()> {
         PROCESS.lock().map_err(|_| denied())?.remove(self);
+        Ok(())
+    }
+
+    pub(in crate::remote) fn forget(&self) -> io::Result<()> {
+        self.forget_process()?;
         if Lifetime::Protected.is_supported() {
             System::forget_login(&self.path()?)?;
         }
@@ -471,7 +541,7 @@ impl Manager {
 
     pub(super) fn vault_bar(&self, busy: bool, cx: &Context<Self>) -> Div {
         let mut bar = div().flex().flex_col().gap_1();
-        for (use_system_vault, caption) in [(false, Some("vault.master")), (true, System::LABEL)] {
+        for (use_system_vault, caption) in [(false, Some("vault.master")), (true, system_label())] {
             let Some(caption) = caption else { continue };
             let mut row = div()
                 .flex()

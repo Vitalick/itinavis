@@ -1,6 +1,6 @@
 use super::{Action, Secret, SystemVault, denied};
-use ring::digest;
-use std::{io, path::Path};
+use std::io;
+use windows_sys::Win32::Foundation::ERROR_NOT_FOUND;
 use windows_sys::Win32::Security::Credentials::{
     CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW,
     CredDeleteW, CredFree, CredReadW, CredWriteW,
@@ -10,27 +10,26 @@ use windows_sys::Win32::Security::Credentials::{
 /// No discovery of other credentials, and no use of enterprise roaming.
 pub(super) struct CredentialManager;
 
+fn credential_error() -> io::Error {
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_NOT_FOUND as i32) {
+        io::ErrorKind::NotFound.into()
+    } else {
+        error
+    }
+}
+
 impl SystemVault for CredentialManager {
     const LABEL: Option<&'static str> = Some("vault.windows");
 
-    fn forget_login(path: &Path) -> io::Result<()> {
-        use windows_sys::Win32::Foundation::ERROR_NOT_FOUND;
-        match Self::run(Action::Remove, path, Secret::default()) {
-            Err(error) if error.raw_os_error() == Some(ERROR_NOT_FOUND as i32) => Ok(()),
-            result => result.map(|_| ()),
-        }
-    }
-
-    fn run(action: Action, path: &Path, mut payload: Secret) -> io::Result<Option<Secret>> {
-        let id = digest::digest(&digest::SHA256, path.as_os_str().as_encoded_bytes());
-        let tag: String = id.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    fn access(action: Action, tag: &str, mut payload: Secret) -> io::Result<Option<Secret>> {
         let mut name: Vec<_> = format!("Itinavis/{tag}\0").encode_utf16().collect();
         let ok = match action {
             Action::Load => {
                 let mut raw = std::ptr::null_mut();
                 // SAFETY: name is NUL terminated. The out pointer is live through the call.
                 if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut raw) } == 0 {
-                    return Err(io::Error::last_os_error());
+                    return Err(credential_error());
                 }
                 // SAFETY: a successful read yields a single credentials allocation. Copy only
                 // its bounded byte slice and release it before returning.
@@ -77,7 +76,7 @@ impl SystemVault for CredentialManager {
             Action::Change => return Err(denied()),
         };
         if ok == 0 {
-            Err(io::Error::last_os_error())
+            Err(credential_error())
         } else {
             Ok(None)
         }
