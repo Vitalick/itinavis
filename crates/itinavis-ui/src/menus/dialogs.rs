@@ -21,6 +21,31 @@ fn render_about_repository(cx: &App) -> Div {
         )
 }
 
+fn handbook(language: &str) -> &'static str {
+    macro_rules! edition {
+        ($suffix:literal) => {
+            concat!(
+                include_str!(concat!("../../../../docs/USER_GUIDE", $suffix, ".md")),
+                "\n\n",
+                include_str!(concat!("../../../../docs/BUILD", $suffix, ".md")),
+                "\n\n",
+                include_str!(concat!("../../../../PLUGINS", $suffix, ".md")),
+                "\n\n",
+                include_str!("../../../../ROADMAP.md"),
+                "\n\n",
+                include_str!(concat!("../../../itinavis-cli/README", $suffix, ".md")),
+                "\n\n",
+                include_str!(concat!("../../../../README", $suffix, ".md"))
+            )
+        };
+    }
+    match language {
+        "ru" => edition!(".ru"),
+        "zh-CN" | "zh" => edition!(".zh"),
+        _ => edition!(""),
+    }
+}
+
 impl Workspace {
     pub(super) fn mask_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
         let pane = self.files[&self.active].pane.clone();
@@ -63,33 +88,7 @@ impl Workspace {
             use gpui_kit::component::input::TextareaState;
             use itinavis_ui_components::Textarea;
             let text = if cmd == Item::Handbook {
-                if self.settings.language == "ru" {
-                    concat!(
-                        include_str!("../../../../docs/USER_GUIDE.ru.md"),
-                        "\n\n",
-                        include_str!("../../../../docs/BUILD.ru.md"),
-                        "\n\n",
-                        include_str!("../../../../ROADMAP.md"),
-                        "\n\n",
-                        include_str!("../../../itinavis-cli/README.ru.md"),
-                        "\n\n",
-                        include_str!("../../../../README.ru.md")
-                    )
-                    .to_owned()
-                } else {
-                    concat!(
-                        include_str!("../../../../docs/USER_GUIDE.md"),
-                        "\n\n",
-                        include_str!("../../../../docs/BUILD.md"),
-                        "\n\n",
-                        include_str!("../../../../ROADMAP.md"),
-                        "\n\n",
-                        include_str!("../../../itinavis-cli/README.md"),
-                        "\n\n",
-                        include_str!("../../../../README.md")
-                    )
-                    .to_owned()
-                }
+                handbook(self.settings.language).to_owned()
             } else {
                 // Allow list only. No command lines, environment, paths, identities, or user content.
                 serde_json::json!({
@@ -375,4 +374,22 @@ fn shortcut_row(name: String, shortcut: &'static str, cx: &App) -> Div {
                 .text_color(cx.theme().muted_foreground)
                 .child(itinavis::shortcut(shortcut)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::handbook;
+
+    #[test]
+    fn handbook_follows_the_interface_language() {
+        for (language, title) in [
+            ("en", "# Itinavis user guide"),
+            ("ru", "# Руководство пользователя Itinavis"),
+            ("zh-CN", "# Itinavis 用户指南"),
+        ] {
+            let text = handbook(language);
+            assert!(text.contains(title));
+            assert!(text.contains(include_str!("../../../../ROADMAP.md")));
+        }
+    }
 }
