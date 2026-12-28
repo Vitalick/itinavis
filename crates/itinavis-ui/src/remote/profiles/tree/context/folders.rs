@@ -85,7 +85,7 @@ impl Manager {
         let folder = path.to_owned();
         menu.item(
             action(owner, "server.actions.properties", move |m, win, cx| {
-                m.group_dialog(Some(folder.clone()), win, cx)
+                m.folder_properties(&folder, win, cx)
             })
             .disabled(busy),
         )

@@ -1208,8 +1208,8 @@ Enable the plugin for the protocol you need and get the address and sign-in deta
 
 Click a folder arrow to expand or collapse its branch. The lines connect each server to its folder. Search opens matching branches. Collapse one to compare results in other folders, then clear the filter to restore the previous tree.
 
-1. Press **Ctrl+F** in the tree or choose **Find…** on the toolbar. Enter a query and select **Server name**, **Host**, **Description** or **Folder name**. Enable **Match case** if needed. Press **F3** for the next match. The tree opens the matching branch.
-2. Select a server and press **Ctrl+D** or choose **Duplicate…**. Review the proposed name. For SSH you can change the host and port. Confirm and check that the new profile appears beside the original. **Alt+Enter** opens properties and **Ctrl+Shift+C** copies the path.
+1. Press **Alt+I** for the server filter or **Alt+Y** for the command filter. This also opens a hidden list. Press **Ctrl+F** in the tree or choose **Find…** on the toolbar. Enter a query and select **Server name**, **Host**, **Description** or **Folder name**. Enable **Match case** if needed. Press **F3** for the next match. The tree opens the matching branch.
+2. Select a server and press **Ctrl+D** or choose **Duplicate…**. Review the proposed name. For SSH you can change the host and port. Confirm and check that the new profile appears beside the original. **Alt+Enter** opens properties and **Ctrl+Shift+C** copies the path. On a folder, **Alt+Enter** opens **Folder properties** with the full path and counts of nested folders and servers. Choose **Edit SSH profiles…** and review the list before saving. This covers available SSH profiles throughout this branch regardless of filters and check marks.
 3. Press **F2** or make a separate single click on the selected name to rename a server or folder in place. **Enter** saves and **Esc** cancels.
 4. Drop a row in the middle of a folder to move it inside. A line at the edge marks the insertion point and switches to manual order. Modifiers always move the row. **Reset to alphabetical order** clears the manual order.
 

@@ -3,6 +3,75 @@ use gpui_kit::{Modifiers, MouseButton, point, test::TestEventExt};
 use std::time::Duration;
 
 #[gpui_kit::test]
+async fn folder_properties_report_descendants_and_open_the_ssh_editor(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut data = three_profiles();
+    data.ensure_group("Lab/Sub").unwrap();
+    data.ensure_group("Laboratory").unwrap();
+    for (profile, group) in data
+        .profiles
+        .iter_mut()
+        .zip(["Lab", "Lab/Sub", "Laboratory"])
+    {
+        profile.group = group.into();
+    }
+    catalog::save(&path, &Catalog::default(), data).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-group-Lab", cx);
+        win.press("alt-enter", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("folder-location").label(), Some("Lab"));
+        assert_eq!(win.find("server.folder.subfolders").label(), Some("1"));
+        assert_eq!(win.find("server.folder.total").label(), Some("2"));
+        assert_eq!(win.find("server.folder.ssh").label(), Some("2"));
+        assert!(win.try_find("server-group-name").is_none());
+        win.click("folder-edit", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("folder-location").is_none());
+        assert!(win.has_active_dialog(cx));
+        assert!(panel.read(cx).store.read(cx).checked.is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn alt_i_and_alt_y_reopen_and_select_the_correct_filter(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| w.toggle_servers(win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (key, field, value) in [
+        ("alt-i", "server-search", "first"),
+        ("alt-y", "snippet.search", "cmd"),
+        ("alt-i", "server-search", "second"),
+        ("alt-y", "snippet.search", "other"),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.input(value, cx);
+            win.render_frame(cx);
+            assert_eq!(win.find(field).value(), Some(value), "{key}");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn server_shortcuts_follow_marks_instead_of_the_previous_cursor(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

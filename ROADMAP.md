@@ -156,7 +156,7 @@ Offer all enabled connection types from the same Connect… dialog, including Te
 
 ### Inspect a server folder and focus either filter
 
-**IN PROGRESS**
+**DONE**
 
 Give a folder its own properties with its location, contents and access to settings for the servers inside it. Keep inline rename and moving the folder separate. Use Alt+I for the server filter and Alt+Y for saved commands, showing the list when needed.
 

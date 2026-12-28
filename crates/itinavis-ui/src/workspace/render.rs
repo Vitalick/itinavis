@@ -156,6 +156,7 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(Self::alt_menu))
             .capture_key_down(cx.listener(Self::menu_keys))
+            .capture_key_down(cx.listener(Self::focus_list_filter))
             .when(self.floating_sidebar(), |d| {
                 // Blank space and toolbar buttons need not take keyboard focus.
                 // The panel, its popups and its toggle occlude this hitbox.

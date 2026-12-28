@@ -35,7 +35,7 @@ impl Manager {
 
     pub(super) fn properties(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         match self.single_target(cx) {
-            Some(Target::Group(path)) => self.group_dialog(Some(path), win, cx),
+            Some(Target::Group(path)) => self.folder_properties(&path, win, cx),
             Some(Target::Profile(id))
                 if self
                     .store

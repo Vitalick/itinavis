@@ -9,6 +9,7 @@ use selection::Target;
 mod context;
 mod duplicate;
 mod find;
+mod folder_properties;
 mod movement;
 mod panel;
 mod rename;
@@ -572,6 +573,7 @@ impl Manager {
                 let group = path.clone();
                 let menu = menu.item(
                     PopupMenuItem::new(label("server.groups.rename"))
+                        .icon(assets::IconName::TextCursorInput)
                         .disabled(busy)
                         .on_click(move |_, win, cx| {
                             let _ = rename.update(cx, |m, cx| {
@@ -603,6 +605,7 @@ impl Manager {
                             label("server.edit.remove_many"),
                             store.mark_count()
                         ))
+                        .icon(assets::IconName::Trash)
                         .disabled(busy)
                         .on_click(move |_, win, cx| {
                             let _ = owner.update(cx, |m, cx| m.remove_profiles(None, win, cx));
@@ -1144,6 +1147,7 @@ impl Manager {
                     return;
                 }
                 match e.keystroke.key.as_str() {
+                    "i" if mods.alt && !primary && !mods.shift => m.select_search(win, cx),
                     "f" if primary && !mods.shift && !mods.alt => m.find_dialog(win, cx),
                     "f3" if mods == Modifiers::default() => m.find_next(win, cx),
                     "f5" if primary && !mods.shift && !mods.alt => m.refresh_profiles(win, cx),
@@ -1196,13 +1200,25 @@ impl Manager {
                     .items_center()
                     .gap_1()
                     .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.search)
-                                .id("server-search")
-                                .cleanable(true)
-                                .small()
-                                .aria_label(label("server.catalog.search")),
-                        ),
+                        div()
+                            .id("server-filter")
+                            .flex_1()
+                            .min_w_0()
+                            .tooltip(|win, cx| {
+                                Tooltip::new(format!(
+                                    "{} · {}",
+                                    label("server.catalog.search"),
+                                    itinavis::shortcut("Alt+I")
+                                ))
+                                .build(win, cx)
+                            })
+                            .child(
+                                Input::new(&self.search)
+                                    .id("server-search")
+                                    .cleanable(true)
+                                    .small()
+                                    .aria_label(label("server.catalog.search")),
+                            ),
                     )
                     .when(!live, |d| d.child(self.find_button(cx))),
             )

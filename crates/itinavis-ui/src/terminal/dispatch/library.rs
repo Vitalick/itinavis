@@ -72,6 +72,22 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn focus_command_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.expanded = false;
+        self.server_view.commands_visible = true;
+        self.ensure_library(win, cx);
+        if let Some(library) = &self.command_library {
+            library.update(cx, |library, cx| {
+                library.pending_rename = None;
+                library.filter.update(cx, |field, cx| {
+                    field.focus(win, cx);
+                    field.select_all(win, cx);
+                });
+                cx.notify();
+            });
+        }
+    }
+
     pub(crate) fn toggle_library(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.expanded = false;
         self.server_view.commands_visible = !self.server_view.commands_visible;

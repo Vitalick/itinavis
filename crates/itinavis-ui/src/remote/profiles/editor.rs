@@ -297,7 +297,11 @@ impl Manager {
         let patch = self.profile(cx);
         let mut lines = Vec::new();
         for p in &mut next.profiles {
-            if self.store.read(cx).checked.contains(&p.id) && !p.unavailable() {
+            let selected = match &self.batch_folder {
+                Some(folder) => p.storage.is_none() && tree::group_contains(folder, &p.group),
+                None => self.store.read(cx).checked.contains(&p.id),
+            };
+            if selected && !p.unavailable() {
                 let changes = apply_named_changes(p, &patch, &self.changes, |id| {
                     self.managed_key_name
                         .as_ref()
@@ -362,7 +366,10 @@ impl Manager {
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |m, cx| {
                         let store = m.store.read(cx);
-                        if store.busy || previous != store.data || checked != store.checked {
+                        if store.busy
+                            || previous != store.data
+                            || (m.batch_folder.is_none() && checked != store.checked)
+                        {
                             m.error = Some("ssh.profile.conflict");
                             cx.notify();
                             return;
@@ -370,7 +377,11 @@ impl Manager {
                         m.commit_catalog(
                             next.clone(),
                             m.selected,
-                            CatalogChange::Batch(checked.clone()),
+                            if m.batch_folder.is_some() {
+                                CatalogChange::Save
+                            } else {
+                                CatalogChange::Batch(checked.clone())
+                            },
                             win,
                             cx,
                         );

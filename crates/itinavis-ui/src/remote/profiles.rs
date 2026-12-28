@@ -344,6 +344,7 @@ pub(crate) struct Manager {
     port: Field,
     key: Field,
     managed_key_name: Option<(String, String)>,
+    batch_folder: Option<String>,
     batch_key_names: BTreeMap<PathBuf, String>,
     password: Field,
     group: Field,
@@ -473,6 +474,7 @@ impl Manager {
             }
             let title = match m.page {
                 Page::Summary => "ssh.sidebar.servers",
+                Page::Batch if m.batch_folder.is_some() => "server.folder.edit",
                 Page::Batch => "server.catalog.batch_title",
                 Page::Defaults => "server.catalog.default_settings",
                 _ if m.selected.is_some() => "ssh.prompt.edit",
@@ -675,6 +677,7 @@ impl Manager {
                 InputState::new(win, cx).placeholder(label("ssh.credentials.key_placeholder"))
             }),
             managed_key_name: None,
+            batch_folder: None,
             batch_key_names: BTreeMap::new(),
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
@@ -1201,6 +1204,13 @@ impl Manager {
             }
         })
         .detach();
+    }
+
+    pub(super) fn select_search(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| {
+            field.focus(win, cx);
+            field.select_all(win, cx);
+        });
     }
 
     pub(super) fn focus_search(&self, win: &mut Window, cx: &mut Context<Self>) {

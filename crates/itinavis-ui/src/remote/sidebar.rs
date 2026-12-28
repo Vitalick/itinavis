@@ -246,6 +246,41 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn focus_list_filter(
+        &mut self,
+        event: &KeyDownEvent,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &event.keystroke;
+        if key.modifiers
+            != (Modifiers {
+                alt: true,
+                ..Default::default()
+            })
+            || win.has_active_dialog(cx)
+        {
+            return;
+        }
+        match key.key.as_str() {
+            "i" if crate::menus::Item::Servers.available() => {
+                self.expanded = false;
+                if !self.servers_visible() {
+                    self.toggle_servers(win, cx);
+                }
+                if let Some(manager) = &self.servers {
+                    manager.update(cx, |m, cx| m.select_search(win, cx));
+                }
+            }
+            "y" => self.focus_command_filter(win, cx),
+            _ => return,
+        }
+        self.menus.cancel_alt();
+        win.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if !crate::menus::Item::Servers.available() {
             return;

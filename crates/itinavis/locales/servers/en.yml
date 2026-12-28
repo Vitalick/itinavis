@@ -10,6 +10,14 @@ forward:
   target: "Destination host"
 
 server:
+  folder:
+    properties: "Folder properties"
+    subfolders: "Subfolders"
+    total: "Servers in this folder and subfolders"
+    ssh: "Available SSH profiles"
+    edit: "Edit SSH profiles…"
+    hint: "Changes apply to available SSH profiles in this folder and its subfolders. Review the changes before saving."
+
   account: "Connection"
   copy_colors: "Copy colors from profile"
   description: "Description"
