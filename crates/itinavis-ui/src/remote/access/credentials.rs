@@ -2,9 +2,8 @@ use super::*;
 use profiles::vault::{Lifetime, LoginKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::{fs, path::Path};
 
-static EDIT: Mutex<()> = Mutex::new(());
 const ERROR: &str = "ssh.access.store_error";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +93,11 @@ impl Account {
 
 pub(in crate::remote) fn accounts() -> Result<Vec<Account>, &'static str> {
     let path = settings::config_file("login-accounts.json").map_err(|_| ERROR)?;
-    let entries: Vec<Account> = settings::read_json(&path).map_err(|_| ERROR)?;
+    read_accounts(&path)
+}
+
+fn read_accounts(path: &Path) -> Result<Vec<Account>, &'static str> {
+    let entries: Vec<Account> = settings::read_json(path).map_err(|_| ERROR)?;
     let mut references = std::collections::BTreeSet::new();
     let mut titles = std::collections::BTreeSet::new();
     for a in &entries {
@@ -112,8 +115,22 @@ pub(super) fn save(
     previous: Option<&Account>,
     change: Option<(Account, Zeroizing<String>)>,
 ) -> Result<Vec<Account>, &'static str> {
-    let _guard = EDIT.lock().map_err(|_| ERROR)?;
-    let mut list = accounts()?;
+    let path = settings::config_file("login-accounts.json").map_err(|_| ERROR)?;
+    fs::create_dir_all(path.parent().ok_or(ERROR)?).map_err(|_| ERROR)?;
+    // The catalogue is replaced atomically. Hold a separate file lock until
+    // the old secret has been retired, including across workspace processes.
+    let guard = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path.with_extension("lock"))
+        .map_err(|_| ERROR)?;
+    guard.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => "ssh.profile.conflict",
+        fs::TryLockError::Error(_) => ERROR,
+    })?;
+    let mut list = read_accounts(&path)?;
     if let Some(old) = previous {
         let i = list
             .iter()
@@ -155,9 +172,7 @@ pub(super) fn save(
         list.push(account);
         list.sort_by_cached_key(|a| a.title.to_lowercase());
     }
-    let stored = settings::config_file("login-accounts.json")
-        .and_then(|path| settings::write_json(&path, &list));
-    if stored.is_err() {
+    if settings::write_json(&path, &list).is_err() {
         if let Some(id) = new_id.filter(|id| Some(*id) != old_id) {
             let _ = LoginKey::account(id).forget();
         }
@@ -205,6 +220,29 @@ mod tests {
         assert!(reused.is_err());
         assert!(!json.unwrap().contains("test value"));
         assert!(one.password().is_err() && two.password().is_err());
+    }
+
+    #[test]
+    fn account_edits_respect_another_workspace_writers_lock() {
+        let lock =
+            std::fs::File::create(super::settings::config_file("login-accounts.lock").unwrap())
+                .unwrap();
+        lock.try_lock().unwrap();
+        let a = Account {
+            title: "Backup".into(),
+            user: "ci".into(),
+            method: Method::Agent,
+            key: String::new(),
+            reference: None,
+        };
+        assert_eq!(
+            save(None, Some((a.clone(), Default::default()))).err(),
+            Some("ssh.profile.conflict")
+        );
+        assert!(accounts().unwrap().is_empty());
+        drop(lock);
+        save(None, Some((a, Default::default()))).unwrap();
+        assert_eq!(accounts().unwrap().len(), 1);
     }
 
     #[test]
