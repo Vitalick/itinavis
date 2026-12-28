@@ -75,61 +75,66 @@ fn main() {
         eprintln!("Itinavis [--portable | --workspace DIR] [--server ID | [--] FOLDER]\n{error}");
         std::process::exit(2)
     });
-    let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
-    itinavis_plugins::registry();
     application().with_assets(icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
         icons::init(cx);
-        bind_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }
         })
         .detach();
-        let (bounds, display_id) = restart
-            .as_ref()
-            .and_then(|r| r.bounds(cx))
-            .unwrap_or_else(|| tabs::initial_bounds(cx));
-        let startup_window = tabs::StartupWindow::new(bounds);
-        let options = workspace_options(startup_window.bounds, display_id);
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            let folder = Location {
-                source: Arc::new(LocalFiles),
-                path,
-            };
-            cx.activate(true);
-            let (workspace, acknowledge) = if let Some(restart) = restart.take() {
-                restart.open(folder, window, cx)
-            } else {
-                (cx.new(|cx| Workspace::new(folder, window, cx)), None)
-            };
-            if let Some(error) = initial_error {
-                workspace.update(cx, |w, _| w.settings_error = Some(error));
-            }
-            updates::check_at_startup(expected_update, cx);
-            let closing = workspace.downgrade();
-            window.on_window_should_close(cx, move |win, cx| {
-                closing
-                    .update(cx, |w, cx| w.request_exit(win, cx))
-                    .unwrap_or(true)
-            });
-            let owner = workspace.downgrade();
-            window.on_next_frame(move |win, cx| {
-                startup_window.restore_after_first_frame(win, cx);
-                if let Some(ack) = acknowledge {
-                    let _ = owner.update(cx, |w, cx| {
-                        w.resume_admin_open(win, cx);
-                        if ack.ready().is_err() {
-                            cx.quit();
-                        }
-                    });
-                    return;
+        startup::after_unlock(cx, move |gate, cx| {
+            let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
+            itinavis_plugins::registry();
+            bind_keys(cx);
+            let (bounds, display_id) = restart
+                .as_ref()
+                .and_then(|r| r.bounds(cx))
+                .unwrap_or_else(|| tabs::initial_bounds(cx));
+            let startup_window = tabs::StartupWindow::new(bounds);
+            let options = workspace_options(startup_window.bounds, display_id);
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                let folder = Location {
+                    source: Arc::new(LocalFiles),
+                    path,
+                };
+                cx.activate(true);
+                let (workspace, acknowledge) = if let Some(restart) = restart.take() {
+                    restart.open(folder, window, cx)
+                } else {
+                    (cx.new(|cx| Workspace::new(folder, window, cx)), None)
+                };
+                if let Some(error) = initial_error {
+                    workspace.update(cx, |w, _| w.settings_error = Some(error));
                 }
-                let _ = owner.update(cx, |w, cx| w.startup(win, cx));
-            });
-            workspace
-        })
-        .detach_and_log_err(cx);
+                updates::check_at_startup(expected_update, cx);
+                let closing = workspace.downgrade();
+                window.on_window_should_close(cx, move |win, cx| {
+                    closing
+                        .update(cx, |w, cx| w.request_exit(win, cx))
+                        .unwrap_or(true)
+                });
+                let owner = workspace.downgrade();
+                window.on_next_frame(move |win, cx| {
+                    if let Some(gate) = gate {
+                        let _ = gate.update(cx, |_, prompt, _| prompt.remove_window());
+                    }
+                    startup_window.restore_after_first_frame(win, cx);
+                    if let Some(ack) = acknowledge {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.resume_admin_open(win, cx);
+                            if ack.ready().is_err() {
+                                cx.quit();
+                            }
+                        });
+                        return;
+                    }
+                    let _ = owner.update(cx, |w, cx| w.startup(win, cx));
+                });
+                workspace
+            })
+            .detach_and_log_err(cx);
+        });
     });
 }

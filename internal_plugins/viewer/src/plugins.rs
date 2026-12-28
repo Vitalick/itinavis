@@ -3,7 +3,7 @@ use crate::{Format, Preview, read_prefix};
 use itinavis_viewer_sdk as sdk;
 use std::{
     fs,
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Seek},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -62,8 +62,8 @@ pub fn plugin_config_path() -> io::Result<PathBuf> {
 pub fn ensure_plugin_config() -> io::Result<PathBuf> {
     let file = plugin_config_path()?;
     fs::create_dir_all(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-    match fs::File::create_new(&file) {
-        Ok(mut f) => f.write_all(EXAMPLES.as_bytes())?,
+    match itinavis_config::create_config(&file, EXAMPLES.as_bytes()) {
+        Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
@@ -138,7 +138,7 @@ impl ViewerPlugin {
                 .filter(|a| !matches!(a.adapter.as_deref(), Some("manual" | "wlx")))
                 .find_map(|a| Self::from_addon(a, file))
         };
-        match fs::read_to_string(plugin_config_path()?) {
+        match itinavis_config::read_text(plugin_config_path()?) {
             Ok(config) => {
                 let mut selected = Self::resolve(file, &config)?;
                 if let Some(plugin) = &mut selected
@@ -486,6 +486,7 @@ pub fn run_plugin_host() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     fn demo() -> PathBuf {
         std::env::temp_dir().join("Viewer with spaces.exe")

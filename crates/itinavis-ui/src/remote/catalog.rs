@@ -744,7 +744,7 @@ struct Undo {
 
 pub(super) fn before_import(path: &Path, current: &Catalog) -> Result<Catalog, &'static str> {
     let mut undo: Undo = serde_json::from_slice(
-        &std::fs::read(path.with_extension("before-toml.json"))
+        &itinavis_config::read_config(path.with_extension("before-toml.json"))
             .map_err(|_| "legacy.undo.no_backup")?,
     )
     .map_err(|_| "legacy.undo.no_backup")?;
@@ -782,11 +782,9 @@ pub(super) fn save_change(
     {
         let backup = path.with_extension("before-storage.json");
         if !backup.exists() {
-            let mut out =
-                std::fs::File::create_new(backup).map_err(|_| "ssh.profile.write_error")?;
-            let mut input = std::fs::File::open(path).map_err(|_| "ssh.profile.read_error")?;
-            io::copy(&mut input, &mut out)
-                .and_then(|_| out.sync_all())
+            let original =
+                itinavis_config::read_config(path).map_err(|_| "ssh.profile.read_error")?;
+            itinavis_config::create_config(&backup, &original)
                 .map_err(|_| "ssh.profile.write_error")?;
         }
     }

@@ -19,6 +19,7 @@ itinavis-analysis = { path = "../../plugins/analysis" }
 csv = "1"
 itinavis-config = { path = "../itinavis-config" }
 shlex = "2"
+zeroize = "1"
 base64 = "0.22"
 notify = "9"
 itinavis-ssh = { package = "itinavis-ssh-client", path = "../../plugins/ssh-client" }
@@ -34,3 +35,4 @@ tempfile = "3"
 url = "2"
 percent-encoding = "2"
 jiff = "0.2"
+rpassword = "7"

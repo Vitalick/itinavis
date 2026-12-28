@@ -273,7 +273,21 @@ fn configure(args: &ArgMatches) -> io::Result<()> {
     } else {
         None
     };
-    itinavis_config::configure_workspace(workspace)
+    itinavis_config::configure_workspace(workspace)?;
+    let protection = itinavis_config::Protection::current()?;
+    if protection.required()? {
+        use std::io::IsTerminal;
+        if !io::stdin().is_terminal() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "this workspace needs an interactive terminal to unlock settings",
+            ));
+        }
+        let password =
+            zeroize::Zeroizing::new(rpassword::prompt_password("Itinavis master password: ")?);
+        protection.unlock(&password)?;
+    }
+    Ok(())
 }
 
 fn dispatch(

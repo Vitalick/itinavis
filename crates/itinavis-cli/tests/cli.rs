@@ -2,6 +2,30 @@ use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 
+#[test]
+fn master_password_keeps_piped_input_out_of_protected_workspaces() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("appearance");
+    itinavis_config::write_config(&path, b"local settings").unwrap();
+    let profile = itinavis_config::Protection::for_settings(&path).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_itinavis-cli"))
+            .arg("--workspace")
+            .arg(dir.path())
+            .args(["stat", "."])
+            .output()
+            .unwrap()
+    };
+    assert!(run().status.success());
+    profile
+        .change_password("", Some("example password"))
+        .unwrap();
+    let encrypted = fs::read(&path).unwrap();
+    let result = run();
+    assert!(!result.status.success());
+    assert_eq!(fs::read(&path).unwrap(), encrypted);
+}
+
 fn run(cwd: &Path, args: &[&str], expected: i32) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_itinavis-cli"))
         .current_dir(cwd)

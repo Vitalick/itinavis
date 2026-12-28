@@ -14,7 +14,9 @@ use gpui_kit::{
 pub(super) use itinavis_config::config_file;
 pub(super) use itinavis_config::{read_json, write_json};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::{collections::BTreeMap, fs, io, path::Path};
+#[cfg(test)]
+use std::fs;
+use std::{collections::BTreeMap, io, path::Path};
 
 // Give each test an isolated profile, including when it reopens the desktop.
 #[cfg(test)]
@@ -395,7 +397,7 @@ impl Settings {
     }
 
     fn load(path: &Path) -> io::Result<(Self, Option<String>)> {
-        let saved = match fs::read_to_string(path) {
+        let saved = match itinavis_config::read_text(path) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Self::legacy(""), None)),
             Err(e) => return Err(e),

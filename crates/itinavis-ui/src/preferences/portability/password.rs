@@ -65,10 +65,16 @@ impl NewPassword {
     }
 }
 
+#[derive(Clone)]
+enum Target {
+    File(Arc<SettingsFile>),
+    Workspace(itinavis_config::Protection),
+}
+
 pub(super) struct PasswordDialog {
     dialog: Option<DialogId>,
     path: PathBuf,
-    file: Arc<SettingsFile>,
+    target: Target,
     importer: Option<WeakEntity<Preferences>>,
     current: Option<Entity<InputState>>,
     next: Option<NewPassword>,
@@ -85,13 +91,48 @@ impl PasswordDialog {
         win: &mut Window,
         cx: &mut App,
     ) {
+        let protected = file.protected;
+        Self::show(
+            path,
+            Target::File(Arc::new(file)),
+            protected,
+            importer,
+            win,
+            cx,
+        )
+    }
+
+    pub(super) fn workspace(win: &mut Window, cx: &mut App) -> io::Result<()> {
+        let path = settings::config_file("appearance")?;
+        let protection = itinavis_config::Protection::for_settings(&path)?;
+        let protected = protection.required()?;
+        Self::show(
+            path.parent().unwrap().to_owned(),
+            Target::Workspace(protection),
+            protected,
+            None,
+            win,
+            cx,
+        );
+        Ok(())
+    }
+
+    fn show(
+        path: PathBuf,
+        target: Target,
+        protected: bool,
+        importer: Option<WeakEntity<Preferences>>,
+        win: &mut Window,
+        cx: &mut App,
+    ) {
         let importing = importer.is_some();
+        let master = matches!(target, Target::Workspace(_));
         let form = cx.new(|cx| Self {
             dialog: None,
             path,
-            current: file.protected.then(|| masked(win, cx)),
+            current: protected.then(|| masked(win, cx)),
             next: (!importing).then(|| NewPassword::new(win, cx)),
-            file: Arc::new(file),
+            target,
             importer,
             remove_password: false,
             busy: false,
@@ -104,7 +145,9 @@ impl PasswordDialog {
             let d = dialog
                 .confirm()
                 .width((win.viewport_size().width - px(32.)).min(px(480.)))
-                .title(label(if importing {
+                .title(label(if master {
+                    "master.title"
+                } else if importing {
                     "settings.backup.password.unlock"
                 } else {
                     "settings.backup.password.title"
@@ -116,7 +159,11 @@ impl PasswordDialog {
                     false
                 });
             if busy {
-                d.footer(label("settings.backup.password.working"))
+                d.footer(label(if master {
+                    "master.working"
+                } else {
+                    "settings.backup.password.working"
+                }))
             } else {
                 d.footer(commands::buttons(if importing {
                     "common.open"
@@ -156,27 +203,31 @@ impl PasswordDialog {
             next = Some(password);
         }
         self.busy = true;
-        let file = self.file.clone();
+        let target = self.target.clone();
         let path = self.path.clone();
         let importing = self.importer.is_some();
         let job = cx.background_spawn(async move {
-            if importing {
-                file.open(&current).map(Some)
-            } else {
-                file.change_password(&path, &current, next.as_ref().map(|p| p.as_str()))
-                    .map(|_| None)
+            let next = next.as_ref().map(|p| p.as_str());
+            match target {
+                Target::File(file) if importing => file.open(&current).map(Some),
+                Target::File(file) => file.change_password(&path, &current, next).map(|_| None),
+                Target::Workspace(profile) => profile.change_password(&current, next).map(|_| None),
             }
         });
         cx.spawn_in(win, async move |owner, cx| {
             let result = job.await;
             let _ = owner.update_in(cx, |s, win, cx| {
                 s.busy = false;
+                let master = matches!(s.target, Target::Workspace(_));
                 let backup = match result {
                     Ok(backup) => backup,
                     Err(error) => {
                         s.error = Some(match error.kind() {
+                            io::ErrorKind::PermissionDenied if master => "master.invalid",
+                            io::ErrorKind::AlreadyExists if master => "master.changed",
+                            _ if master => "master.failed",
                             io::ErrorKind::AlreadyExists => "settings.backup.password.changed",
-                            io::ErrorKind::InvalidInput if s.file.protected => {
+                            io::ErrorKind::InvalidInput if s.current.is_some() => {
                                 "settings.backup.password.invalid"
                             }
                             _ => "settings.backup.password.failed",
@@ -192,7 +243,13 @@ impl PasswordDialog {
                     let _ = importer.update(cx, |form, cx| form.choose_parts(backup, win, cx));
                 } else {
                     win.push_notification(
-                        Notification::success(label(if s.remove_password {
+                        Notification::success(label(if master {
+                            if s.remove_password {
+                                "master.removed"
+                            } else {
+                                "master.saved"
+                            }
+                        } else if s.remove_password {
                             "settings.backup.password.removed"
                         } else {
                             "settings.backup.password.saved"
@@ -215,7 +272,9 @@ impl Render for PasswordDialog {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(div().truncate().child(self.path.display().to_string()));
+            .when(matches!(self.target, Target::File(_)), |d| {
+                d.child(div().truncate().child(self.path.display().to_string()))
+            });
         if let Some(current) = &self.current {
             body = body.child(field(
                 "settings.backup.password.current",
@@ -224,10 +283,15 @@ impl Render for PasswordDialog {
             ));
         }
         if let Some(next) = &self.next {
-            if self.file.protected {
+            let master = matches!(self.target, Target::Workspace(_));
+            if self.current.is_some() {
                 body = body.child(
                     Checkbox::new("remove-settings-password")
-                        .label(label("settings.backup.password.remove"))
+                        .label(label(if master {
+                            "master.remove"
+                        } else {
+                            "settings.backup.password.remove"
+                        }))
                         .checked(self.remove_password)
                         .disabled(self.busy)
                         .on_change(cx.listener(|s, checked, _, cx| {
@@ -241,7 +305,13 @@ impl Render for PasswordDialog {
                 body = body.child(next.controls(self.busy, cx));
             }
             body = body.child(div().text_color(cx.theme().muted_foreground).child(label(
-                if self.remove_password {
+                if master {
+                    if self.remove_password {
+                        "master.warning"
+                    } else {
+                        "master.hint"
+                    }
+                } else if self.remove_password {
                     "settings.backup.password.warning"
                 } else {
                     "settings.backup.password.hint"

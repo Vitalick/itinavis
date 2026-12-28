@@ -31,6 +31,9 @@ async fn tools_export_protected_settings_import_and_remove_password(cx: &mut Tes
             match id {
                 "export" => workspace.update(cx, |w, cx| w.export_settings(win, cx)),
                 "change" => workspace.update(cx, |w, cx| w.configuration_passphrase(win, cx)),
+                "master" => workspace.update(cx, |w, cx| {
+                    w.perform(crate::menus::Item::MasterPassword, win, cx)
+                }),
                 "settings" => workspace.update(cx, |w, cx| w.preferences(win, cx)),
                 "escape" => win.press(id, cx),
                 "confirm" => win.dispatch_action(
@@ -76,4 +79,19 @@ async fn tools_export_protected_settings_import_and_remove_password(cx: &mut Tes
     let file = SettingsFile::read(&path).unwrap();
     assert!(!file.protected);
     assert!(file.open("").unwrap().plugins.is_some());
+
+    let appearance = crate::settings::config_file("appearance").unwrap();
+    let profile = itinavis_config::Protection::for_settings(&appearance).unwrap();
+    assert!(!profile.required().unwrap());
+    step(cx, "master");
+    step(cx, "settings.backup.password.new");
+    step(cx, "settings.backup.password.repeat");
+    step(cx, "confirm");
+    assert!(profile.required().unwrap());
+    assert!(!SettingsFile::read(&path).unwrap().protected);
+    step(cx, "master");
+    step(cx, "settings.backup.password.current");
+    step(cx, "remove-settings-password");
+    step(cx, "confirm");
+    assert!(!profile.required().unwrap());
 }

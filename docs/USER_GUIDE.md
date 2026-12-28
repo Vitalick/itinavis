@@ -36,7 +36,7 @@ The file should appear in both panes with the same size. If the destination look
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [SSH agent and Git on Windows](#ssh-agent-and-git-on-windows) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
-- [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
+- [Credentials and migration](#credentials-and-migration) · [Application master password](#application-master-password) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
 
 [↑ Tasks](#tasks)
 
@@ -1084,7 +1084,13 @@ Close **Operations** with **×**. Check that the right pane contains `website.zi
 3. Check the action shown over the destination. Windows and macOS show one system preview from the start, including when you return to Itinavis. File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, look for the file icons and the count for a group. Hold **Option** over a writable folder in Finder to copy.
 4. Release to apply the displayed action or press **Esc** to cancel. Check the destination and the originals. A move removes the originals from their previous folder. A copy or shortcut leaves them in place.
 
-Release over the same folder to cancel. From File Explorer or Finder, drop onto a writable folder in Itinavis to review the requested action before applying it.
+Release over the same folder to cancel.
+
+### Drag files into Itinavis from a file manager
+
+1. Open a writable local folder in Itinavis. Drag a file into it from File Explorer, a Linux file manager (X11) or Finder.
+2. Before releasing the mouse, choose the action. On Windows and Linux, **Ctrl** copies, **Shift** moves and **Ctrl+Shift** creates a Windows shortcut or a Linux symbolic link. **Alt** also creates a shortcut on Windows. On macOS, use **Option** to copy, **Command** to move or **Command+Option** to create a symbolic link.
+3. Check the operation and destination in the confirmation dialog. If either side does not support the action, choose another. Press **Esc** to cancel and check the original is intact. After confirming a move, verify the file exists only in the destination.
 
 [↑ Tasks](#tasks)
 
@@ -1174,7 +1180,7 @@ Enable the plugin for the protocol you need and get the address and sign-in deta
 
    ![Quick connect dialog opened with Alt+Q](images/enter-host-en.png)
 
-   If the address or port is invalid, the field keeps the original text. Correct it and press `Enter` again.
+   If the address or port is invalid or DNS cannot resolve the host, the error appears below the field. The original address stays in the field. Correct it and press `Enter` again. To complete an address in **Connect…**, press `Alt+Shift+Q`. The form reuses the parts you entered.
 
    ![Port error with the full address still in the field](images/quick-error-en.png)
 
@@ -1425,6 +1431,23 @@ In the server editor, go to the **Profile** tab. Under **SSH connection**, find 
 - **SOCKS5** creates a local proxy. Enter only the listening port. Applications on this computer can use it without a password to make TCP connections through the SSH server. Enable it only when needed.
 
 Itinavis requests a bind address of `127.0.0.1`. All imported rules start disabled. Enable the rules you want and save the profile. They will start automatically on the next SSH connection.
+
+[↑ Tasks](#tasks)
+
+## Application master password
+
+You need write access to the workspace folder. Close other instances of Itinavis using that folder. Until you set a master password, startup works as before.
+
+1. Open **Tools > Application master password…**. Enter at least eight characters, confirm the password and choose **Save**. Wait for confirmation that the settings are encrypted. Keep the password in a safe place. It cannot be recovered.
+
+   ![Setting the master password for active settings](images/master-password-en.png)
+
+2. Restart Itinavis with the same workspace. The prompt appears before servers, commands or tabs load. Enter the password and choose **Unlock** or press `Enter`. Verify that your settings are available. You can retry an incorrect password. **Cancel** closes the application.
+3. To change the password, reopen **Application master password…**, enter the current password and enter the new one twice. To resume startup without a password, enter the current password and select **Remove workspace protection**. Choose **Save** and check the next startup.
+
+   ![Removing workspace protection in the master password dialog](images/remove-master-password-en.png)
+
+When moving the entire folder, keep `itinavis-settings.key` with the settings. The CLI prompts for the password in an interactive terminal. It refuses to open a protected workspace with redirected input. Exported files, private key copies and the system credential store use separate passwords.
 
 [↑ Tasks](#tasks)
 

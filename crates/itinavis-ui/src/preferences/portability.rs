@@ -46,6 +46,12 @@ impl Workspace {
         });
     }
 
+    pub(crate) fn master_password(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if PasswordDialog::workspace(win, cx).is_err() {
+            win.push_notification(Notification::error(label("master.failed")), cx);
+        }
+    }
+
     pub(crate) fn configuration_passphrase(&self, win: &mut Window, cx: &mut Context<Self>) {
         select_file(None, win, cx);
     }

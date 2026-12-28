@@ -133,6 +133,7 @@ pub(crate) const MENUS: &[Menu] = &[
                     AgentKeys,
                     SavedCredentials,
                     ChangePassword,
+                    MasterPassword,
                     ConfigurationPassphrase,
                 ],
             ),

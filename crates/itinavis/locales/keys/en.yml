@@ -35,6 +35,22 @@ vault:
   windows: "Windows credentials"
   linux: "Linux Secret Service"
   macos: "macOS Keychain"
+master:
+  menu: "Application master password…"
+  title: "Application master password"
+  hint: "Settings, servers, commands and tabs in this workspace will be encrypted. You’ll need the password at startup. If you forget it, the data cannot be recovered."
+  remove: "Remove workspace protection"
+  warning: "Settings will be saved without encryption. You’ll no longer need a password at startup."
+  unlock: "Unlock"
+  prompt: "Enter the master password to open this workspace."
+  password: "Master password"
+  invalid: "The master password is incorrect or the key file is damaged."
+  failed: "Could not open settings. Check the key file and workspace permissions."
+  changed: "Another process changed these settings. Restart the application."
+  saved: "Workspace settings are encrypted. The master password will be required at the next start."
+  removed: "Workspace protection removed."
+  working: "Processing settings…"
+
 key_tools:
   create: "Create SSH key pair…"
   convert: "Convert private key to OpenSSH…"

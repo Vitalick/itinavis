@@ -58,7 +58,9 @@ pub(in crate::menus) fn toolbar_icon(item: Item) -> assets::IconName {
         | Item::ConvertSshKey
         | Item::CertificateKey
         | Item::PublicKeyAssistant => IconName::KeyRound,
-        Item::ChangePassword | Item::ConfigurationPassphrase => IconName::Lock,
+        Item::ChangePassword | Item::MasterPassword | Item::ConfigurationPassphrase => {
+            IconName::Lock
+        }
         Item::ImportText => IconName::FileInput,
         Item::ExportSettings => IconName::SaveAll,
         Item::Computer => IconName::Monitor,

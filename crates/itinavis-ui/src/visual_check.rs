@@ -823,11 +823,31 @@ async fn server_snapshots(
         check_connection_hit_targets(cx, window)?;
         for (item, name, control) in [
             (Item::SavedCredentials, "saved-credentials", "access-add"),
+            (
+                Item::MasterPassword,
+                "master-password",
+                "settings.backup.password.new",
+            ),
+            (
+                Item::MasterPassword,
+                "remove-master-password",
+                "remove-settings-password",
+            ),
             (Item::CreateSshKey, "create-ssh-key", "key-file-save"),
             (Item::Connect, "quick-connect", "quick-protocol"),
             (Item::Connect, "quick-stream", "stream.ending"),
             (Item::EnterHost, "enter-host", "enter-host-dialog"),
         ] {
+            let protected = (name == "remove-master-password").then(|| {
+                let profile = itinavis_config::Protection::for_settings(
+                    &crate::settings::config_file("appearance").unwrap(),
+                )
+                .unwrap();
+                profile
+                    .change_password("", Some("sample password"))
+                    .unwrap();
+                profile
+            });
             cx.update_window(window, |_, win, cx| {
                 if item == Item::EnterHost {
                     win.click("quick-connect", cx);
@@ -841,6 +861,9 @@ async fn server_snapshots(
                     });
                 }
                 win.render_frame(cx);
+                if protected.is_some() {
+                    win.click("remove-settings-password", cx);
+                }
                 if name == "quick-connect" {
                     win.click("ssh.host", cx);
                     win.input("vm-1.test", cx);
@@ -860,6 +883,9 @@ async fn server_snapshots(
                 Ok::<_, String>(())
             })
             .map_err(|e| e.to_string())??;
+            if let Some(profile) = protected {
+                profile.change_password("sample password", None).unwrap();
+            }
         }
     }
     cx.update_window(window, |_,win,cx|{

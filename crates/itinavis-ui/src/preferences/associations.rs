@@ -149,7 +149,7 @@ pub(super) struct Pending {
 impl Pending {
     pub(super) fn restore(self) -> io::Result<()> {
         let path = self.before.path;
-        if fs::read_to_string(&path)? != self.updated {
+        if itinavis_config::read_text(&path)? != self.updated {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
         match self.before.previous {
@@ -167,7 +167,7 @@ struct Config {
 
 impl Config {
     fn read(path: PathBuf) -> io::Result<Self> {
-        let previous = match fs::read_to_string(&path) {
+        let previous = match itinavis_config::read_text(&path) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),

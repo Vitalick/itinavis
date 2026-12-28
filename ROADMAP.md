@@ -7,7 +7,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | Series | Focus | Releases |
 | --- | --- | --- |
 | 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **CHECKING** |
-| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **IN PROGRESS** |
+| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **CHECKING** |
 | 0.8.x | Docker and container terminals | [0.8.0](#080---docker-in-the-file-manager) · [0.8.1](#081---container-terminals) |
 | 0.9.x | AI agents and plugins | [0.9.0](#090---ai-agent-integration) · [0.9.1](#091---mcp-tools-for-file-operations) · [0.9.2](#092---mcp-tools-for-terminals) |
 | 0.10.x | Network shares, storage and transfers | [0.10.0](#0100---local-network-and-smb-shares) · [0.10.1](#0101---remote-file-operations) · [0.10.2](#0102---cloud-storage) · [0.10.3](#0103---resuming-remote-transfers) · [0.10.4](#0104---scheduled-folder-synchronization) |
@@ -42,7 +42,7 @@ Handle each press independently so repeated presses cycle through matches. Keep 
 While dragging files between panes, over folders and onto tabs, show the operation that will run on release. Respect the desktop conventions of the current platform. On Windows, Ctrl requests a copy, Shift a move and Alt or Ctrl+Shift a shortcut. Recalculate when modifiers change. Respect the source and destination capabilities, including remote folders. Reject unsupported operations without silently changing them. Keep confirmation, conflict handling and cancellation.
 
 - [x] Windows - 0.6.6, 12 `file_drag` tests passed, including OLE effect changes, cancellation and shortcut creation without overwrites.
-- [ ] macOS - 0.6.6, verify AppKit modifiers at release. Option copies, Command moves and Command+Option creates a symbolic link.
+- [ ] macOS - on 0.7.0 drag between panes, onto a folder and onto a tab in one window. Release with Option, Command and Command+Option. Expect a copy, a move and a symbolic link respectively.
 - [x] Linux - 0.6.6, isolated Docker check. Ctrl+Shift selected a symbolic link and repeating the operation created a second link without overwriting the first.
 
 ### Organize servers and saved commands directly in their lists
@@ -104,9 +104,9 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 - Group keyboard shortcuts, key management and settings transfer in the top menu. Preserve access to existing actions.
 
 - [x] Windows - 0.6.6, the test agent added and unloaded a temporary key. The password rotation test checked Credential Manager, absence of the password in JSON and deletion of the entry.
-- [ ] Windows - in a test account running the OpenSSH agent service, use Tools to add and unload a disposable key over the named pipe. Its file must remain on disk.
+- [ ] Windows - 0.7.0, in a test account running the OpenSSH agent service, use Tools to add and unload a disposable key over the named pipe. Its file must remain on disk.
 - [x] Linux - 0.6.6, in Docker the plugin loaded, identified by fingerprint and unloaded a temporary key via a disposable OpenSSH agent socket. A missing socket returned a connection error.
-- [ ] macOS - with a disposable agent and `SSH_AUTH_SOCK` set, check adding and unloading a test key over the socket. Stopping the agent should display an availability error.
+- [ ] macOS - 0.7.0, with a disposable agent and `SSH_AUTH_SOCK` set, check adding and unloading a test key over the socket. Stopping the agent should display an availability error.
 
 ### Find individual settings in an expandable tree
 
@@ -134,26 +134,42 @@ In both list headers place new item, new folder, import and refresh to the left 
 
 ## 0.7.0 - Connections and file transfers
 
-**IN PROGRESS**
+**CHECKING**
 
-### Choose file operations inside and outside the app
+| Status | Verification for 0.7.0 |
+| --- | --- |
+| Verified on Linux | Drops from an X11 file manager, workspace encryption and CLI access checks in Docker. |
+| Needs macOS | Drops [within a window](#choose-the-file-drop-operation-with-modifier-keys), between windows and from Finder, Keychain, the native password submenu and the [SSH agent](#manage-ssh-agent-keys-and-saved-credentials-from-tools). |
+| Needs a separate Windows account | Load and unload a test key through the [OpenSSH agent service](#manage-ssh-agent-keys-and-saved-credentials-from-tools). |
 
-**IN PROGRESS**
+For SSH servers, opening SFTP and connecting for file transfer open the same file pane. The [dedicated SFTP command tab](#0121---sftp-command-tab) remains scheduled for 0.12.1.
 
-Honor the system modifier keys when dragging local files between panes, folders, tabs and windows, including drops from the desktop file manager. Show the pending action. Keep confirmation and cancellation, prevent duplicate deletion by the source and reject unsupported links or moves.
+### Drag files between Itinavis windows
+
+**CHECKING**
+
+Use the modifier keys held at release when dropping onto a pane, folder or tab in another window. Keep confirmation and cancellation.
 
 - [x] Windows - 0.7.0, tested Explorer drops and transfers across panes, folders, tabs and windows, including modifier changes with a stationary pointer and cancellation before confirmation.
-- [ ] macOS - on 0.7.0, drag a local file between two Itinavis windows and from Finder. Check the AppKit operation at release for Option, Command and Command+Option. Cancel and verify the source is unchanged. An external Finder drop currently keeps the default copy action.
-- [ ] Linux - in a graphical session, drag a local file from the desktop file manager into a writable pane. Check Ctrl for copy, Shift for move and Ctrl+Shift for link when supported by the source. External drops currently keep the default copy action. The Docker link test exercises only the operation itself.
+- [ ] macOS - on 0.7.0 drag a local file between Itinavis windows. Verify AppKit copies with Option, moves with Command and creates a link with Command+Option. Cancel and check the source is unchanged.
+
+### Drag files from the desktop file manager
+
+**CHECKING**
+
+Honor modifier keys at release when dragging from the desktop file manager into Itinavis. Show the pending action and reject unsupported operations. Keep confirmation and cancellation and prevent duplicate deletion by the source.
+
+- [x] Linux - 0.7.0 in Docker with Xvfb and PCManFM 1.3.2. Changing keys without moving the mouse, cancellation, Ctrl to copy, Shift to move and Ctrl+Shift to create a symbolic link passed. File contents and the link target matched. Only a confirmed move removed the original.
+- [ ] macOS - on 0.7.0 drag a file from Finder onto an Itinavis folder and tab. Change modifiers before release. Option copies, Command moves and Command+Option creates a link. Cancel and check the source is unchanged. Resize the window and check typing and mouse input in the pane to verify the AppKit drop view still fits.
 
 ### Keep the address when Quick connect fails
 
-**IN PROGRESS**
+**DONE**
 
 On the start page and in Quick connect (Alt+Q), keep an invalid address, explain the error beside it and let the user correct it. Preserve direct submission by Enter or lightning bolt and reuse the address in Connect… (Alt+Shift+Q).
 
 - [x] Windows - 0.7.0, pressing Enter or the lightning bolt with an invalid port or malformed address keeps the original text, shows an error and returns focus to the field.
-- [ ] Windows - try a well-formed address that fails to resolve. The field currently clears as soon as the connection is queued. Keep the address available to correct and retry. Also check that opening Connect… with an incomplete address preserves the typed parts in the form.
+- [x] Windows - 0.7.0, verified DNS errors at the original field, preservation of edits on a late response, retry and transfer of partial addresses from Alt+Q to Alt+Shift+Q.
 
 ### Open Quick connect from the window title bar
 
@@ -205,6 +221,15 @@ Choose a saved password account by title in Tools and change its stored password
 
 - [x] Windows - 0.7.0, verified the registered Tools actions and replacement of a password using a temporary account.
 - [ ] macOS - in the native application menu, open Tools > Change saved password after adding a test password account. Verify the title, cancel editing, remove the test account and check the AppKit submenu refreshes.
+
+### Master password for active settings
+
+**DONE**
+
+Optionally encrypt the current workspace settings. Ask for the password before reading profiles or restoring tabs. Leave files unchanged on a wrong password or cancellation. Allow changing and removing protection. Keep normal startup for unprotected profiles and a separate password for exported copies.
+
+- [x] Windows - 0.7.0, verified startup with no password, setting a password from Tools, cancelling the prompt, incorrect and correct passwords on startup, rotation and removal. The export password is independent.
+- [x] Windows and Linux - 0.7.0, verified encryption of existing and new files, resuming an interrupted conversion, blocking writes before unlock and refusing redirected input in the CLI.
 
 ### Protect and transfer settings files
 
@@ -444,9 +469,7 @@ On Windows, open each RDP connection in a separate tab. Let users switch between
 
 ## 0.13.0 - Protecting settings
 
-### Master password for settings
-
-Exported settings can already be protected with a password. Add a master password for active application settings. Coordinate unlocking across the interface, command line and plugins. Continue to accept both protected and plain JSON imports.
+Protection of active settings moved to [0.7.0](#master-password-for-active-settings).
 
 ## 0.13.1 - Workspace settings in Git
 

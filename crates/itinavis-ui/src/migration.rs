@@ -3,7 +3,7 @@ use super::*;
 use itinavis_plugins::ini as itinavis_import;
 use serde::{Deserialize, Serialize};
 use settings::config_file;
-use std::{fs, io};
+use std::io;
 mod paths;
 mod plan;
 mod reader;
@@ -20,7 +20,7 @@ pub(crate) struct Saved {
 }
 
 fn current() -> io::Result<Option<Vec<u8>>> {
-    match fs::read(config_file("appearance")?) {
+    match itinavis_config::read_config(config_file("appearance")?) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
@@ -65,7 +65,8 @@ fn publish(
 fn restore(base: &Settings, original: &Option<Vec<u8>>) -> io::Result<Settings> {
     unchanged(base, original)?;
     let slot = base.imported.restore.ok_or(io::ErrorKind::NotFound)?;
-    let before: Settings = serde_json::from_slice(&fs::read(backup_file(slot)?)?)?;
+    let before: Settings =
+        serde_json::from_slice(&itinavis_config::read_config(backup_file(slot)?)?)?;
     let mut next = base.clone();
     next.restore_import_fields(before);
     next.imported.restore = None;

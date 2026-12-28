@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{self, Read},
+    io,
     path::Path,
 };
 
@@ -205,14 +205,7 @@ impl Command {
 }
 
 fn read_file(path: &Path) -> io::Result<zeroize::Zeroizing<String>> {
-    let mut text = zeroize::Zeroizing::new(String::new());
-    File::open(path)?
-        .take(LIMIT + 1)
-        .read_to_string(&mut text)?;
-    if text.len() as u64 > LIMIT {
-        return Err(io::ErrorKind::FileTooLarge.into());
-    }
-    Ok(text)
+    itinavis_config::read_text_limited(path, LIMIT).map(zeroize::Zeroizing::new)
 }
 
 pub(super) fn valid(name: &str, body: &str) -> bool {

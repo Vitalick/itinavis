@@ -104,6 +104,7 @@ items! {
     CertificateKey => ("key_tools.certificate", ""),
     PublicKeyAssistant => ("ssh.public_key.title", ""),
     ChangePassword => ("key_tools.password", ""),
+    MasterPassword => ("master.menu", ""),
     ConfigurationPassphrase => ("key_tools.configuration", ""),
     ExportSettings => ("key_tools.export", ""),
     ImportText => ("legacy.text.title", ""),
@@ -233,7 +234,7 @@ impl Item {
             Edit | NewFile => has(Plugin::Editor),
             Sqlite => has(Plugin::Sql),
             Import | ImportXml | ImportText | Undo => has(Plugin::Import),
-            ConfigurationPassphrase | ExportSettings => true,
+            MasterPassword | ConfigurationPassphrase | ExportSettings => true,
             Copy | CopyTo | Move | MoveTo | Delete | DeletePermanently | Synchronize
             | Transfers => has(Plugin::Transfers),
             Versions => has(Plugin::S3),
@@ -510,6 +511,7 @@ impl Workspace {
                     | CertificateKey
                     | PublicKeyAssistant
                     | ChangePassword
+                    | MasterPassword
                     | ConfigurationPassphrase
                     | ExportSettings
                     | ImportText
@@ -757,6 +759,7 @@ impl Workspace {
             CertificateKey => self.key_tool(remote::KeyTool::Certificate, win, cx),
             PublicKeyAssistant => self.public_key_assistant(win, cx),
             ChangePassword => self.manage_credentials(win, cx),
+            MasterPassword => self.master_password(win, cx),
             ConfigurationPassphrase => self.configuration_passphrase(win, cx),
             ExportSettings => self.export_settings(win, cx),
             ImportText => self.import_server_text(win, cx),

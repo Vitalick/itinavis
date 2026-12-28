@@ -172,7 +172,7 @@ fn decode(bytes: &[u8]) -> io::Result<SavedLayout> {
 
 pub(super) fn read_layout() -> Option<SavedLayout> {
     let path = settings::config_file("workspace.json").ok()?;
-    match std::fs::read(&path).and_then(|b| decode(&b)) {
+    match itinavis_config::read_config(&path).and_then(|b| decode(&b)) {
         Ok(saved) => Some(saved),
         Err(e)
             if matches!(
@@ -180,7 +180,7 @@ pub(super) fn read_layout() -> Option<SavedLayout> {
                 io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::NotFound
             ) =>
         {
-            decode(&std::fs::read(path.with_extension("json.bak")).ok()?).ok()
+            decode(&itinavis_config::read_config(path.with_extension("json.bak")).ok()?).ok()
         }
         Err(_) => None,
     }
@@ -220,7 +220,7 @@ impl LayoutWriter {
         }
         *last = self.revision;
         let bytes = serde_json::to_vec_pretty(&layout)?;
-        match std::fs::read(&path) {
+        match itinavis_config::read_config(&path) {
             Ok(previous) if previous == bytes => return Ok(()),
             Ok(previous) => match decode(&previous) {
                 Ok(_) => {

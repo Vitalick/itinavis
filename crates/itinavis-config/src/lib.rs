@@ -2,9 +2,11 @@
 
 pub mod bookmarks;
 mod portable;
+mod protection;
 pub use portable::{
     configure_workspace, installation_dir, installation_exe, plugin_path, portable_dir,
 };
+pub use protection::Protection;
 
 use std::{
     fs,
@@ -58,7 +60,7 @@ pub fn config_file(name: &str) -> io::Result<PathBuf> {
 /// # Errors
 /// Returns file access errors and errors decoding the saved value.
 pub fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
-    match fs::read(path) {
+    match read_config(path) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
         Err(e) => Err(e),
@@ -78,6 +80,27 @@ pub fn write_json(path: &Path, value: &impl serde::Serialize) -> io::Result<()> 
 /// # Errors
 /// Returns an error if the directory, temporary file or replacement cannot be created.
 pub fn write_config(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    protection::write(path, bytes, false)
+}
+
+/// Save an initial configuration without overwriting an existing file.
+pub fn create_config(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    protection::write(path, bytes, true)
+}
+
+pub fn read_config(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    protection::read(path.as_ref(), u64::MAX)
+}
+
+pub fn read_text(path: impl AsRef<Path>) -> io::Result<String> {
+    read_text_limited(path.as_ref(), u64::MAX)
+}
+
+pub fn read_text_limited(path: &Path, limit: u64) -> io::Result<String> {
+    String::from_utf8(protection::read(path, limit)?).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
