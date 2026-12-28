@@ -30,7 +30,6 @@ use terminal::{ScrollSpeed, design};
 enum Section {
     General,
     Plugins,
-    PluginOptions,
     Bars,
     Startup,
     Tabs,
@@ -91,10 +90,7 @@ impl Section {
                 Self::Drives,
             ],
         ),
-        (
-            "settings.sections.extensions",
-            &[Self::Plugins, Self::PluginOptions],
-        ),
+        ("plugins.status", &[Self::Plugins]),
         (
             "settings.sections.tools",
             &[
@@ -124,7 +120,6 @@ impl Section {
             Self::Selection => Icon::MousePointer,
             Self::Marking => Icon::Mouse,
             Self::Plugins => Icon::Puzzle,
-            Self::PluginOptions => Icon::SlidersHorizontal,
             Self::Files => Icon::Eye,
             Self::Associations => Icon::ExternalLink,
             Self::Transfers => Icon::ArrowRightLeft,
@@ -137,7 +132,6 @@ impl Section {
         match self {
             Self::General => "settings.general",
             Self::Plugins => "plugins.status",
-            Self::PluginOptions => "plugins.options",
             Self::Bars => "toolbar.title",
             Self::Columns => "columns.list",
             Self::Transfers => "settings.sections.transfer",
@@ -379,8 +373,8 @@ impl Preferences {
                     field.update(cx, |input, cx| input.set_value("", win, cx));
                 }
             }
-            Section::Import | Section::Plugins | Section::Associations => (),
-            Section::PluginOptions => self.plugins.reset(win, cx),
+            Section::Import | Section::Associations => (),
+            Section::Plugins => self.plugins.reset(win, cx),
             Section::Bars => {
                 let commands = std::mem::take(&mut self.draft.bars.commands);
                 self.draft.bars = defaults.bars;
@@ -568,15 +562,15 @@ impl Render for Preferences {
             query.as_str()
         };
         let mut pages = Vec::new();
+        let mut plugin_pages = Vec::new();
         for (group, sections) in Section::GROUPS {
             for &section in sections {
                 if !section.visible() {
                     continue;
                 }
-                if section.plugin_page() {
-                    // The list and the detail form are peer pages. A search
-                    // by either title must still allow opening the other one.
-                    if plugin_query.is_empty() || section.contains_plugin(lang, plugin_query) {
+                if section == Section::Plugins {
+                    if plugin_query.is_empty() || plugins::contains_plugin(lang, plugin_query) {
+                        plugin_pages = plugins::settings_entries(lang, plugin_query);
                         pages.push((group, section, Vec::new()));
                     }
                     continue;
@@ -657,9 +651,17 @@ impl Render for Preferences {
         {
             self.section = *section;
         }
+        if self.section != Section::Plugins
+            || self
+                .plugins
+                .detail
+                .is_some_and(|entry| !plugin_pages.iter().any(|page| page.id == entry.id))
+        {
+            self.plugins.detail = None;
+        }
         let empty = pages.is_empty();
         let (nav, rows) =
-            self.settings_navigation(pages, &query, plugin_query, compact_navigation, cx);
+            self.settings_navigation(pages, &query, &plugin_pages, compact_navigation, cx);
 
         let sidebar = div()
             .flex()
@@ -689,12 +691,9 @@ impl Render for Preferences {
                         .small()
                         .disabled(
                             empty
-                                || matches!(
-                                    self.section,
-                                    Section::Import | Section::Plugins | Section::Associations
-                                )
-                                || (self.section == Section::PluginOptions
-                                    && !self.plugins.can_reset()),
+                                || matches!(self.section, Section::Import | Section::Associations)
+                                || (self.section == Section::Plugins
+                                    && (self.plugins.detail.is_none() || !self.plugins.ready())),
                         )
                         .label(label("settings.reset"))
                         .on_click(cx.listener(|form, _, win, cx| {
@@ -735,7 +734,11 @@ impl Render for Preferences {
                     div()
                         .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(label(self.section.key())),
+                        .child(label(if self.plugins.detail.is_some() {
+                            "plugins.options"
+                        } else {
+                            self.section.key()
+                        })),
                 )
                 .when(self.section.scoped(), |d| {
                     d.child(
@@ -818,8 +821,8 @@ impl Render for Preferences {
                             })),
                     );
                 }
-            } else if self.section.plugin_page() {
-                body = body.child(self.plugin_page(plugin_query, compact, cx));
+            } else if self.section == Section::Plugins {
+                body = body.child(self.plugin_page(plugin_query, plugin_pages, compact, cx));
             } else {
                 let fields = div()
                     .when(self.section == Section::TextEditor, |d| {

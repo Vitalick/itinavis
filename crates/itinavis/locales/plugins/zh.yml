@@ -14,7 +14,6 @@ plugins:
   import_xml: "从 XML 导入服务器…"
   invalid_text: "请输入不超过 1024 字节的文本，请勿包含控制字符"
   load: "启动时加载"
-  no_options: "此插件没有其他设置。"
   options: "插件设置"
   pin_section: "固定此分区"
   unpin_section: "取消固定此分区"

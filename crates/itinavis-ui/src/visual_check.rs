@@ -462,8 +462,15 @@ fn workspace_snapshots(sample: Sample) {
                                 .map_err(|e| e.to_string())?
                                 .save(output.join(file))
                                 .map_err(|e| e.to_string())?;
-                            if win.try_find("plugins.options").is_some() {
-                                win.click("plugins.options", cx);
+                            if win.try_find("settings-toggle-plugins").is_some() {
+                                win.click("settings-toggle-plugins", cx);
+                                win.render_frame(cx);
+                            }
+                            if let Some(child) = itinavis_plugins::registry().entries().iter()
+                                .map(|entry| gpui_kit::SharedString::from(format!("settings-plugin-{}", entry.id)))
+                                .find(|id| win.try_find(id.clone()).is_some_and(|item| item.visible()))
+                            {
+                                win.click(child, cx);
                                 win.render_frame(cx);
                                 assert!(win.find("plugin-options-page").visible());
                                 win.render_to_image()
@@ -474,8 +481,10 @@ fn workspace_snapshots(sample: Sample) {
                                 win.render_frame(cx);
                             }
                             // Restore the collapsed tree before testing the next theme.
-                            win.click("settings-toggle-plugins", cx);
-                            win.render_frame(cx);
+                            if win.try_find("settings-toggle-plugins").is_some() {
+                                win.click("settings-toggle-plugins", cx);
+                                win.render_frame(cx);
+                            }
                             Ok::<_, String>(())
                         })
                         .map_err(|e| e.to_string())??;

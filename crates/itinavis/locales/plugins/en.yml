@@ -14,7 +14,6 @@ plugins:
   import_xml: "Import servers from XML…"
   invalid_text: "Enter up to 1024 bytes of text without control characters"
   load: "Load at startup"
-  no_options: "This plugin has no additional settings."
   options: "Plugin settings"
   pin_section: "Pin section"
   unpin_section: "Unpin section"

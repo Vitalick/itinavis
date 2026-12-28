@@ -635,7 +635,7 @@ SSH terminals and SFTP files have separate tabs. Use **+** to open a compact men
 
 1. Open **Settings** with `Ctrl+,` or the gear button. Type part of a setting name or description, such as “hidden”. You can also search for an encoding by name, such as `KOI8-R`.
 2. Select a section in the tree. A border highlights matching controls. For example, search for “Ligatures” to find the checkbox in the editor and viewer font settings. Clear the search to restore the full tree. Use the arrows to collapse or expand groups.
-3. For an installed plugin, expand **Extensions > Plugins** and select its name. The page shows its settings or explains its status. Switching pages keeps pending changes.
+3. Select **Plugins** to see all modules and their status. Click the arrow beside **Plugins** and select a name to open its settings on the right. Only plugins with available settings appear here. If there are none, the arrow is hidden. Switching pages keeps pending changes.
 4. Where available, choose **Current pane** or **All panes** and check the preview. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.

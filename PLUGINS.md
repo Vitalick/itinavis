@@ -7,7 +7,7 @@ The portable Windows build stores plugins in `app/plugins/`, the installed versi
 ## Choose a set
 
 - **Settings > Plugins** lists built-in modules first, followed by external modules. Each group is sorted by the displayed name. Search for a name, ID, type or dependency. The checkbox controls loading on the next start. The status shows the current session. A missing required dependency blocks the affected module. Optional dependencies add features when available.
-- Open **Plugin settings** from a row in the list. Use the dropdown to switch modules. Each page shows the module status and any options it provides, such as image orientation handling or table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
+- Select **Plugins** to manage all modules. Click the arrow beside **Plugins** to see only modules with available settings. Select a name to open its settings, or choose **Plugin settings** in its row. Use the dropdown to switch modules. Apply changes and reopen the preview. Cancelling leaves the last applied values in place.
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
 - Releases include all modules for the platform. Choose which ones to enable in settings. SFTP requires SSH. HTTP needs WebDAV and the shared network service. S3 and WebDAV require that service too.

@@ -31,24 +31,19 @@ impl Plugins {
         win: &mut Window,
         cx: &mut Context<Preferences>,
     ) {
-        let Some(draft) = self.draft.as_mut() else {
+        let (Some(draft), Some(entry)) = (&mut self.draft, self.detail) else {
             return;
         };
-        for entry in registry().entries().iter().filter(|e| configurable(e)) {
-            if self.detail != Some(entry.id.as_str()) {
-                continue;
-            }
-            for field in entry.settings() {
-                draft.set(&entry.id, &field.key, field.default.clone());
-                if let Some(input) = self.inputs.get(&(entry.id.as_str(), field.key.as_str())) {
-                    input.update(cx, |input, cx| {
-                        input.set_value(
-                            field.default.as_str().unwrap_or_default().to_owned(),
-                            win,
-                            cx,
-                        )
-                    });
-                }
+        for field in entry.settings() {
+            draft.set(&entry.id, &field.key, field.default.clone());
+            if let Some(input) = self.inputs.get(&(entry.id.as_str(), field.key.as_str())) {
+                input.update(cx, |input, cx| {
+                    input.set_value(
+                        field.default.as_str().unwrap_or_default().to_owned(),
+                        win,
+                        cx,
+                    )
+                });
             }
         }
     }

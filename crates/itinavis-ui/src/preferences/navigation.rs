@@ -12,7 +12,7 @@ impl Preferences {
         &mut self,
         pages: Vec<(&'static str, Section, Vec<Field>)>,
         query: &str,
-        plugin_query: &str,
+        plugin_pages: &[&'static itinavis_plugins::Entry],
         compact_navigation: bool,
         cx: &Context<Self>,
     ) -> (Stateful<Div>, Vec<Field>) {
@@ -41,8 +41,15 @@ impl Preferences {
             }
         };
         for (group, section, fields) in pages {
-            let open = searching || !self.collapsed.contains(group);
-            if last_group != Some(group) {
+            let is_plugins = section == Section::Plugins;
+            let open = if searching {
+                !is_plugins || !self.plugins.search_collapsed
+            } else {
+                !self.collapsed.contains(group)
+            };
+            if is_plugins {
+                group_index = count;
+            } else if last_group != Some(group) {
                 last_group = Some(group);
                 group_index = count;
                 nav = nav.child(
@@ -73,18 +80,17 @@ impl Preferences {
                 );
                 count += 1;
             }
-            let selected = section == self.section;
-            if selected {
+            let selected = section == self.section && self.plugins.detail.is_none();
+            if section == self.section {
                 rows = fields;
-                if self.reveal_section && open {
+                if self.reveal_section && (is_plugins || open) {
                     self.navigation_scroll.scroll_to_top_of_item(group_index);
                     self.reveal_section = false;
                 }
             }
-            if !open {
+            if !is_plugins && !open {
                 continue;
             }
-            let expanded = searching || !self.collapsed.contains("plugins.status");
             let button = Button::new(section.key())
                 .flex_shrink_0()
                 .flex_1()
@@ -93,9 +99,10 @@ impl Preferences {
                 .small()
                 .when(compact_navigation, |b| b.xsmall())
                 .ghost()
-                .when(section != Section::Plugins, |b| b.pl_4())
+                .when(!is_plugins, |b| b.pl_4())
                 .icon(section.icon())
                 .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
+                .when(is_plugins, |b| b.font_weight(FontWeight::BOLD))
                 .tooltip(label(section.key()))
                 .accessibility_label(label(section.key()))
                 .child(
@@ -109,27 +116,28 @@ impl Preferences {
                 .selected(selected)
                 .toggled(selected)
                 .on_click(cx.listener(move |form, _, _, cx| {
-                    form.plugins.clear_detail();
+                    form.plugins.detail = None;
                     form.section = section;
-                    if section.plugin_page() {
-                        form.collapsed.remove("plugins.status");
-                    }
                     cx.notify();
                 }));
             let row = div()
                 .flex()
                 .flex_shrink_0()
                 .items_center()
-                .when(section == Section::Plugins, |row| {
+                .when(is_plugins && !plugin_pages.is_empty(), |row| {
                     row.child(
                         Button::new("settings-toggle-plugins")
                             .ghost()
                             .xsmall()
-                            .icon(chevron(expanded))
-                            .accessibility_label(label("plugins.status"))
+                            .icon(chevron(open))
+                            .toggled(open)
+                            .accessibility_label(label("plugins.options"))
                             .on_click(cx.listener(move |form, _, _, cx| {
-                                if !searching {
-                                    form.toggle_branch("plugins.status", cx);
+                                if searching {
+                                    form.plugins.search_collapsed = open;
+                                    cx.notify();
+                                } else {
+                                    form.toggle_branch(group, cx);
                                 }
                             })),
                     )
@@ -137,11 +145,14 @@ impl Preferences {
                 .child(button);
             nav = nav.child(row);
             count += 1;
-            if section == Section::PluginOptions && expanded {
-                for (id, name, active) in self.plugin_navigation(plugin_query, cx) {
-                    if selected && active && self.reveal_plugin {
+            if is_plugins && open {
+                for &entry in plugin_pages {
+                    let id = entry.id.as_str();
+                    let name = entry.name(self.draft.language);
+                    let active = self.plugins.detail.is_some_and(|detail| detail.id == id);
+                    if active && self.reveal_plugin {
                         self.navigation_scroll
-                            .scroll_to_top_of_item(count.saturating_sub(2));
+                            .scroll_to_top_of_item(count.saturating_sub(1));
                         self.reveal_plugin = false;
                     }
                     nav = nav.child(
@@ -153,13 +164,13 @@ impl Preferences {
                             .small()
                             .when(compact_navigation, |b| b.xsmall())
                             .ghost()
-                            .selected(selected && active)
-                            .toggled(selected && active)
+                            .selected(active)
+                            .toggled(active)
                             .accessibility_label(name)
                             .tooltip(name)
                             .child(div().min_w_0().flex_1().text_left().truncate().child(name))
                             .on_click(cx.listener(move |form, _, _, cx| {
-                                form.select_plugin(id);
+                                form.select_plugin(entry);
                                 cx.notify();
                             })),
                     );

@@ -447,8 +447,7 @@ mod tests {
             assert!(win.find("cancel").visible());
             assert!(win.find("apply").visible());
             assert!(win.find("ok").visible());
-            // The details page also reports disabled or missing providers.
-            assert!(win.find("plugins.options").visible());
+            assert!(win.try_find("plugins.options").is_none());
             win.click("plugins-filter", cx);
             win.input("viewer-image", cx);
         })
@@ -457,15 +456,8 @@ mod tests {
         if !enabled(Plugin::Image) {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
-                win.click("plugin-configure-image", cx);
-                win.render_frame(cx);
-                assert!(win.find("plugin-options-page").visible());
-                assert!(
-                    win.try_find("plugin-option-image/auto_orientation")
-                        .is_none()
-                );
-                win.click("plugins-back", cx);
-                win.render_frame(cx);
+                assert!(win.find("plugin-row-image").visible());
+                assert!(win.try_find("plugin-configure-image").is_none());
                 assert_eq!(win.find("plugins-filter").value(), Some("viewer-image"));
                 win.click("cancel", cx);
             })
@@ -478,9 +470,15 @@ mod tests {
                 win.click("settings-search", cx);
                 win.input(&itinavis::label("plugins.status"), cx);
                 win.render_frame(cx);
+                assert!(win.find("settings-plugin-image").visible());
+                assert!(win.try_find("settings-plugin-sftp").is_none());
+                win.click("settings-toggle-plugins", cx);
+                win.render_frame(cx);
+                assert!(win.try_find("settings-plugin-image").is_none());
                 win.click("plugin-configure-image", cx);
                 win.render_frame(cx);
                 assert!(win.find("plugin-options-page").visible());
+                assert_eq!(win.find("settings-plugin-image").checked(), Some(true));
                 win.click("plugin-option-image/auto_orientation", cx);
                 win.render_frame(cx);
                 win.within("settings-search").click("clean", cx);

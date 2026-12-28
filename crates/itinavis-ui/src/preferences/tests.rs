@@ -511,28 +511,52 @@ async fn plugin_details_and_workspace_visibility_are_independent(cx: &mut TestAp
         workspace.update(cx, |w, cx| w.show_plugins(win, cx));
         win.render_frame(cx);
         let entries = itinavis_plugins::registry().entries();
-        win.click("settings.sections.extensions", cx);
+        assert!(win.try_find("settings.sections.extensions").is_none());
+        assert!(win.try_find("plugins.options").is_none());
+        win.click("plugins.status", cx);
         win.render_frame(cx);
-        assert!(win.try_find("plugins.status").is_none());
-        win.click("settings.sections.extensions", cx);
-        win.render_frame(cx);
+        assert!(win.find("plugins-page").visible());
+        assert!(win.try_find("plugin-configure-files").is_none());
+        let child_id = |id: &str| SharedString::from(format!("settings-plugin-{id}"));
+        assert!(
+            entries
+                .iter()
+                .all(|e| win.try_find(child_id(&e.id)).is_none())
+        );
+        if !entries
+            .iter()
+            .any(|e| e.enabled && !e.settings().is_empty())
+        {
+            assert!(win.try_find("settings-toggle-plugins").is_none());
+            return;
+        }
         win.click("settings-toggle-plugins", cx);
         win.render_frame(cx);
+        assert!(win.find("plugins-page").visible());
+        assert!(win.try_find("plugins.options").is_none());
+        for entry in entries {
+            assert_eq!(
+                win.try_find(child_id(&entry.id)).is_some(),
+                entry.enabled && !entry.settings().is_empty(),
+                "Unexpected navigation state for {}",
+                entry.id
+            );
+        }
         let entry = entries
             .iter()
-            .find(|e| {
-                win.try_find(SharedString::from(format!("settings-plugin-{}", e.id)))
-                    .is_some_and(|el| el.visible())
-            })
+            .find(|e| win.try_find(child_id(&e.id)).is_some_and(|el| el.visible()))
             .unwrap();
-        let child = SharedString::from(format!("settings-plugin-{}", entry.id));
+        let child = child_id(&entry.id);
         win.click("settings-toggle-plugins", cx);
         win.render_frame(cx);
         assert!(win.try_find(child.clone()).is_none());
         win.click("settings-toggle-plugins", cx);
         win.render_frame(cx);
-        win.click(child, cx);
+        win.click(child.clone(), cx);
         win.render_frame(cx);
+        assert_eq!(win.find(child).checked(), Some(true));
+        assert_eq!(win.find("plugins.status").checked(), Some(false));
+        assert!(win.find("plugin-options-page").visible());
         assert!(win.find("plugin-chooser").visible());
         for other in entries {
             let row = SharedString::from(format!("plugin-row-{}", other.id));
@@ -541,6 +565,7 @@ async fn plugin_details_and_workspace_visibility_are_independent(cx: &mut TestAp
         win.click("plugins-back", cx);
         win.render_frame(cx);
         assert!(win.find("plugins-page").visible());
+        assert_eq!(win.find("plugins.status").checked(), Some(true));
     })
     .unwrap();
     for action in [

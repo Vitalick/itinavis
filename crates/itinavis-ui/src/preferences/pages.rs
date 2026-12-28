@@ -528,7 +528,7 @@ impl Preferences {
                     cx,
                 ),
             ],
-            Section::Plugins | Section::PluginOptions => Vec::new(),
+            Section::Plugins => Vec::new(),
             Section::Startup => {
                 let mut fields = self.opening_fields(cx);
                 if draft.opening() == Some(FolderMode::Current)
