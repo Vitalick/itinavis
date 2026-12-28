@@ -71,24 +71,44 @@ impl Library {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || win.has_active_dialog(cx) {
+        if self.busy || self.rename.is_some() || win.has_active_dialog(cx) {
             return;
         }
         let key = &event.keystroke;
         let mods = key.modifiers;
-        if mods.control || mods.platform {
-            return;
-        }
-        match (mods.alt, mods.shift, key.key.as_str()) {
-            (false, false, "delete") if !self.marked.is_empty() => self.delete_marked(win, cx),
-            (false, false, "enter") if self.list_focus.is_focused(win) => {
+        let target = self.current_key(cx);
+        let selected = !target.name.is_empty();
+        let tree = self.list_focus.is_focused(win);
+        match (
+            mods.control || mods.secondary(cx),
+            mods.alt,
+            mods.shift,
+            key.key.as_str(),
+        ) {
+            (false, false, false, "delete") if !self.marked.is_empty() => {
+                self.delete_marked(win, cx)
+            }
+            (false, false, false, "delete") if selected && tree => {
+                self.delete_command(&target, win, cx)
+            }
+            (false, false, false, "f2") if selected && tree => self.rename_row(&target, win, cx),
+            (false, false, false, "up" | "down") if tree => self.step_row(key.key == "up", win, cx),
+            (true, false, false, "c" | "x") if tree => self.copy_rows(&target, key.key == "x", cx),
+            (true, false, false, "v") if tree => self.paste_rows(target.folder(), win, cx),
+            (false, false, false, "enter") if tree && target.name.ends_with('/') => {
+                if !self.collapsed.remove(&target) {
+                    self.collapsed.insert(target);
+                }
+                cx.notify();
+            }
+            (false, false, false, "enter") if tree && selected => {
                 self.use_selected(SavedAction::Active, win, cx)
             }
-            (false, true, "enter") if self.list_focus.is_focused(win) => {
+            (false, false, true, "enter") if tree && selected => {
                 self.use_selected(SavedAction::All, win, cx)
             }
-            (true, false, "enter") if self.selection().is_some() => {
-                self.edit_command(self.selected.clone(), win, cx)
+            (false, true, false, "enter") if selected && self.selection().is_some() => {
+                self.edit_command(Some(target), win, cx)
             }
             _ => return,
         }
@@ -186,37 +206,90 @@ impl Library {
         let can_select = self
             .matching_names(query)
             .any(|name| !self.marked.contains(name));
-        let remove = format!("{} ({count}) · Delete", label("snippet.delete"));
-        let controls = sidebar_tree::selection_controls()
-            .when(self.show_checks, |d| {
-                let matches = self.matching_names(query).cloned().collect();
-                d.pl_1().child(self.group_checkbox(
-                    "snippet.check-all".into(),
-                    label("common.select_all"),
-                    matches,
-                    cx,
-                ))
-            })
-            .child(sidebar_tree::selection_actions(
-                "snippet.selection-actions",
-                Button::new("snippet.select-all")
-                    .disabled(self.busy || !can_select)
-                    .on_click(cx.listener(|s, _, win, cx| {
-                        let names = s.matching_names(&s.query(cx)).cloned().collect::<Vec<_>>();
-                        s.show_checks = true;
-                        s.mark_group(&names, true, win, cx);
-                    })),
-                Button::new("snippet.clear")
-                    .disabled(count == 0 || self.busy)
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.clear_marks();
-                        cx.notify();
-                    })),
-                narrow,
-            ));
+        let current = self.current_key(cx);
+        let can_edit = !current.imported && !current.name.is_empty();
+        let remove = format!(
+            "{} · {}",
+            label("snippet.delete"),
+            itinavis::shortcut("Delete")
+        );
+        let controls =
+            sidebar_tree::selection_controls()
+                .when(self.show_checks, |d| {
+                    let matches = self.matching_names(query).cloned().collect();
+                    d.pl_1().child(self.group_checkbox(
+                        "snippet.check-all".into(),
+                        label("common.select_all"),
+                        matches,
+                        cx,
+                    ))
+                })
+                .child({
+                    let select = Button::new("snippet.select-all")
+                        .disabled(self.busy || !can_select)
+                        .on_click(cx.listener(|s, _, win, cx| {
+                            let names = s.matching_names(&s.query(cx)).cloned().collect::<Vec<_>>();
+                            s.show_checks = true;
+                            s.mark_group(&names, true, win, cx);
+                        }));
+                    let clear = Button::new("snippet.clear")
+                        .disabled(count == 0 || self.busy)
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.clear_marks();
+                            cx.notify();
+                        }));
+                    container_query(move |size, win, _| {
+                        div().size_full().flex().items_center().child(
+                            sidebar_tree::selection_actions(
+                                "snippet.selection-actions",
+                                select,
+                                clear,
+                                size.width < win.rem_size() * 16.,
+                            ),
+                        )
+                    })
+                    .h(rems(1.5))
+                    .flex_1()
+                    .min_w_0()
+                });
         sidebar_tree::selection_bar()
             .on_key_down(cx.listener(Self::selection_key))
             .child(controls)
+            .when(!narrow, |d| {
+                let action = |id, icon, key, keys| {
+                    sidebar_tree::action(id, icon, key).tooltip(format!(
+                        "{} · {}",
+                        label(key),
+                        itinavis::shortcut(keys)
+                    ))
+                };
+                d.child(
+                    action("snippet.cut", Icon::Scissors, "snippet.cut", "Ctrl+X")
+                        .disabled(self.busy || (!can_edit && count == 0))
+                        .on_click(
+                            cx.listener(|s, _, _, cx| s.copy_rows(&s.current_key(cx), true, cx)),
+                        ),
+                )
+                .child(
+                    action("snippet.copy", Icon::Copy, "snippet.copy", "Ctrl+C")
+                        .disabled(self.busy || (!can_edit && count == 0))
+                        .on_click(
+                            cx.listener(|s, _, _, cx| s.copy_rows(&s.current_key(cx), false, cx)),
+                        ),
+                )
+                .child(
+                    action(
+                        "snippet.paste",
+                        Icon::ClipboardPaste,
+                        "snippet.paste",
+                        "Ctrl+V",
+                    )
+                    .disabled(self.busy || self.clipboard.is_none())
+                    .on_click(cx.listener(|s, _, win, cx| {
+                        s.paste_rows(s.current_key(cx).folder(), win, cx)
+                    })),
+                )
+            })
             .child(
                 Button::new("snippet.delete-marked")
                     .ghost()
@@ -224,8 +297,14 @@ impl Library {
                     .icon(Icon::Trash)
                     .accessibility_label(remove.clone())
                     .tooltip(remove)
-                    .disabled(count == 0 || self.busy)
-                    .on_click(cx.listener(|s, _, win, cx| s.delete_marked(win, cx))),
+                    .disabled((count == 0 && !can_edit) || self.busy)
+                    .on_click(cx.listener(|s, _, win, cx| {
+                        if !s.marked.is_empty() {
+                            s.delete_marked(win, cx)
+                        } else {
+                            s.delete_command(&s.current_key(cx), win, cx)
+                        }
+                    })),
             )
     }
 }

@@ -433,3 +433,237 @@ async fn search_preview_and_insert_in_a_narrow_pinned_sidebar(cx: &mut TestAppCo
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+async fn command_tree_drag_rename_clipboard_and_properties(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, test::TestEventExt};
+    use std::time::Duration;
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let path = settings::config_file("terminal-commands.json").unwrap();
+    let data = serde_json::json!({"Host":"echo {{value}}","Git/Status":"git status","Ops/Tests/Check":"pwd"});
+    settings::write_json(&path, &data).unwrap();
+    settings::write_json(&path.with_extension("pinned.json"), &["Ops/Tests/Check"]).unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1300.), px(840.)));
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        workspace.update(cx, |w, cx| {
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    fn act(
+        cx: &mut TestAppContext,
+        window: gpui_kit::AnyWindowHandle,
+        event: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App),
+    ) {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            event(win, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let wait = |cx: &mut TestAppContext| {
+        cx.background_executor
+            .advance_clock(Duration::from_millis(650));
+        cx.run_until_parked();
+    };
+    let drag = |cx: &mut TestAppContext,
+                from: &'static str,
+                to: &'static str,
+                inside: bool,
+                allowed: bool| {
+        act(cx, window, move |win, cx| {
+            let start = win.find(from).bounds().center();
+            let dest = win.find(to).bounds();
+            let end = if inside {
+                dest.center()
+            } else {
+                point(dest.center().x, dest.top() + px(1.))
+            };
+            win.change_modifiers(
+                Modifiers {
+                    control: true,
+                    alt: true,
+                    shift: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+            win.pointer_down(start, MouseButton::Left, cx);
+            win.pointer_move(start + point(px(10.), px(0.)), Some(MouseButton::Left), cx);
+            win.pointer_move(end, Some(MouseButton::Left), cx);
+            assert!(cx.has_active_drag());
+            assert_eq!(win.try_find("command-drop-target").is_some(), allowed);
+            if allowed {
+                let rect = win.find("command-drop-target").bounds();
+                assert_eq!(rect.size.height >= dest.size.height * 0.5, inside);
+            }
+            win.pointer_up(end, MouseButton::Left, cx);
+            win.change_modifiers(Modifiers::default(), cx);
+        });
+    };
+    drag(
+        cx,
+        "saved-folder-Ops",
+        "saved-folder-Ops/Tests",
+        true,
+        false,
+    );
+    drag(cx, "saved-folder-Ops", "saved-folder-Git", true, true);
+    drag(
+        cx,
+        "saved-command-Git/Status",
+        "saved-command-Host",
+        false,
+        true,
+    );
+    let load = || super::store::load(&path).unwrap();
+    assert_eq!(load().ordered()[0], "Status");
+    assert_eq!(load()["Git/Ops/Tests/Check"].body(), "pwd");
+    act(cx, window, |win, cx| {
+        win.click("saved-folder-Git/Ops", cx);
+        win.press("f2", cx);
+        win.input("Team", cx);
+        win.press("enter", cx);
+    });
+    assert_eq!(load()["Git/Team/Tests/Check"].body(), "pwd");
+    assert_eq!(super::Library::load_pinned(&path), ["Git/Team/Tests/Check"]);
+    act(cx, window, |win, cx| {
+        win.click("saved-command-Host", cx);
+        win.click("command-name-Host", cx);
+    });
+    wait(cx);
+    act(cx, window, |win, cx| {
+        assert_eq!(win.find("snippet.rename").value(), Some("Host"));
+        win.input("Discard", cx);
+        win.press("escape", cx);
+        assert!(win.try_find("snippet.rename").is_none());
+        win.double_click("command-name-Host", cx);
+    });
+    wait(cx);
+    act(cx, window, |win, cx| {
+        assert!(win.try_find("snippet.rename").is_none());
+        assert!(win.has_active_dialog(cx));
+        win.click("cancel", cx);
+    });
+    act(cx, window, |win, cx| {
+        win.click("saved-command-Host", cx);
+        win.press("ctrl-alt-f", cx);
+    });
+    act(cx, window, |win, cx| {
+        assert!(win.find("snippet.folder-path").visible());
+        win.input("Empty", cx);
+        win.click("ok", cx);
+    });
+    assert!(load().folders().contains("Empty/"));
+    act(cx, window, |win, cx| {
+        win.click("saved-command-Host", cx);
+        win.press("ctrl-c", cx);
+        win.click("saved-folder-Empty", cx);
+        win.press("ctrl-v", cx);
+    });
+    assert_eq!(load()["Empty/Host"], load()["Host"]);
+    act(cx, window, |win, cx| {
+        win.click("saved-command-Status", cx);
+        win.press("ctrl-x", cx);
+        win.click("saved-folder-Empty", cx);
+        win.press("ctrl-v", cx);
+    });
+    assert!(!load().contains_key("Status"));
+    assert_eq!(load()["Empty/Status"].body(), "git status");
+    act(cx, window, |win, cx| {
+        win.press("alt-y", cx);
+        assert_eq!(win.find("snippet.search").focused(), Some(true));
+        win.press("alt-n", cx);
+    });
+    act(cx, window, |win, cx| {
+        assert_eq!(win.find("snippet.name").value(), Some("Empty/"));
+        win.click("cancel", cx);
+    });
+    act(cx, window, |win, cx| {
+        win.click("saved-command-Empty/Status", cx);
+        win.press("alt-enter", cx);
+    });
+    act(cx, window, |win, cx| win.click("snippet.function", cx));
+    act(cx, window, |win, cx| {
+        let mut menu = win.within("popup-menu");
+        let item = menu.find_by_label(&itinavis::label("snippet.string"));
+        menu.click(item.path().last().unwrap().clone(), cx);
+    });
+    act(cx, window, |win, cx| {
+        win.click("snippet.sequences", cx);
+        win.click("snippet.clear-body", cx);
+        win.input(r"abc\r", cx);
+        win.click("snippet.description", cx);
+        win.input("Demo", cx);
+        win.click("snippet.hide_tooltip", cx);
+        win.click("ok", cx);
+    });
+    let entries = load();
+    let saved = &entries["Empty/Status"];
+    assert_eq!(saved.body(), r"abc\r");
+    assert!(saved.options().send_string);
+    assert_eq!(saved.options().description, "Demo");
+    assert!(saved.tooltip("Status").is_none());
+    let menu_action = |cx: &mut TestAppContext, key: &'static str| {
+        act(cx, window, |win, cx| win.click("snippet.more", cx));
+        act(cx, window, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let item = menu.find_by_label(&itinavis::label(key));
+            if key == "snippet.order" {
+                menu.hover(item.path().last().unwrap().clone(), cx);
+            } else {
+                menu.click(item.path().last().unwrap().clone(), cx);
+            }
+        });
+    };
+    menu_action(cx, "snippet.collapse_all");
+    act(cx, window, |win, _| {
+        assert!(win.try_find("saved-command-Empty/Status").is_none())
+    });
+    menu_action(cx, "snippet.expand_all");
+    act(cx, window, |win, _| {
+        assert!(win.find("saved-command-Empty/Status").visible());
+        assert!(
+            win.find("snippet.clear").bounds().right() <= win.find("snippet.cut").bounds().left()
+        );
+    });
+    menu_action(cx, "snippet.order");
+    wait(cx);
+    act(cx, window, |win, cx| {
+        let mut menu = win.within("submenu");
+        let item = menu.find_by_label(&itinavis::label("snippet.alphabetic"));
+        menu.click(item.path().last().unwrap().clone(), cx);
+    });
+    assert_eq!(
+        load().tree.order,
+        crate::sidebar_tree::TreeOrder::Alphabetic
+    );
+    assert!(load().tree.manual.is_empty());
+    act(cx, window, |win, cx| {
+        win.click("saved-folder-Empty", cx);
+        win.press("delete", cx);
+        assert!(win.find("confirm-command-Empty/Host").visible());
+        win.click("ok", cx);
+    });
+    assert!(!load().folders().contains("Empty/"));
+    assert!(load().contains_key("Host"));
+}

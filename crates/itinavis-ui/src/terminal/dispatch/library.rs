@@ -2,13 +2,18 @@
 use super::*;
 use gpui_kit::component::Selectable as _;
 use itinavis_ui_components::Textarea;
+mod catalog;
+mod clipboard;
 mod editor;
 mod groups;
 #[cfg(test)]
 mod interaction_tests;
+mod management;
 mod menu;
+mod movement;
 mod pinned;
 mod preview;
+mod rename;
 mod run;
 mod selection;
 mod sequence;
@@ -51,6 +56,10 @@ pub(crate) struct Library {
     show_preview: bool,
     scroll: UniformListScrollHandle,
     collapsed: BTreeSet<CommandKey>,
+    clipboard: Option<clipboard::Clipboard>,
+    insertion: Option<(String, sidebar_tree::DropPosition)>,
+    rename: Option<rename::Rename>,
+    pending_rename: Option<Task<()>>,
     busy: bool,
     status: Option<&'static str>,
 }
@@ -174,6 +183,10 @@ impl Library {
             preview,
             scroll: UniformListScrollHandle::new(),
             collapsed: BTreeSet::new(),
+            clipboard: None,
+            insertion: None,
+            rename: None,
+            pending_rename: None,
             busy: true,
             status: None,
             show_preview: false,
@@ -217,6 +230,8 @@ impl Library {
     }
 
     fn back_to_list(&mut self, cx: &mut Context<Self>) {
+        self.pending_rename = None;
+        self.rename = None;
         self.selected = None;
         if self.path.is_some() {
             self.status = None;
@@ -241,6 +256,8 @@ impl Library {
         self.show_preview = false;
         self.selected = Some(key);
         let Some((_, command)) = self.selection() else {
+            self.reveal_selection(cx);
+            cx.notify();
             return;
         };
         self.preview
@@ -361,6 +378,7 @@ impl Render for Library {
                             }),
                     ),
             )
+            .capture_key_down(cx.listener(Self::library_key))
             .child(self.command_list(narrow, cx))
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
     }
@@ -372,6 +390,7 @@ impl Library {
         path: &std::path::Path,
     ) -> std::io::Result<std::collections::BTreeMap<String, String>> {
         Ok(store::load(path)?
+            .commands
             .into_iter()
             .map(|(name, command)| (name, command.body().to_owned()))
             .collect())

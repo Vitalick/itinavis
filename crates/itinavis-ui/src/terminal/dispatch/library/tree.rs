@@ -37,8 +37,11 @@ impl Library {
         let query = self.query(cx);
         if query.is_empty() {
             for (end, _) in key.name.match_indices('/') {
+                if end + 1 == key.name.len() {
+                    break;
+                }
                 self.collapsed.remove(&CommandKey {
-                    name: key.name[..end].to_owned(),
+                    name: key.name[..=end].to_owned(),
                     imported: key.imported,
                 });
             }
@@ -46,7 +49,7 @@ impl Library {
         if let Some(ix) = self
             .command_rows(&query)
             .iter()
-            .position(|row| matches!(row.kind, CommandRowKind::Command { .. }) && row.key == *key)
+            .position(|row| row.key == *key)
         {
             self.scroll.scroll_to_item(ix, ScrollStrategy::Center);
         }
@@ -60,50 +63,58 @@ impl Library {
             .collect()
     }
 
+    pub(super) fn step_row(&mut self, up: bool, win: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.command_rows(&self.query(cx));
+        let current = rows
+            .iter()
+            .position(|row| self.selected.as_ref() == Some(&row.key));
+        let at = match (up, current) {
+            (true, Some(i)) => i.saturating_sub(1),
+            (false, Some(i)) if self.list_focus.is_focused(win) => (i + 1).min(rows.len() - 1),
+            (_, Some(i)) => i,
+            _ => 0,
+        };
+        if let Some(row) = rows.get(at) {
+            self.clear_marks();
+            win.focus(&self.list_focus, cx);
+            self.choose(row.key.clone(), win, cx);
+        }
+    }
+
     fn command_rows(&self, query: &str) -> Vec<CommandRow> {
         let mut rows = vec![];
-        let mut folders = BTreeSet::new();
-        // Search results carry their own paths, even when the parent is collapsed or offscreen.
         let show_path = !query.is_empty();
-        let entries = [(true, &self.imported), (false, &self.saved)]
-            .into_iter()
-            .flat_map(|(imported, map)| {
-                // A long expanded folder must not bury commands that have no folder.
-                let root = map.iter().filter(|(name, _)| !name.contains('/'));
-                let nested = map.iter().filter(|(name, _)| name.contains('/'));
-                root.chain(nested).map(move |(n, b)| (imported, n, b))
-            })
-            .filter(|(_, name, command)| command.matches(name, query));
-        'commands: for (imported, name, _) in entries {
-            let mut depth = 0;
-            if !show_path {
-                for (end, _) in name.match_indices('/') {
-                    let key = CommandKey {
-                        imported,
-                        name: name[..end].to_owned(),
-                    };
-                    let expanded = !self.collapsed.contains(&key);
-                    if folders.insert((imported, &name[..end])) {
-                        rows.push(CommandRow {
-                            depth,
-                            key,
-                            kind: CommandRowKind::Folder { expanded },
-                        });
-                    }
-                    if !expanded {
-                        continue 'commands;
-                    }
-                    depth += 1;
+        for (imported, entries) in [(true, &self.imported), (false, &self.saved)] {
+            let mut hidden: Option<String> = None;
+            for name in entries.ordered() {
+                if hidden.as_ref().is_some_and(|group| name.starts_with(group)) {
+                    continue;
                 }
+                let folder = name.ends_with('/');
+                if show_path
+                    && entries
+                        .get(&name)
+                        .is_none_or(|cmd| !cmd.matches(&name, query))
+                {
+                    continue;
+                }
+                let depth = if show_path {
+                    0
+                } else {
+                    catalog::parent(&name).matches('/').count()
+                };
+                let key = CommandKey { imported, name };
+                let kind = if folder {
+                    let expanded = !self.collapsed.contains(&key);
+                    if !expanded {
+                        hidden = Some(key.name.clone());
+                    }
+                    CommandRowKind::Folder { expanded }
+                } else {
+                    CommandRowKind::Command { show_path }
+                };
+                rows.push(CommandRow { depth, key, kind });
             }
-            rows.push(CommandRow {
-                depth,
-                key: CommandKey {
-                    imported,
-                    name: name.clone(),
-                },
-                kind: CommandRowKind::Command { show_path },
-            });
         }
         rows
     }
@@ -113,16 +124,16 @@ impl Library {
         row: &CommandRow,
         branch: &selection_tree::Branch,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let key = row.key.clone();
         let source = if key.imported { "imported" } else { "saved" };
-        let name = &row.key.name;
-        let title = name.rsplit('/').next().unwrap();
+        let name = row.key.name.trim_end_matches('/');
+        let title = catalog::caption(&row.key.name);
         let folder = matches!(row.kind, CommandRowKind::Folder { .. });
         let marked = !key.imported
             && if folder {
                 let prefix = format!("{name}/");
-                !self.marked.is_empty()
+                self.marked.iter().any(|n| n.starts_with(&prefix))
                     && self
                         .saved
                         .range(prefix.clone()..)
@@ -131,14 +142,39 @@ impl Library {
             } else {
                 self.marked.contains(name)
             };
-        let selected =
-            marked || (!folder && self.marked.is_empty() && self.selected.as_ref() == Some(&key));
+        let selected = marked || (self.marked.is_empty() && self.selected.as_ref() == Some(&key));
+        let checkbox =
+            (self.show_checks && !row.key.imported).then(|| self.row_checkbox(name, folder, cx));
+        let line = selection_tree::row(selected, checkbox, cx)
+            .id(SharedString::from(format!(
+                "{source}-command-row-{}",
+                key.name
+            )))
+            .h(rems(1.5));
+        if let Some(input) = self.rename_input(&key, cx) {
+            let item = match row.kind {
+                CommandRowKind::Folder { expanded } => TreeItem::Folder { expanded },
+                CommandRowKind::Command { .. } => TreeItem::Command,
+            };
+            return line.child(branch.item(item, input, cx));
+        }
+        let line = if !key.imported && !self.busy && self.path.is_some() {
+            self.draggable(line, &key.name, cx)
+        } else {
+            line
+        };
         let button = match row.kind {
             CommandRowKind::Folder { expanded } => {
+                let caption = self.name_label(&key, key.caption(title), selected, cx);
                 Button::new(SharedString::from(format!("{source}-folder-{name}")))
                     .aria_expanded(expanded)
-                    .child(branch.item(TreeItem::Folder { expanded }, key.caption(title), cx))
-                    .on_click(cx.listener(move |s, _, _, cx| {
+                    .child(branch.item(TreeItem::Folder { expanded }, caption, cx))
+                    .on_click(cx.listener(move |s, _, win, cx| {
+                        s.pending_rename = None;
+                        win.focus(&s.list_focus, cx);
+                        if !s.show_checks && s.marked.is_empty() {
+                            s.choose(key.clone(), win, cx);
+                        }
                         if !s.collapsed.remove(&key) {
                             s.collapsed.insert(key.clone());
                         }
@@ -146,7 +182,12 @@ impl Library {
                     }))
             }
             CommandRowKind::Command { show_path } => {
-                let caption = key.caption(if show_path { name } else { title });
+                let caption = self.name_label(
+                    &key,
+                    key.caption(if show_path { name } else { title }),
+                    selected,
+                    cx,
+                );
                 let command = if key.imported {
                     &self.imported
                 } else {
@@ -171,6 +212,9 @@ impl Library {
                     .disabled(self.busy)
                     .on_click(cx.listener(move |s, event: &ClickEvent, win, cx| {
                         let mods = event.modifiers();
+                        if event.click_count() != 1 || mods != Modifiers::default() {
+                            s.pending_rename = None;
+                        }
                         if !key.imported
                             && (s.show_checks || mods.shift || mods.control || mods.secondary(cx))
                         {
@@ -199,11 +243,8 @@ impl Library {
             .px_0()
             .when(folder, |b| b.tooltip(row.key.caption(name)))
             .accessibility_label(row.key.caption(name));
-        let checkbox =
-            (self.show_checks && !row.key.imported).then(|| self.row_checkbox(name, folder, cx));
-        let line = selection_tree::row(selected, checkbox, cx);
         let content = div().min_w_0().flex_1();
-        if self.busy || matches!(row.kind, CommandRowKind::Folder { .. }) {
+        if self.busy || (folder && row.key.imported) {
             return line.child(content.child(button));
         }
         let owner = cx.weak_entity();
@@ -222,7 +263,14 @@ impl Library {
             .child(
                 action("snippet.new", IconName::Plus, "snippet.new")
                     .disabled(self.busy)
-                    .on_click(cx.listener(|s, _, win, cx| s.edit_command(None, win, cx))),
+                    .tooltip(format!(
+                        "{} · {}",
+                        label("snippet.new_title"),
+                        itinavis::shortcut("Alt+N")
+                    ))
+                    .on_click(
+                        cx.listener(|s, _, win, cx| s.new_command(&s.current_key(cx), win, cx)),
+                    ),
             )
             .child(
                 action("snippet.import", IconName::FileInput, "snippet.import")
@@ -246,7 +294,7 @@ impl Library {
         let list = selection_tree::list(cx)
             .id("library-content")
             .test_support()
-            .key_context("CommandTree")
+            .when(self.rename.is_none(), |d| d.key_context("CommandTree"))
             .track_focus(&self.list_focus)
             .on_key_down(cx.listener(Self::selection_key))
             .relative()
@@ -296,14 +344,43 @@ impl Library {
                     .flex_shrink_0()
                     .items_center()
                     .child(
-                        div().min_w_0().flex_1().child(
-                            Input::new(&self.filter)
-                                .id("snippet.search")
-                                .small()
-                                .cleanable(true)
-                                .aria_label(label("snippet.search")),
+                        div()
+                            .id("snippet.filter")
+                            .min_w_0()
+                            .flex_1()
+                            .tooltip(|win, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(format!(
+                                    "{} · {}",
+                                    label("snippet.search"),
+                                    itinavis::shortcut("Alt+Y")
+                                ))
+                                .build(win, cx)
+                            })
+                            .child(
+                                Input::new(&self.filter)
+                                    .id("snippet.search")
+                                    .small()
+                                    .cleanable(true)
+                                    .aria_label(label("snippet.search")),
+                            ),
+                    )
+                    .child(
+                        sidebar_tree::action(
+                            "snippet.new-folder",
+                            crate::assets::IconName::FolderPlus,
+                            "snippet.new_folder",
+                        )
+                        .tooltip(format!(
+                            "{} · {}",
+                            label("snippet.new_folder"),
+                            itinavis::shortcut("Ctrl+Alt+F")
+                        ))
+                        .disabled(self.busy || self.path.is_none())
+                        .on_click(
+                            cx.listener(|s, _, win, cx| s.new_folder(&s.current_key(cx), win, cx)),
                         ),
                     )
+                    .child(self.more_actions(cx))
                     .child(
                         sidebar_tree::action(
                             "snippet.check-mode",

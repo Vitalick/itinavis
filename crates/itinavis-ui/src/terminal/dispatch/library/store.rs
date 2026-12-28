@@ -6,7 +6,74 @@ use std::{
     path::Path,
 };
 
-pub(super) type Entries = BTreeMap<String, Command>;
+// ':' is forbidden in command paths. Keep optional tree metadata in the
+// same locked, atomically replaced file as the commands it describes.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) struct Entries {
+    #[serde(default, rename = ":tree", skip_serializing_if = "Tree::is_default")]
+    pub(super) tree: Tree,
+    #[serde(flatten)]
+    pub(super) commands: BTreeMap<String, Command>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Tree {
+    pub(super) order: super::sidebar_tree::TreeOrder,
+    pub(super) manual: Vec<String>,
+    // A trailing slash distinguishes a folder from a same-named legacy command.
+    pub(super) folders: std::collections::BTreeSet<String>,
+}
+
+impl Tree {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+impl std::ops::Deref for Entries {
+    type Target = BTreeMap<String, Command>;
+    fn deref(&self) -> &Self::Target {
+        &self.commands
+    }
+}
+
+impl std::ops::DerefMut for Entries {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.commands
+    }
+}
+
+impl Entries {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        self.len() <= 2000
+            && self.iter().all(|(n, command)| command.valid(n))
+            && self.tree.folders.iter().all(|folder| {
+                folder
+                    .strip_suffix('/')
+                    .is_some_and(|path| valid(path, "x"))
+            })
+            && self
+                .tree
+                .manual
+                .iter()
+                .all(|item| valid(item.strip_suffix('/').unwrap_or(item), "x"))
+    }
+}
+
+#[cfg(test)]
+impl<const N: usize> From<[(String, Command); N]> for Entries {
+    fn from(value: [(String, Command); N]) -> Self {
+        Self {
+            commands: value.into(),
+            ..Default::default()
+        }
+    }
+}
 const LIMIT: u64 = 4 * 1024 * 1024;
 pub(super) const PARAMETER: &str = "{{value}}";
 
@@ -167,7 +234,7 @@ pub(super) fn load(path: &Path) -> io::Result<Entries> {
         Ok(text) => {
             let entries: Entries =
                 serde_json::from_str(&text).map_err(|_| io::ErrorKind::InvalidData)?;
-            if entries.len() > 2000 || entries.iter().any(|(n, command)| !command.valid(n)) {
+            if !entries.valid() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             Ok(entries)
@@ -178,7 +245,7 @@ pub(super) fn load(path: &Path) -> io::Result<Entries> {
 }
 
 pub(super) fn update(path: &Path, expected: &Entries, entries: &Entries) -> io::Result<()> {
-    if entries.len() > 2000 || entries.iter().any(|(n, command)| !command.valid(n)) {
+    if !entries.valid() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let bytes = serde_json::to_vec_pretty(entries)?;

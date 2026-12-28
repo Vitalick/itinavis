@@ -28,7 +28,10 @@ impl Library {
                     .font_weight(FontWeight::SEMIBOLD)
                     .aria_label(title.clone())
                     .child(title.clone())
-                    .tooltip(move |win, cx| Tooltip::new(title.clone()).build(win, cx)),
+                    .when_some(
+                        self.selection().and_then(|(_, cmd)| cmd.tooltip(&title)),
+                        |d, tip| d.tooltip(move |win, cx| Tooltip::new(tip.clone()).build(win, cx)),
+                    ),
             )
             .child(
                 Button::new("snippet.toggle-preview")
@@ -49,7 +52,11 @@ impl Library {
                     .small()
                     .ghost()
                     .icon(crate::assets::IconName::Pencil)
-                    .tooltip(label("snippet.edit"))
+                    .tooltip(format!(
+                        "{} · {}",
+                        label("snippet.edit"),
+                        itinavis::shortcut("Alt+Enter")
+                    ))
                     .accessibility_label(label("snippet.edit"))
                     .disabled(self.busy)
                     .on_click(

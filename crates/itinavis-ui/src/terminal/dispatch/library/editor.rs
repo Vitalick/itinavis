@@ -383,6 +383,16 @@ impl Library {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_editor(key, "", win, cx);
+    }
+
+    pub(super) fn open_editor(
+        &mut self,
+        key: Option<CommandKey>,
+        folder: &str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
@@ -405,6 +415,12 @@ impl Library {
             "snippet.new_title"
         };
         let form = cx.new(|cx| CommandEditor::new(key, command, win, cx));
+        if !folder.is_empty() {
+            form.read(cx)
+                .name
+                .clone()
+                .update(cx, |field, cx| field.set_value(folder.to_owned(), win, cx));
+        }
         let focus = if command.is_some() {
             form.read(cx).text.focus_handle(cx)
         } else {
@@ -472,7 +488,16 @@ impl Library {
         if next.insert(name.clone(), command).is_some() && !same_command {
             self.confirm_change(next, vec![name], Some(editor), win, cx);
         } else {
-            self.commit(next, name, Some(editor), win, cx);
+            self.commit(
+                catalog::Change {
+                    entries: next,
+                    selected: name,
+                    ..Default::default()
+                },
+                Some(editor),
+                win,
+                cx,
+            );
         }
     }
 
@@ -482,12 +507,23 @@ impl Library {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || key.imported || !self.saved.contains_key(&key.name) {
+        if self.busy || key.imported || self.path.is_none() {
+            return;
+        }
+        if self.marked.contains(&key.name) {
+            self.delete_marked(win, cx);
             return;
         }
         let mut next = self.saved.clone();
-        next.remove(&key.name);
-        self.confirm_change(next, vec![key.name.clone()], None, win, cx);
+        let names = next
+            .ordered()
+            .into_iter()
+            .filter(|n| catalog::contains(&key.name, n))
+            .collect::<Vec<_>>();
+        if !names.is_empty() {
+            next.delete_path(&key.name);
+            self.confirm_change(next, names, None, win, cx);
+        }
     }
 
     pub(super) fn delete_marked(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -496,6 +532,7 @@ impl Library {
         }
         let mut next = self.saved.clone();
         next.retain(|name, _| !self.marked.contains(name));
+        next.tree.manual.retain(|name| !self.marked.contains(name));
         self.confirm_change(next, self.marked.iter().cloned().collect(), None, win, cx);
     }
 
@@ -519,14 +556,16 @@ impl Library {
             let deleting = editor.is_none();
             d.confirm()
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 32.))
-                .title(label(if names.len() > 1 {
+                .title(label(if name.ends_with('/') {
+                    "snippet.confirm_delete_folder"
+                } else if names.len() > 1 {
                     "snippet.confirm_delete_many"
                 } else if deleting {
                     "snippet.confirm_delete"
                 } else {
                     "snippet.overwrite"
                 }))
-                .when(deleting, |d| {
+                .when(deleting && !name.ends_with('/'), |d| {
                     d.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
                         label("snippet.selected").replace("{count}", &names.len().to_string()),
                     ))
@@ -555,7 +594,20 @@ impl Library {
                 .on_ok(move |_, win, cx| {
                     let _ = weak.update(cx, |s, cx| {
                         if !s.busy && s.saved == *before {
-                            s.commit((*next).clone(), name.clone(), editor.clone(), win, cx);
+                            s.commit(
+                                catalog::Change {
+                                    entries: (*next).clone(),
+                                    selected: if deleting {
+                                        String::new()
+                                    } else {
+                                        name.clone()
+                                    },
+                                    ..Default::default()
+                                },
+                                editor.clone(),
+                                win,
+                                cx,
+                            );
                         } else {
                             s.status = Some("snippet.error");
                             cx.notify();
@@ -566,14 +618,32 @@ impl Library {
         });
     }
 
+    pub(super) fn commit_tree(
+        &mut self,
+        change: catalog::Change,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || !change.entries.valid() {
+            self.status = Some("snippet.invalid_path");
+            cx.notify();
+            return;
+        }
+        self.commit(change, None, win, cx);
+    }
+
     fn commit(
         &mut self,
-        next: Entries,
-        name: String,
+        change: catalog::Change,
         editor: Option<Entity<CommandEditor>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let catalog::Change {
+            entries: next,
+            selected: name,
+            renamed,
+        } = change;
         let Some(path) = self.path.clone() else {
             if let Some(editor) = editor {
                 editor.update(cx, |form, cx| {
@@ -597,6 +667,9 @@ impl Library {
                 match result {
                     Ok(saved) => {
                         s.saved = saved;
+                        if s.clipboard.as_ref().is_some_and(|clip| clip.cut) {
+                            s.clipboard = None;
+                        }
                         s.notify_toolbar(cx);
                         s.clear_marks();
                         s.back_to_list(cx);
@@ -615,13 +688,13 @@ impl Library {
                                 },
                                 cx,
                             );
+                            if s.owner.upgrade().is_some_and(|owner| {
+                                owner.read(cx).server_focus.contains_focused(win, cx)
+                            }) {
+                                win.focus(&s.filter.focus_handle(cx), cx);
+                            }
                         } else {
-                            s.unpin_deleted(cx);
-                        }
-                        if s.owner.upgrade().is_some_and(|owner| {
-                            owner.read(cx).server_focus.contains_focused(win, cx)
-                        }) {
-                            win.focus(&s.filter.focus_handle(cx), cx);
+                            s.finish_tree_change(name, renamed, win, cx);
                         }
                         s.status.get_or_insert("editor.versions.saved");
                     }
