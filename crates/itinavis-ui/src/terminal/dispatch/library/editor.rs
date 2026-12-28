@@ -3,6 +3,7 @@ use super::*;
 mod powershell;
 use gpui_kit::base::input::TextDecorationCollection;
 use gpui_kit::component::{
+    color_picker::{ColorPickerEvent, ColorPickerState, ColorSelect},
     dialog::DialogId,
     input::{Editor, EditorState},
     scroll::ScrollableElement,
@@ -16,6 +17,9 @@ struct CommandEditor {
     text: Entity<EditorState>,
     powershell: TextDecorationCollection,
     prompt: Entity<InputState>,
+    description: Entity<InputState>,
+    color: Entity<ColorPickerState>,
+    hide_tooltip: bool,
     language: String,
     busy: bool,
     error: Option<&'static str>,
@@ -58,6 +62,17 @@ impl CommandEditor {
                         .unwrap_or_default(),
                 )
         });
+        let options = command.map(Command::options).cloned().unwrap_or_default();
+        let description = cx.new(|cx| InputState::new(win, cx).default_value(options.description));
+        let color = cx.new(|cx| {
+            let field = ColorPickerState::new(win, cx);
+            match options.icon_color {
+                Some(value) => field.default_value(rgb(value)),
+                None => field,
+            }
+        });
+        cx.subscribe(&color, |_, _, _: &ColorPickerEvent, cx| cx.notify())
+            .detach();
         let text = cx.new(|cx| {
             let mut editor = EditorState::new(win, cx)
                 .line_number(true)
@@ -100,6 +115,9 @@ impl CommandEditor {
             text,
             powershell,
             prompt,
+            description,
+            color,
+            hide_tooltip: options.hide_tooltip,
             language: language.to_owned(),
             busy: false,
             error: None,
@@ -231,6 +249,51 @@ impl Render for CommandEditor {
                         .aria_label(label("snippet.prompt")),
                 )
             })
+            .child(hint("snippet.description"))
+            .child(
+                Input::new(&self.description)
+                    .id("snippet.description")
+                    .small()
+                    .disabled(self.busy)
+                    .aria_label(label("snippet.description")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .child(hint("snippet.icon_color"))
+                    .child(
+                        div().w(rems(9.)).child(
+                            ColorSelect::new(&self.color)
+                                .small()
+                                .placeholder(label("snippet.default_color"))
+                                .accessibility_label(label("snippet.icon_color")),
+                        ),
+                    )
+                    .child(
+                        Button::new("snippet.default_color")
+                            .small()
+                            .ghost()
+                            .label(label("snippet.default_color"))
+                            .disabled(self.busy || self.color.read(cx).value().is_none())
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                s.color.update(cx, |f, cx| f.clear_value(win, cx));
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        crate::controls::Checkbox::new("snippet.hide_tooltip")
+                            .disabled(self.busy)
+                            .label(label("snippet.hide_tooltip"))
+                            .checked(self.hide_tooltip)
+                            .on_change(cx.listener(|s, checked: &bool, _, cx| {
+                                s.hide_tooltip = *checked;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(hint("snippet.warning"))
             .when_some(self.error, |d, key| {
                 d.child(hint(key).text_color(cx.theme().danger))
@@ -279,7 +342,7 @@ impl Library {
             let cancel = editor.clone();
             let submit = editor.clone();
             let owner = owner.clone();
-            crate::controls::workspace_dialog(dialog, win, cx, 44., 34.)
+            crate::controls::workspace_dialog(dialog, win, cx, 46., 40.)
                 .overlay_closable(false)
                 .title(label(title))
                 .content(move |d, _, _| d.min_h_0().overflow_hidden().child(body.clone()))
@@ -311,7 +374,15 @@ impl Library {
             form.text.read(cx).value().to_string(),
             &form.prompt.read(cx).value(),
         )
-        .with_language(&form.language);
+        .with_options(
+            &form.language,
+            store::CommandOptions {
+                icon_color: form.color.read(cx).value().map(packed),
+                description: form.description.read(cx).value().trim().to_owned(),
+                hide_tooltip: form.hide_tooltip,
+                send_string: false,
+            },
+        );
         if !command.valid(&name) {
             editor.update(cx, |form, cx| {
                 form.set_state(false, Some("snippet.invalid"), cx)
@@ -451,6 +522,7 @@ impl Library {
                 match result {
                     Ok(saved) => {
                         s.saved = saved;
+                        s.notify_toolbar(cx);
                         s.clear_marks();
                         s.back_to_list(cx);
                         if let Some(editor) = editor {

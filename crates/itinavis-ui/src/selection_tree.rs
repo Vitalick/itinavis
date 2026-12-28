@@ -130,11 +130,22 @@ impl Branch {
     }
 
     pub(crate) fn item(&self, kind: Item, label: impl IntoElement, cx: &App) -> Div {
+        self.item_colored(kind, label, None, cx)
+    }
+
+    pub(crate) fn item_colored(
+        &self,
+        kind: Item,
+        label: impl IntoElement,
+        color: Option<gpui_kit::Hsla>,
+        cx: &App,
+    ) -> Div {
+        let color = color.unwrap_or(cx.theme().muted_foreground);
         let icon = match kind {
             Item::Folder { expanded } => folder(expanded, cx),
-            Item::Server => leaf(IconName::MonitorDot, cx),
-            Item::Command => leaf(IconName::SquarePlay, cx),
-            Item::Terminal => leaf(IconName::SquareTerminal, cx),
+            Item::Server => leaf(IconName::MonitorDot, color),
+            Item::Command => leaf(IconName::SquarePlay, color),
+            Item::Terminal => leaf(IconName::SquareTerminal, color),
         };
         div()
             .relative()
@@ -174,18 +185,14 @@ fn folder(expanded: bool, cx: &App) -> Div {
         )
 }
 
-fn leaf(icon: IconName, cx: &App) -> Div {
+fn leaf(icon: IconName, color: gpui_kit::Hsla) -> Div {
     div()
         .w(rems(STEP))
         .flex_shrink_0()
         .flex()
         .items_center()
         .justify_center()
-        .child(
-            Icon::new(icon)
-                .small()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .child(Icon::new(icon).small().text_color(color))
 }
 
 #[test]

@@ -2,8 +2,6 @@ use super::*;
 use crate::selection_tree::{self, Item as TreeItem};
 use gpui_kit::component::{Icon, scroll::ScrollableElement};
 
-type CommandAction = fn(&mut Library, &CommandKey, &mut Window, &mut Context<Library>);
-
 struct CommandRow {
     depth: usize,
     key: CommandKey,
@@ -20,6 +18,7 @@ impl Command {
         query.is_empty()
             || name.to_lowercase().contains(query)
             || self.body().to_lowercase().contains(query)
+            || self.options().description.to_lowercase().contains(query)
     }
 }
 
@@ -148,9 +147,24 @@ impl Library {
             }
             CommandRowKind::Command { show_path } => {
                 let caption = key.caption(if show_path { name } else { title });
+                let command = if key.imported {
+                    &self.imported
+                } else {
+                    &self.saved
+                }
+                .get(name);
                 Button::new(SharedString::from(format!("{source}-command-{name}")))
+                    .when_some(
+                        command.and_then(|c| c.tooltip(&key.caption(name))),
+                        |b, tip| b.tooltip(tip),
+                    )
                     .toggled(selected)
-                    .child(branch.item(TreeItem::Command, caption, cx))
+                    .child(branch.item_colored(
+                        TreeItem::Command,
+                        caption,
+                        command.and_then(Command::icon_color),
+                        cx,
+                    ))
                     .when(!key.imported && self.is_pinned(name), |b| {
                         b.child(Icon::new(crate::assets::IconName::Pin).xsmall())
                     })
@@ -182,7 +196,7 @@ impl Library {
             .ghost()
             .w_full()
             .px_0()
-            .tooltip(row.key.caption(name))
+            .when(folder, |b| b.tooltip(row.key.caption(name)))
             .accessibility_label(row.key.caption(name));
         let checkbox =
             (self.show_checks && !row.key.imported).then(|| self.row_checkbox(name, folder, cx));
@@ -193,69 +207,11 @@ impl Library {
         }
         let owner = cx.weak_entity();
         let key = row.key.clone();
-        let pinned = self.is_pinned(name);
-        line.child(content.child(button.context_menu(move |menu, _, cx| {
-            let action = |title: &str, execute: CommandAction| {
-                let owner = owner.clone();
-                let key = key.clone();
-                PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
-                    let _ = owner.update(cx, |s, cx| execute(s, &key, win, cx));
-                })
-            };
-            let workspace = owner
-                .upgrade()
-                .and_then(|view| view.read(cx).owner.upgrade());
-            let can_insert = workspace
-                .as_ref()
-                .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
-            let menu = menu.item(
-                action("snippet.run", |s, key, win, cx| {
-                    s.choose(key.clone(), win, cx);
-                    s.use_selected(SavedAction::Run, win, cx);
-                })
-                .disabled(
-                    workspace
-                        .as_ref()
-                        .is_none_or(|w| w.read(cx).files.is_empty()),
-                )
-                .icon(crate::assets::IconName::SquarePlay),
-            );
-            let menu = if key.imported {
-                menu
-            } else {
-                menu.item(
-                    action(
-                        if pinned {
-                            "snippet.unpin_toolbar"
-                        } else {
-                            "snippet.pin_toolbar"
-                        },
-                        |s, key, _, cx| s.toggle_pinned(&key.name, cx),
-                    )
-                    .icon(crate::assets::IconName::Pin),
-                )
-            };
-            let menu = menu
-                .item(
-                    action("snippet.insert", |s, key, win, cx| {
-                        s.choose(key.clone(), win, cx);
-                        s.use_selected(SavedAction::Insert, win, cx);
-                    })
-                    .disabled(!can_insert),
-                )
-                .separator()
-                .item(
-                    action("snippet.edit", |s, key, win, cx| {
-                        s.edit_command(Some(key.clone()), win, cx)
-                    })
-                    .icon(crate::assets::IconName::Pencil),
-                );
-            if key.imported {
-                menu
-            } else {
-                menu.item(action("snippet.delete", Self::delete_command))
-            }
-        })))
+        line.child(
+            content.child(button.context_menu(move |menu, win, cx| {
+                Self::command_menu(&owner, &key, menu, win, cx)
+            })),
+        )
     }
 
     pub(super) fn heading_actions(&self, cx: &Context<Self>) -> Div {

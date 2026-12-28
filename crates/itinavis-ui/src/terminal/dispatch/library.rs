@@ -5,6 +5,7 @@ use itinavis_ui_components::Textarea;
 mod editor;
 #[cfg(test)]
 mod interaction_tests;
+mod menu;
 mod pinned;
 mod preview;
 mod run;

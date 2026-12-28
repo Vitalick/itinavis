@@ -10,6 +10,21 @@ pub(super) type Entries = BTreeMap<String, Command>;
 const LIMIT: u64 = 4 * 1024 * 1024;
 pub(super) const PARAMETER: &str = "{{value}}";
 
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct CommandOptions {
+    pub(super) description: String,
+    pub(super) icon_color: Option<u32>,
+    pub(super) hide_tooltip: bool,
+    pub(super) send_string: bool,
+}
+
+impl CommandOptions {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 // Plain commands keep the original string representation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -21,6 +36,8 @@ pub(super) enum Command {
         prompt: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         language: Option<String>,
+        #[serde(default, skip_serializing_if = "CommandOptions::is_default")]
+        options: CommandOptions,
     },
 }
 
@@ -32,6 +49,7 @@ impl Command {
                 body,
                 prompt: Some(prompt.to_owned()),
                 language: None,
+                options: CommandOptions::default(),
             }
         } else {
             Self::Plain(body)
@@ -51,19 +69,46 @@ impl Command {
         }
     }
 
-    pub(super) fn with_language(self, language: &str) -> Self {
+    pub(super) fn with_options(self, language: &str, options: CommandOptions) -> Self {
         let (body, prompt) = match self {
             Self::Plain(body) => (body, None),
             Self::Template { body, prompt, .. } => (body, prompt),
         };
-        if prompt.is_none() && language == "plain" {
+        if prompt.is_none() && language == "plain" && options.is_default() {
             return Self::Plain(body);
         }
         Self::Template {
             body,
             prompt,
+            options,
             language: (language != "plain").then(|| language.to_owned()),
         }
+    }
+
+    pub(super) fn options(&self) -> &CommandOptions {
+        static DEFAULT: std::sync::LazyLock<CommandOptions> =
+            std::sync::LazyLock::new(Default::default);
+        match self {
+            Self::Plain(_) => &DEFAULT,
+            Self::Template { options, .. } => options,
+        }
+    }
+
+    pub(super) fn tooltip(&self, name: &str) -> Option<String> {
+        let options = self.options();
+        (!options.hide_tooltip).then(|| {
+            if options.description.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{name}\n{}", options.description)
+            }
+        })
+    }
+
+    pub(super) fn icon_color(&self) -> Option<gpui_kit::Hsla> {
+        self.options()
+            .icon_color
+            .map(|color| gpui_kit::rgb(color).into())
     }
 
     pub(super) fn language(&self) -> &str {
@@ -74,7 +119,11 @@ impl Command {
     }
 
     pub(super) fn valid(&self, name: &str) -> bool {
+        let options = self.options();
         valid(name, self.body())
+            && options.description.len() <= 1024
+            && !options.description.contains(char::is_control)
+            && options.icon_color.is_none_or(|color| color <= 0xffffff)
             && matches!(
                 self.language(),
                 "plain" | "sh" | "bash" | "cmd" | "powershell"
@@ -324,6 +373,31 @@ mod tests {
         assert_eq!(Command::new("pwd".into(), "Unused").prompt(), None);
         assert!(!Command::new(body.into(), "a\nb").valid("Git"));
         assert!(!Command::new(body.into(), &"a".repeat(257)).valid("Git"));
+    }
+
+    #[test]
+    fn command_properties_round_trip_without_changing_the_template() {
+        let options = CommandOptions {
+            icon_color: Some(0x3479a1),
+            description: "Current repository".into(),
+            ..Default::default()
+        };
+        let command = Command::new(r"cd C:\new\{{value}}".into(), "Project")
+            .with_options("powershell", options);
+        let mut saved: Command =
+            serde_json::from_slice(&serde_json::to_vec(&command).unwrap()).unwrap();
+        assert_eq!(saved, command);
+        assert!(saved.valid("Tools/Change directory"));
+        assert_eq!(
+            saved.tooltip("Change directory").unwrap(),
+            "Change directory\nCurrent repository"
+        );
+        if let Command::Template { options, .. } = &mut saved {
+            options.hide_tooltip = true;
+            options.icon_color = Some(0x1000000);
+        }
+        assert!(saved.tooltip("Change directory").is_none());
+        assert!(!saved.valid("Change directory"));
     }
 
     #[test]
