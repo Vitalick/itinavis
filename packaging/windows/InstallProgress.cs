@@ -82,15 +82,15 @@ internal sealed partial class Wizard
         var elapsed = Caption("", 32, 422, 640, 38, true);
         var clock = Stopwatch.StartNew();
         var timer = new Timer { Interval = 1000 };
-        Action tick = () => elapsed.Text = T("Elapsed time  ", "Прошло времени  ") +
+        Action tick = () => elapsed.Text = T("Elapsed time  ", "Прошло времени  ", "已用时间  ") +
             clock.Elapsed.ToString(@"hh\:mm\:ss");
         timer.Tick += (s, e) => tick();
         elapsed.Disposed += (s, e) => timer.Dispose();
         tick();
         timer.Start();
-        SetStage(T("Waiting for Windows Installer", "Ожидание установщика Windows"),
+        SetStage(T("Waiting for Windows Installer", "Ожидание установщика Windows", "正在等待 Windows Installer"),
             T("Windows checks the MSI signature and security policy before copying files. This can take a few minutes.",
-              "Перед копированием файлов Windows проверяет подпись MSI и разрешение на установку. Это может занять несколько минут."));
+              "Перед копированием файлов Windows проверяет подпись MSI и разрешение на установку. Это может занять несколько минут.", "复制文件前，Windows 会检查 MSI 签名和安全策略。这可能需要几分钟。"));
     }
 
     void SetStage(string title, string description)
@@ -113,29 +113,29 @@ internal sealed partial class Wizard
         switch (action)
         {
             case "FindRelatedProducts": case "RestoreInstallation": case "MigrateFeatureStates":
-                SetStage(T("Checking installed versions", "Поиск установленных версий"),
+                SetStage(T("Checking installed versions", "Поиск установленных версий", "正在检查已安装的版本"),
                     T("Looking for an earlier installation and its component choices.",
-                      "Ищем предыдущую установку и проверяем, какие компоненты были выбраны."));
+                      "Ищем предыдущую установку и проверяем, какие компоненты были выбраны.", "正在查找以前的安装并检查已选组件。"));
                 break;
             case "LaunchConditions": case "ValidateProductID": case "CostInitialize":
             case "FileCost": case "CostFinalize": case "InstallValidate":
-                SetStage(T("Checking the installation folder and disk space", "Проверка папки и места на диске"), options.Folder);
+                SetStage(T("Checking the installation folder and disk space", "Проверка папки и места на диске", "正在检查安装文件夹和磁盘空间"), options.Folder);
                 break;
             case "InstallInitialize": case "InstallFinalize":
-                SetStage(T("Applying the installation plan", "Выполнение плана установки"), options.Folder);
+                SetStage(T("Applying the installation plan", "Выполнение плана установки", "正在应用安装计划"), options.Folder);
                 break;
             case "CreateFolders": case "InstallFiles":
-                SetStage(T("Copying application files and plugins", "Копирование файлов приложения и плагинов"), options.Folder);
+                SetStage(T("Copying application files and plugins", "Копирование файлов приложения и плагинов", "正在复制应用文件和插件"), options.Folder);
                 break;
             case "CreateShortcuts":
                 if (!options.Upgrade && (options.StartMenu || options.Desktop))
-                    SetStage(T("Creating shortcuts", "Создание ярлыков"),
+                    SetStage(T("Creating shortcuts", "Создание ярлыков", "正在创建快捷方式"),
                         (options.StartMenu ? StartName : "") + (options.Desktop ? "\n" + DesktopName : ""));
                 break;
             case "WriteRegistryValues": case "RegisterProduct": case "PublishFeatures": case "PublishProduct":
-                SetStage(T("Registering Itinavis in Windows", "Регистрация Itinavis в Windows"),
+                SetStage(T("Registering Itinavis in Windows", "Регистрация Itinavis в Windows", "正在向 Windows 注册 Itinavis"),
                     T("Saving the installation folder and selected components for future upgrades.",
-                      "Сохраняем папку и выбранные компоненты для следующих обновлений."));
+                      "Сохраняем папку и выбранные компоненты для следующих обновлений.", "正在保存安装文件夹和所选组件，以便后续升级。"));
                 break;
         }
     }
