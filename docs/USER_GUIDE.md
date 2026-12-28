@@ -1,8 +1,8 @@
-English | [Русский](USER_GUIDE.ru.md)
+English | [Русский](USER_GUIDE.ru.md) | [简体中文](USER_GUIDE.zh.md)
 
 # Itinavis user guide
 
-[Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
+[Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap (Russian)](../ROADMAP.md)
 
 ## First run - copy a local file
 
@@ -602,6 +602,11 @@ You need a plugin that adds a sidebar section. In **Settings > Plugins**, enable
 On Windows and Linux, **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. In **Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
 The magnifying glass at the top right follows **Edit > Find**. It opens **Find files** in a folder, searches output in a terminal and searches the document in Preview or Edit. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
+
+**Change the interface language**
+
+1. Open **Settings > General > Language** and choose **简体中文** to preview Simplified Chinese.
+2. Select **应用** (Apply) and reopen Itinavis. The interface stays in Chinese. To discard a preview before applying, select **取消** (Cancel).
 
 The optional top toolbar takes up space only when you add buttons to it. The server list is on the left. Use **F3** for the viewer and **Ctrl+Q** for quick preview.
 
