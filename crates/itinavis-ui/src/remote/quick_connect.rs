@@ -130,48 +130,97 @@ struct QuickConnect {
 
 impl Workspace {
     pub(crate) fn enter_host_input(win: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        let input = cx.new(|cx| {
-            InputState::new(win, cx).placeholder(format!("{}  Alt+R", label("ssh.quick.enter")))
-        });
+        let input = cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.quick.enter")));
         cx.subscribe_in(&input, win, |w, input, event, win, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                let address = input.read(cx).value().to_string();
-                input.update(cx, |field, cx| field.set_value("", win, cx));
-                w.quick_connect_at(w.active, None, &address, win, cx);
+            if matches!(event, InputEvent::PressEnter { .. })
+                && !input.read(cx).value().trim().is_empty()
+            {
+                w.quick_connect_from_home(win, cx);
             }
         })
         .detach();
         input
     }
-    pub(crate) fn show_enter_host(win: &Window) -> bool {
-        win.viewport_size().width >= win.rem_size() * 85.
+
+    pub(crate) fn quick_connect_from_home(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let address = self.enter_host.read(cx).value().trim().to_owned();
+        self.enter_host
+            .update(cx, |field, cx| field.set_value("", win, cx));
+        self.quick_connect_at(self.active, None, &address, win, cx);
     }
-    pub(crate) fn quick_toolbar(&self, win: &Window, cx: &Context<Self>) -> Div {
+
+    pub(crate) fn enter_host_dialog(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(win, cx).placeholder("user@host:22"));
+        let field = input.clone();
+        let owner = cx.weak_entity();
+        win.open_dialog(cx, move |dialog, _, _| {
+            let field = field.clone();
+            let owner = owner.clone();
+            dialog
+                .width(px(400.))
+                .title(label("ssh.quick.enter"))
+                .min_h_0()
+                .close_button(false)
+                .child(
+                    Input::new(&field)
+                        .id("enter-host-dialog")
+                        .aria_label(label("ssh.quick.enter"))
+                        .cleanable(true),
+                )
+                .on_ok(move |_, win, cx| {
+                    let address = field.read(cx).value().trim().to_owned();
+                    if address.is_empty() {
+                        return false;
+                    }
+                    // Restore the previous focus before opening the connection settings.
+                    let owner = owner.clone();
+                    win.defer(cx, move |win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.quick_connect_at(w.active, None, &address, win, cx)
+                        });
+                    });
+                    true
+                })
+        });
+        input.update(cx, |field, cx| field.focus(win, cx));
+    }
+
+    pub(crate) fn home_host_row(&self, cx: &Context<Self>) -> Div {
+        let button = Button::new("empty-ssh")
+            .occlude()
+            .small()
+            .compact()
+            .h_8()
+            .flex_shrink_0()
+            .label(label("ssh.quick.quick"))
+            .icon(assets::IconName::Zap)
+            .accessibility_label(label("ssh.quick.quick"))
+            .tooltip(format!(
+                "{}  {}",
+                label("ssh.quick.quick"),
+                itinavis::shortcut("Alt+Q")
+            ))
+            .on_click(cx.listener(|w, _, win, cx| w.quick_connect_from_home(win, cx)));
         div()
             .flex()
-            .flex_shrink_0()
+            .w_full()
             .items_center()
-            .gap_1()
+            .gap_2()
             .child(
-                Button::new("quick-connect")
-                    .ghost()
-                    .small()
-                    .icon(assets::IconName::Zap)
-                    .accessibility_label(label("ssh.quick.quick"))
-                    .tooltip(format!("{}  Alt+Q", label("ssh.quick.quick")))
-                    .on_click(cx.listener(|w, _, win, cx| w.quick_connect(win, cx))),
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.enter_host)
+                        .id("enter-host")
+                        .aria_label(label("ssh.quick.enter"))
+                        .suffix(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(itinavis::shortcut("Alt+R")),
+                        )
+                        .cleanable(true),
+                ),
             )
-            .when(Self::show_enter_host(win), |d| {
-                d.child(
-                    div().w(rems(12.)).child(
-                        Input::new(&self.enter_host)
-                            .id("enter-host")
-                            .small()
-                            .aria_label(label("ssh.quick.enter"))
-                            .cleanable(true),
-                    ),
-                )
-            })
+            .child(button)
     }
 
     pub(crate) fn quick_at_startup() -> bool {

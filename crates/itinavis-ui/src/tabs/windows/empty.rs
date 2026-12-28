@@ -10,7 +10,6 @@ enum Start {
     Computer,
     Terminal,
     Servers,
-    Ssh,
     Stream,
     Reopen,
 }
@@ -21,7 +20,6 @@ impl Start {
             Self::Files | Self::Computer => Item::Computer,
             Self::Terminal => Item::LocalShell,
             Self::Servers => Item::Servers,
-            Self::Ssh => Item::QuickConnect,
             Self::Stream => Item::Stream,
             Self::Reopen => Item::Reopen,
         }
@@ -61,7 +59,6 @@ impl Workspace {
         }
         match action {
             Start::Servers => self.toggle_servers(win, cx),
-            Start::Ssh => self.quick_connect(win, cx),
             Start::Stream => self.stream_dialog(self.active, win, cx),
             Start::Files | Start::Computer => {
                 self.first_tab(self.local.clone(), win, cx);
@@ -132,12 +129,6 @@ impl Workspace {
                     assets::IconName::SquareTerminal,
                     "tabs.new_tab.shell",
                     "Ctrl+Alt+P",
-                ),
-                Start::Ssh => (
-                    "empty-ssh",
-                    assets::IconName::Zap,
-                    "ssh.sidebar.quick_connect",
-                    "Alt+Q",
                 ),
                 Start::Servers => (
                     "empty-servers",
@@ -223,8 +214,11 @@ impl Workspace {
                         w.toggle_transfers(cx)
                     }
                     (",", true, false, false, false) => w.preferences(win, cx),
-                    ("r" | "q", false, false, true, false) if Start::Ssh.available() => {
-                        w.start_tab(Start::Ssh, win, cx)
+                    ("r", false, false, true, false) if Item::EnterHost.available() => {
+                        w.enter_host_dialog(win, cx)
+                    }
+                    ("q", false, false, true, false) if Item::QuickConnect.available() => {
+                        w.quick_connect_from_home(win, cx)
                     }
                     ("o", true, false, false, false) if Start::Files.available() => {
                         w.pick_start_folder(win, cx)
@@ -312,13 +306,17 @@ impl Workspace {
                                     Start::Computer,
                                     Start::Terminal,
                                     Start::Servers,
-                                    Start::Ssh,
-                                    Start::Stream,
                                 ]
                                 .into_iter()
                                 .filter(|action| action.available())
                                 .map(&button),
                             )
+                            .when(Item::QuickConnect.available(), |d| {
+                                d.child(self.home_host_row(cx))
+                            })
+                            .when(Start::Stream.available(), |d| {
+                                d.child(button(Start::Stream))
+                            })
                             .when_some(
                                 self.closed.front().filter(|_| Start::Reopen.available()),
                                 |d, tab| {

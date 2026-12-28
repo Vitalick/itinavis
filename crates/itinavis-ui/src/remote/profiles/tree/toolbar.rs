@@ -1,14 +1,22 @@
 use super::*;
 
 impl Manager {
-    pub(super) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        let owner = self.owner.clone();
-        if !self.sidebar {
-            win.close_dialog(cx);
+    fn connection_button(&self) -> menus::ConnectionButton {
+        if self.sidebar {
+            menus::ConnectionButton::Sidebar
+        } else {
+            menus::ConnectionButton::ServerDialog
         }
-        win.defer(cx, move |win, cx| {
-            let _ = owner.update(cx, |w, cx| w.quick_connect(win, cx));
-        });
+    }
+
+    pub(super) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.connection_button()
+            .open(&self.owner, menus::Item::QuickConnect, win, cx);
+    }
+
+    pub(super) fn enter_host(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.connection_button()
+            .open(&self.owner, menus::Item::EnterHost, win, cx);
     }
 
     pub(super) fn current_group(&self, cx: &App) -> String {
@@ -104,16 +112,8 @@ impl Manager {
                 .profiles
                 .iter()
                 .all(|p| !store.checked.contains(&p.id) || p.storage.is_none());
-        row.when(SshChannels::current().any(), |d| {
-            d.child(
-                tool(
-                    "server-quick",
-                    "ssh.sidebar.quick_connect",
-                    Icon::Zap,
-                    "Alt+Q",
-                )
-                .on_click(cx.listener(|m, _, win, cx| m.quick_connect(win, cx))),
-            )
+        row.when(menus::Item::EnterHost.available(), |d| {
+            d.child(self.connection_button().render(self.owner.clone(), cx))
         })
         .when(!narrow, |d| {
             d.child(

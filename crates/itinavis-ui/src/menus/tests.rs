@@ -29,6 +29,8 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
     let files_only = |p| matches!(p, Plugin::Ssh | Plugin::Sftp | Plugin::Files);
     assert!(Item::Session.available_with(files_only));
     assert!(Item::QuickConnect.available_with(files_only));
+    assert!(Item::EnterHost.available_with(files_only));
+    assert!(!Item::EnterHost.available_with(files));
     assert!(!Item::Session.available_with(|p| p == Plugin::Ssh));
     assert!(Item::Servers.available_with(|p| p == Plugin::Import));
     assert!(!Item::Session.available_with(|p| p == Plugin::Import));

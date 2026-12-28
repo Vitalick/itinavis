@@ -101,7 +101,7 @@ pub(crate) const MENUS: &[Menu] = &[
         title: "menu.network",
         id: "network-menu",
         sections: &[
-            Section(None, &[Servers, QuickConnect, Session]),
+            Section(None, &[Servers, QuickConnect, EnterHost, Session]),
             Section(None, &[ImportXml]),
             Section(None, &[Stream]),
             Section(None, &[Transfers]),

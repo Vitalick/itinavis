@@ -54,7 +54,7 @@ pub(in crate::menus) fn toolbar_icon(item: Item) -> assets::IconName {
         Item::AgentKeys | Item::SavedCredentials => IconName::KeyRound,
         Item::Computer => IconName::Monitor,
         Item::Sidebar => IconName::PanelLeft,
-        Item::Session => IconName::Server,
+        Item::Session | Item::EnterHost => IconName::Server,
         Item::Workspace => IconName::PanelsTopLeft,
         Item::Remember => IconName::Save,
         Item::Startup => IconName::Power,

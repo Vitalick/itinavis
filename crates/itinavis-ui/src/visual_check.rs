@@ -473,6 +473,9 @@ fn workspace_snapshots(sample: Sample) {
                                 win.click("plugins-back", cx);
                                 win.render_frame(cx);
                             }
+                            // Restore the collapsed tree before testing the next theme.
+                            win.click("settings-toggle-plugins", cx);
+                            win.render_frame(cx);
                             Ok::<_, String>(())
                         })
                         .map_err(|e| e.to_string())??;
@@ -768,10 +771,14 @@ async fn server_snapshots(
         for (item, name, control) in [
             (Item::SavedCredentials, "saved-credentials", "access-add"),
             (Item::QuickConnect, "quick-connect", "quick-protocol"),
+            (Item::EnterHost, "enter-host", "enter-host-dialog"),
         ] {
             cx.update_window(window, |_, win, cx| {
                 workspace.update(cx, |w, cx| w.perform(item, win, cx));
                 win.render_frame(cx);
+                if item == Item::EnterHost {
+                    win.input("dev@vm-1.test", cx);
+                }
                 if item == Item::QuickConnect {
                     win.click("ssh.host", cx);
                     win.input("vm-1.test", cx);
@@ -867,8 +874,9 @@ async fn server_snapshots(
             win.simulate_mouse_move(point(px(0.), px(0.)), cx);
             win.render_frame(cx);
             let quick = win.find("server-quick").bounds();
+            let options = win.find("server-quick-options").bounds();
             let cut = win.find("server-cut").bounds();
-            assert!(quick.right() <= cut.left());
+            assert!(quick.right() <= options.left() && options.right() <= cut.left());
             assert!((quick.center().y - cut.center().y).abs() <= px(1.));
             assert!(win.find("server-clear-selection").bounds().right() <= quick.left());
             for (top, lower) in [
@@ -880,7 +888,6 @@ async fn server_snapshots(
                 ("legacy-menu", "snippet.import"),
                 ("server-refresh", "snippet-refresh"),
                 ("server-manage", "snippet.more"),
-                ("server-quick", "snippet.send"),
                 ("server-cut", "snippet.cut"),
                 ("server-copy", "snippet.copy"),
                 ("server-paste", "snippet.paste"),
@@ -1018,6 +1025,89 @@ async fn server_snapshots(
             win.render_to_image()
                 .map_err(|e| e.to_string())?
                 .save(output.join(format!("debug/command-toolbar-{language}.png")))
+                .map_err(|e| e.to_string())
+        })
+        .map_err(|e| e.to_string())??;
+    } else {
+        cx.update_window(window, |_, win, cx| {
+            win.press("escape", cx);
+            win.render_frame(cx);
+        })
+        .map_err(|e| e.to_string())?;
+        cx.background_executor()
+            .timer(Duration::from_millis(220))
+            .await;
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("popup-menu").is_none());
+            win.click("quick-connect-options", cx);
+            win.render_frame(cx);
+        })
+        .map_err(|e| e.to_string())?;
+        for _ in 0..5 {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            cx.update_window(window, |_, win, cx| win.render_frame(cx))
+                .map_err(|e| e.to_string())?;
+        }
+        cx.update_window(window, |_, win, cx| {
+            use image::GenericImageView;
+            let menu = win.find("popup-menu").bounds();
+            let button = win.find("quick-connect").bounds();
+            let search = win.find("search.files").bounds();
+            let arrow = win.find("quick-connect-options").bounds();
+            assert!(button.right() <= arrow.left() && arrow.right() <= search.left());
+            let image = win.render_to_image().map_err(|e| e.to_string())?;
+            let scale = win.scale_factor();
+            let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+            let x = edge(button.left().min(menu.left())).saturating_sub(12);
+            let y = edge(button.top()).saturating_sub(8);
+            let right = (edge(search.right().max(menu.right())) + 12).min(image.width());
+            let bottom = (edge(menu.bottom()) + 12).min(image.height());
+            image
+                .view(x, y, right - x, bottom - y)
+                .to_image()
+                .save(output.join(format!("debug/connection-menu-{language}.png")))
+                .map_err(|e| e.to_string())?;
+            win.press("escape", cx);
+            win.render_frame(cx);
+            Ok::<_, String>(())
+        })
+        .map_err(|e| e.to_string())??;
+        cx.background_executor()
+            .timer(Duration::from_millis(220))
+            .await;
+        cx.update_window(window, |_, win, cx| {
+            use image::GenericImageView;
+            win.render_frame(cx);
+            assert!(win.try_find("popup-menu").is_none());
+            workspace.update(cx, |w, cx| {
+                w.files.clear();
+                w.reset_empty_window(win, cx);
+                w.start_page = Some(Default::default());
+                cx.notify();
+            });
+            win.render_frame(cx);
+            win.render_frame(cx);
+            let button = win.find("empty-ssh").bounds();
+            let input = win.find("enter-host").bounds();
+            assert!(input.right() < button.left());
+            assert!((button.center().y - input.center().y).abs() <= px(1.));
+            let scale = win.scale_factor();
+            let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+            let top = win.find("empty-servers").bounds();
+            let bottom = win.find("empty-stream").bounds();
+            let image = win.render_to_image().map_err(|e| e.to_string())?;
+            image
+                .view(
+                    edge(top.left()) - 8,
+                    edge(top.top()) - 8,
+                    edge(top.size.width) + 16,
+                    edge(bottom.bottom() - top.top()) + 16,
+                )
+                .to_image()
+                .save(output.join(format!("debug/home-host-{language}.png")))
                 .map_err(|e| e.to_string())
         })
         .map_err(|e| e.to_string())??;

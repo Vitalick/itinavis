@@ -62,7 +62,13 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
             .await
             .unwrap();
         cx.run_until_parked();
-        for action in [None, Some("alt-r"), Some("alt-q")] {
+        for action in [
+            None,
+            Some("alt-r"),
+            Some("alt-q"),
+            Some("inline"),
+            Some("button"),
+        ] {
             if secondary && action.is_none() {
                 continue;
             }
@@ -72,10 +78,28 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
                 assert!(workspace.read(cx).files.is_empty());
                 assert_eq!(workspace.read(cx).start_page.is_some(), !secondary);
                 assert!(win.try_find("ssh.host").is_none());
-                if let Some(key) = action {
-                    win.press(key, cx);
-                } else {
-                    workspace.update(cx, |w, cx| w.startup(win, cx));
+                assert!(win.find("enter-host").visible());
+                assert!(win.find("empty-ssh").visible());
+                match action {
+                    Some("inline" | "button") => {
+                        win.click("enter-host", cx);
+                        win.input("dev@vm.test", cx);
+                        if action == Some("button") {
+                            win.click("empty-ssh", cx);
+                        } else {
+                            win.press("enter", cx);
+                        }
+                    }
+                    Some("alt-r") => {
+                        win.press("alt-r", cx);
+                        win.render_frame(cx);
+                        assert!(win.find("enter-host-dialog").visible());
+                        assert!(win.try_find("ssh.host").is_none());
+                        win.input("dev@vm.test", cx);
+                        win.press("enter", cx);
+                    }
+                    Some(key) => win.press(key, cx),
+                    None => workspace.update(cx, |w, cx| w.startup(win, cx)),
                 }
             })
             .unwrap();
@@ -87,6 +111,11 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
                         .is_some_and(|field| field.visible()),
                     "{secondary} {action:?}"
                 );
+                if matches!(action, Some("inline" | "button" | "alt-r")) {
+                    assert_eq!(win.find("ssh.user").value(), Some("dev"));
+                    assert_eq!(win.find("ssh.host").value(), Some("vm.test"));
+                    assert_eq!(win.find("ssh.port").value(), Some("22"));
+                }
                 win.click("cancel", cx);
             })
             .unwrap();

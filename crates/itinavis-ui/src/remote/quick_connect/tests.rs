@@ -1,5 +1,5 @@
 use super::{Kind, Mode, parse_address};
-use crate::{Arc, LocalFiles, Location, Workspace, bind_keys};
+use crate::{Arc, LocalFiles, Location, Workspace, bind_keys, menus};
 use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 #[test]
 fn quick_connect_parses_host_without_accepting_passwords() {
@@ -122,8 +122,20 @@ async fn quick_connect_reuses_credentials_and_only_queues_after_review(cx: &mut 
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("enter-host").visible());
+        assert!(win.try_find("enter-host").is_none());
+        w.update(cx, |w, cx| w.perform(menus::Item::EnterHost, win, cx));
+        win.render_frame(cx);
+        assert!(win.find("enter-host-dialog").visible());
+        win.press("enter", cx);
+        win.render_frame(cx);
+        assert!(win.find("enter-host-dialog").visible());
+        win.press("escape", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("enter-host-dialog").is_none());
         win.press("alt-r", cx);
+        win.render_frame(cx);
+        assert!(win.find("enter-host-dialog").visible());
+        assert!(win.try_find("quick-protocol").is_none());
         win.input("sftp://host.test:2022", cx);
         win.press("enter", cx);
     })

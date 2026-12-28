@@ -628,8 +628,8 @@ SSH terminals and SFTP files have separate tabs. Use **+** to open a compact men
 
 ### Find a setting
 
-1. Open **Settings** with `Ctrl+,` or the gear button. Type part of a name or description, for example “hidden”.
-2. Select a section in the tree. A border highlights matching controls. Clear the search to restore the full tree. Use the arrows to collapse or expand groups.
+1. Open **Settings** with `Ctrl+,` or the gear button. Type part of a setting name or description, such as “hidden”. You can also search for an encoding by name, such as `KOI8-R`.
+2. Select a section in the tree. A border highlights matching controls. For example, search for “Ligatures” to find the checkbox in the editor and viewer font settings. Clear the search to restore the full tree. Use the arrows to collapse or expand groups.
 3. For an installed plugin, expand **Extensions > Plugins** and select its name. The page shows its settings or explains its status. Switching pages keeps pending changes.
 4. Where available, choose **Current pane** or **All panes** and check the preview. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
@@ -1166,7 +1166,18 @@ The terminal tab shows the connection name, such as **develop**. File tabs inclu
 
 Enable the plugin for the protocol you need and get the address and sign-in details from the server administrator.
 
-1. Click the lightning button or choose **+ > Quick connect** (Alt+Q). In a wide window you can also press Alt+R, type `dev@host.example:2222` in **Enter host** and press Enter. In a narrow window Alt+R opens the dialog directly. Leave passwords out of the address.
+1. On the start page, type the address into **Enter host**. To go straight to the full form, use the **Quick connect** button with the lightning icon beside the field or press `Alt+Q`.
+
+   ![Host field and Quick connect on the start page](images/home-host-en.png)
+
+   With tabs open, click the lightning button next to Search at the top right or in the server list. This opens **Enter host** (`Alt+R`). You can also choose **File > Network > Enter host**. Click the down arrow or right-click the lightning button for a menu with both actions. The field above the server list filters the list.
+
+   ![Both connection actions beside Search](images/connection-menu-en.png)
+
+   Type an address such as `dev@vm-1.test` or `dev@host.example:2222` without a password and press `Enter` to fill in the connection form. Press `Esc` to dismiss the dialog without connecting.
+
+   ![Enter host window opened with Alt+R](images/enter-host-en.png)
+
 2. Check **Protocol**, **Server** and **Port**. An address without a scheme uses SSH. For files choose **SFTP** or enter `sftp://dev@host.example`. Choose **SSH terminal and SFTP** to open both. The protocol list depends on the enabled plugins.
 3. For SSH, enter your username and choose **Authentication** or select **Saved credentials**. With an active SSH connection you can use it as a jump host for this login. Choose **New tab** or **Adjacent pane** under **Destination**. Enable **Save server** to keep the profile or **Show quick connect at startup** to open the form next time.
 4. Choose **Connect**. Verify the host fingerprint before accepting it. Check the address in the opened terminal or file pane. Saving a profile keeps connection settings and leaves the password in its separate store.
@@ -1223,7 +1234,7 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 Both lists have four buttons to the left of the gear in the header. The plus creates an item, the folder with a plus creates a folder, the arrow entering a file opens **Import** for servers or **Open TOML** for commands, and the circular arrows refresh the list. The gear in **Server list** opens **Manage**. The pin keeps the panel open. The magnifier next to the server filter opens **Find…** (`Ctrl+F`).
 
-The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the lightning bolt to the left of the scissors opens **Quick connect** (`Alt+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
+The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the lightning bolt to the left of the scissors opens **Enter host** (`Alt+R`). Use the arrow beside it for **Quick connect** (`Alt+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
 
 1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
 2. The count above the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil next to the trash button opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.

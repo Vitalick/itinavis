@@ -10,6 +10,8 @@ use itinavis_plugins::{Plugin, enabled};
 use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 mod bars;
+mod connection;
+pub(crate) use connection::ConnectionButton;
 mod context;
 pub(super) use context::{action_icon, bind_context_menu};
 mod desktop;
@@ -95,6 +97,7 @@ items! {
     Quick => ("viewer.quick", "Ctrl+Q"),
     Servers => ("ssh.sidebar.servers", "Ctrl+N"),
     QuickConnect => ("ssh.sidebar.quick_connect", "Alt+Q"),
+    EnterHost => ("ssh.quick.enter", "Alt+R"),
     AgentKeys => ("ssh.access.keys", ""),
     SavedCredentials => ("ssh.access.accounts", ""),
     Computer => ("drives.all", ""),
@@ -163,9 +166,8 @@ impl Item {
     pub(crate) fn available(self) -> bool {
         use Item::*;
         match self {
-            Servers | Sidebar | Session | QuickConnect | Focus | New | Columns | Rows => {
-                self.available_with(enabled)
-            }
+            Servers | Sidebar | Session | QuickConnect | EnterHost | Focus | New | Columns
+            | Rows => self.available_with(enabled),
             _ => self.available_with(|p| itinavis_plugins::menu_action(p, self.plugin_action())),
         }
     }
@@ -187,7 +189,7 @@ impl Item {
                     .into_iter()
                     .any(has)
             }
-            QuickConnect => {
+            QuickConnect | EnterHost => {
                 remote::ssh_terminal_available(has)
                     || has(Plugin::Sftp)
                     || has(Plugin::Telnet)
@@ -493,6 +495,7 @@ impl Workspace {
                     | AgentKeys
                     | SavedCredentials
                     | QuickConnect
+                    | EnterHost
                     | Sidebar
             ))
             .then_some("window.empty");
@@ -726,6 +729,7 @@ impl Workspace {
             Quick => self.toggle_preview(cx),
             Servers | Sidebar => self.toggle_servers(win, cx),
             QuickConnect => self.quick_connect(win, cx),
+            EnterHost => self.enter_host_dialog(win, cx),
             AgentKeys => self.manage_agent_keys(win, cx),
             SavedCredentials => self.manage_credentials(win, cx),
             Session => self.connect_dialog(win, cx),
@@ -1068,11 +1072,8 @@ impl Workspace {
             && matches!(e.keystroke.key.as_str(), "r" | "q")
         {
             self.menus.cancel_alt();
-            if e.keystroke.key == "r" && Self::show_enter_host(win) {
-                self.enter_host.update(cx, |field, cx| {
-                    field.focus(win, cx);
-                    field.select_all(win, cx);
-                });
+            if e.keystroke.key == "r" {
+                self.enter_host_dialog(win, cx);
             } else {
                 self.quick_connect(win, cx);
             }
@@ -1264,6 +1265,9 @@ impl Workspace {
             .when(!self.files.is_empty(), |d| {
                 self.render_pinned_commands(d, variant, cx)
             })
+            .when(!self.files.is_empty() && Item::EnterHost.available(), |d| {
+                d.child(ConnectionButton::Window.render(cx.weak_entity(), cx))
+            })
             .when(!self.files.is_empty() && Item::FindText.available(), |d| {
                 let active = self.checked(Item::FindText, cx);
                 d.child(
@@ -1321,9 +1325,6 @@ impl Workspace {
                 .items_center()
                 .justify_end()
                 .pr_1()
-                .when(Item::QuickConnect.available(), |row| {
-                    row.child(self.quick_toolbar(win, cx))
-                })
                 .child(self.window_actions(width < win.rem_size() * 52., cx));
             return self.title_row(row, win, cx);
         }
@@ -1411,10 +1412,7 @@ impl Workspace {
                         ))
                     })
             }))
-            .child(div().min_w_1())
-            .when(Item::QuickConnect.available() && !tight, |row| {
-                row.child(self.quick_toolbar(win, cx))
-            });
+            .child(div().min_w_1());
         if width < win.rem_size() * 64. && updates::has_update_action(cx) {
             let actions = div()
                 .flex()

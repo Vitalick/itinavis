@@ -1139,6 +1139,8 @@ impl Manager {
                     "f" if primary && !mods.shift && !mods.alt => m.find_dialog(win, cx),
                     "f3" if mods == Modifiers::default() => m.find_next(win, cx),
                     "f5" if primary && !mods.shift && !mods.alt => m.refresh_profiles(win, cx),
+                    "r" if mods.alt && !primary && !mods.shift => m.enter_host(win, cx),
+                    "q" if mods.alt && !primary && !mods.shift => m.quick_connect(win, cx),
                     _ if m.search.focus_handle(cx).is_focused(win) => {
                         return;
                     }
@@ -1165,7 +1167,6 @@ impl Manager {
                         m.paste(&m.current_group(cx), win, cx)
                     }
                     "enter" if mods.alt && !primary && !mods.shift => m.properties(win, cx),
-                    "q" if mods.alt && !primary && !mods.shift => m.quick_connect(win, cx),
                     "a" if mods.alt && !primary && !mods.shift => m.order(TreeOrder::Manual, cx),
                     "n" if mods.alt && !primary && !mods.shift => m.open_profile(None, win, cx),
                     "f" if mods.alt && primary && !mods.shift => {

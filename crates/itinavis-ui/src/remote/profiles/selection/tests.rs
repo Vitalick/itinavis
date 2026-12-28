@@ -234,6 +234,63 @@ async fn open_sidebar(
 }
 
 #[gpui_kit::test]
+async fn quick_connect_split_buttons_open_host_and_share_both_choices(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, _panel) = open_sidebar(cx, &path).await;
+    for (main, arrow) in [
+        ("quick-connect", "quick-connect-options"),
+        ("server-quick", "server-quick-options"),
+    ] {
+        for choice in [None, Some("Alt+R"), Some("Alt+Q")] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let a = win.find(main).bounds();
+                let b = win.find(arrow).bounds();
+                assert!(a.right() <= b.left());
+                if main == "quick-connect" {
+                    assert!(b.right() <= win.find("search.files").bounds().left());
+                }
+                match choice {
+                    Some("Alt+R") => win.right_click(main, cx),
+                    Some(_) => win.click(arrow, cx),
+                    None => win.click(main, cx),
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            if let Some(key) = choice {
+                cx.update_window(window, |_, win, cx| {
+                    win.render_frame(cx);
+                    assert!(win.try_find("popup-menu").is_some(), "{main} {key}");
+                    let mut menu = win.within("popup-menu");
+                    assert!(menu.find("shortcut-Alt+Q").visible());
+                    assert!(menu.find("shortcut-Alt+R").visible());
+                    menu.click(format!("shortcut-{key}"), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.try_find("popup-menu").is_none());
+                let full = choice == Some("Alt+Q");
+                assert_eq!(
+                    win.try_find("enter-host-dialog").is_some(),
+                    !full,
+                    "{main} {choice:?}"
+                );
+                assert_eq!(win.try_find("quick-protocol").is_some(), full);
+                win.press("escape", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn delete_and_trash_confirm_the_same_marks_after_deselecting_the_focused_server(
     cx: &mut TestAppContext,
 ) {

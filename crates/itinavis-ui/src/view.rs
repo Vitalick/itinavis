@@ -144,14 +144,12 @@ impl Workspace {
             self.environment_dialog(Purpose::FirstRun, win, cx);
         } else if Self::quick_at_startup() && menus::Item::QuickConnect.available() {
             self.quick_connect(win, cx);
-        } else if self.files.is_empty() {
-            return;
-        } else if !self.restored
-            && let Some(id) = self.settings.startup_profile
-        {
-            self.open_saved_profile(id, win, cx);
-        } else if !self.restored && matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
-            self.start_local_terminal(self.mode == WorkMode::LocalBoth, win, cx);
+        } else if !self.files.is_empty() && !self.restored {
+            if let Some(id) = self.settings.startup_profile {
+                self.open_saved_profile(id, win, cx);
+            } else if matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
+                self.start_local_terminal(self.mode == WorkMode::LocalBoth, win, cx);
+            }
         }
     }
 
