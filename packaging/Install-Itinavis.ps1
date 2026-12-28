@@ -54,7 +54,7 @@ function Resolve-ItinavisSelection([string[]]$Ids) {
 }
 $selected = @(Resolve-ItinavisSelection $requested)
 $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
-    'LICENSE', 'README.md', 'README.ru.md', 'ROADMAP.md', 'ROADMAP.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md',
+    'LICENSE', 'README.md', 'README.ru.md', 'ROADMAP.md', 'PLUGINS.md', 'PLUGINS.ru.md',
     'docs\USER_GUIDE.md', 'docs\USER_GUIDE.ru.md', 'docs\BUILD.md', 'docs\BUILD.ru.md',
     'docs\images\itinavis.png',
     'docs\images\overview-en.png', 'docs\images\overview-ru.png',

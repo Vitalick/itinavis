@@ -26,7 +26,7 @@ if ($IsWindows -and ($notices -notmatch 'gpui-fast-windows 0\.1\.24\b' -or $noti
 }
 $setup = Join-Path $source 'Install-Itinavis.ps1'
 & $setup -NoShortcut -Destination $target
-foreach ($doc in 'README.md','README.ru.md','ROADMAP.md','ROADMAP.ru.md',
+foreach ($doc in 'README.md','README.ru.md','ROADMAP.md',
     'docs\images\itinavis.png',
     'docs\images\overview-en.png','docs\images\overview-ru.png',
     'docs\images\sftp-copy-en.png', 'docs\images\sftp-copy-ru.png',

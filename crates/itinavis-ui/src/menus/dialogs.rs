@@ -69,7 +69,7 @@ impl Workspace {
                         "\n\n",
                         include_str!("../../../../docs/BUILD.ru.md"),
                         "\n\n",
-                        include_str!("../../../../ROADMAP.ru.md"),
+                        include_str!("../../../../ROADMAP.md"),
                         "\n\n",
                         include_str!("../../../itinavis-cli/README.ru.md"),
                         "\n\n",

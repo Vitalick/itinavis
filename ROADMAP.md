@@ -1,531 +1,535 @@
-English | [Русский](ROADMAP.ru.md)
+# Дорожная карта Itinavis
 
-# Itinavis roadmap
+Уже доступные функции описаны в [руководстве](docs/USER_GUIDE.ru.md). В [правилах оформления интерфейса](docs/STYLE_REFERENCE.ru.md) описано, как применять макеты и сохранять существующие возможности.
 
-For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI style reference](docs/STYLE_REFERENCE.md) explains how to use the mockups while preserving existing features.
-
-| Series | Focus | Releases |
+| Серия | Основная тема | Выпуски |
 | --- | --- | --- |
-| 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **CHECKING** |
-| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **CHECKING** |
-| 0.8.x | Docker and container terminals | [0.8.0](#080---docker-in-the-file-manager) · [0.8.1](#081---container-terminals) |
-| 0.9.x | AI agents and plugins | [0.9.0](#090---ai-agent-integration) · [0.9.1](#091---mcp-tools-for-file-operations) · [0.9.2](#092---mcp-tools-for-terminals) |
-| 0.10.x | Network shares, storage and transfers | [0.10.0](#0100---local-network-and-smb-shares) · [0.10.1](#0101---remote-file-operations) · [0.10.2](#0102---cloud-storage) · [0.10.3](#0103---resuming-remote-transfers) · [0.10.4](#0104---scheduled-folder-synchronization) |
-| 0.11.x | File previews and editing | [0.11.0](#0110---photo-previews) · [0.11.1](#0111---document-and-table-previews) · [0.11.2](#0112---playback-in-the-preview-pane) · [0.11.3](#0113---saving-edits) |
-| 0.12.x | Remote sessions and automation | [0.12.0](#0120---ssh-routes-and-tunnels) · [0.12.1](#0121---sftp-command-tab) · [0.12.2](#0122---session-automation) · [0.12.3](#0123---remote-desktops-on-windows) |
-| 0.13.x | Settings and updates | [0.13.0](#0130---protecting-settings) · [0.13.1](#0131---workspace-settings-in-git) · [0.13.2](#0132---update-channels-after-the-website-launch) |
+| 0.6.x | Файлы, серверы и команды | [0.6.6](#066---навигация-и-действия-в-списках) **CHECKING** |
+| 0.7.x | Подключения и передача файлов | [0.7.0](#070---подключения-и-передача-файлов) **IN PROGRESS** |
+| 0.8.x | Docker и терминалы контейнеров | [0.8.0](#080---docker-в-файловом-менеджере) · [0.8.1](#081---терминалы-контейнеров) |
+| 0.9.x | ИИ-агенты и плагины | [0.9.0](#090---интеграция-с-ии-агентами) · [0.9.1](#091---инструменты-mcp-для-файловых-операций) · [0.9.2](#092---инструменты-mcp-для-терминалов) |
+| 0.10.x | Сетевые папки, хранилища и передачи | [0.10.0](#0100---локальная-сеть-и-общие-папки-smb) · [0.10.1](#0101---операции-с-удалёнными-файлами) · [0.10.2](#0102---облачные-хранилища) · [0.10.3](#0103---возобновление-удалённых-передач) · [0.10.4](#0104---синхронизация-папок-по-расписанию) |
+| 0.11.x | Просмотр и правка файлов | [0.11.0](#0110---предпросмотр-снимков) · [0.11.1](#0111---просмотр-документов-и-таблиц) · [0.11.2](#0112---воспроизведение-в-панели-предпросмотра) · [0.11.3](#0113---сохранение-правок) |
+| 0.12.x | Удалённые сеансы и автоматизация | [0.12.0](#0120---маршруты-и-туннели-ssh) · [0.12.1](#0121---вкладка-команд-sftp) · [0.12.2](#0122---автоматизация-сеансов) · [0.12.3](#0123---удалённые-рабочие-столы-в-windows) |
+| 0.13.x | Настройки и обновления | [0.13.0](#0130---защита-настроек) · [0.13.1](#0131---настройки-рабочих-пространств-в-git) · [0.13.2](#0132---каналы-обновлений-после-запуска-сайта) |
 
-[Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
+[Возможные проблемы](#возможные-проблемы) · [Планы без целевой версии](#планы-без-целевой-версии)
 
-## 0.6.6 - Navigation and actions in lists
-
-**CHECKING**
-
-### Separate workspace and keyboard handling from application startup
-
-**DONE**
-
-Move `Workspace`, `QuickView` and `FileSlot` into separate modules in `itinavis-ui`. Keep application startup in `main.rs`, actions and key bindings in `actions.rs` and file list handlers in `workspace/file_area.rs`. Preserve existing shortcuts, keyboard focus, quick view and tab transfers between windows.
-
-### Jump to a file by the first letter of its name
-
-**DONE**
-
-With the file list focused, press a letter to move the cursor to the first visible name starting with that letter. If the current name already starts with the letter, move to the next match in the displayed order. Wrap to the first match after the last one. Leave the cursor in place if nothing matches.
-
-Handle each press independently so repeated presses cycle through matches. Keep marked items intact and let text fields, the terminal and existing shortcuts handle their own input.
-
-### Choose the file drop operation with modifier keys
+## 0.6.6 - Навигация и действия в списках
 
 **CHECKING**
 
-While dragging files between panes, over folders and onto tabs, show the operation that will run on release. Respect the desktop conventions of the current platform. On Windows, Ctrl requests a copy, Shift a move and Alt or Ctrl+Shift a shortcut. Recalculate when modifiers change. Respect the source and destination capabilities, including remote folders. Reject unsupported operations without silently changing them. Keep confirmation, conflict handling and cancellation.
-
-- [x] Windows - 0.6.6, 12 `file_drag` tests passed, including OLE effect changes, cancellation and shortcut creation without overwrites.
-- [ ] macOS - on 0.7.0 drag between panes, onto a folder and onto a tab in one window. Release with Option, Command and Command+Option. Expect a copy, a move and a symbolic link respectively.
-- [x] Linux - 0.6.6, isolated Docker check. Ctrl+Shift selected a symbolic link and repeating the operation created a second link without overwriting the first.
-
-### Organize servers and saved commands directly in their lists
+### Отделить управление рабочим пространством и обработку клавиш от запуска приложения
 
 **DONE**
 
-Drag servers, commands and their folders to move them, even with modifiers held. Show the destination folder or insertion line before release. Prevent moves into a folder's own subtree. Allow manual ordering and resetting it to alphabetical order. Keep logical sorting where available.
+Вынести `Workspace`, `QuickView` и `FileSlot` в отдельные модули `itinavis-ui`. В `main.rs` оставить запуск приложения, в `actions.rs` собрать действия и привязки клавиш, а в `workspace/file_area.rs` - обработчики списка файлов. Сохранить работу сочетаний клавиш, фокуса, быстрого просмотра и переноса вкладок между окнами.
 
-Click an already selected name once or press F2 to rename it in place. Enter accepts the edit and Escape cancels it. Keep double-click activation, selection, folder expansion and dragging separate from renaming.
-
-### Duplicate, find and connect to saved servers
+### Переход к файлу по первой букве имени
 
 **DONE**
 
-- Add **Duplicate…** to the server menu. Select the suggested unique name in a dialog with editable name, host and port. Keep the original unchanged and inherit other applicable settings.
-- Keep the live filter. Add a separate **Find…** dialog with independent options for server name, host, description, folder name and case sensitivity. **Find next** reveals each match in the tree.
-- Keep existing server and folder menus. Offer terminal, SFTP, file transfer and combined sessions where supported, opening in tabs, a new window or a new tab group. Support connecting a folder in tabs, quick connect, creating servers and folders, cut, copy, copy path, paste, delete, rename, desktop shortcuts, properties, export and XML import.
-- Include expand and collapse all, refresh, alphabetical, logical and manual order, descriptions and transfer session visibility. Give common actions toolbar buttons with tooltips. Keep secondary actions accessible in narrow panels.
+Когда фокус в списке файлов, по нажатию буквы переводить курсор на первое видимое имя, которое с неё начинается. Если имя под курсором уже начинается с этой буквы, переходить к следующему совпадению в порядке отображения. После последнего совпадения возвращаться к первому. Если совпадений нет, оставлять курсор на месте.
 
-- [x] Windows - 0.6.6, verified search, menus and duplication in a test catalog. A temporary Shell link preserved the workspace path and server ID.
-- [x] Linux - 0.6.6, checked the `.desktop` writer in Docker, including argument escaping and permissions.
+Обрабатывать каждое нажатие отдельно, чтобы повторными нажатиями одной буквы можно было перебирать совпадения по кругу. Сохранять отметки файлов. Не перехватывать ввод в текстовых полях и терминале и не мешать существующим сочетаниям клавиш.
 
-### Identify pinned commands and use the same menu everywhere
-
-**DONE**
-
-Only show the folder path if another pinned command has the same name. Pinning both copies shows `Default/SomeCommand` and `Extended/SomeCommand`. Unpinning either leaves `SomeCommand`. Right-clicking a pin opens the same menu for that command as in the list, even when the sidebar is closed.
-
-Show full labels whenever space allows. If the pins overflow, scroll horizontally as in the tab strip, with the scrollbar at the bottom. Truncate only labels wider than the space available for a single command.
-
-### Manage and send saved commands
-
-**DONE**
-
-Keep existing command and folder actions, including insertion into the draft. Offer sending to the active session, all sessions, selected tab groups or visible sessions. Include new command and folder, cut, copy, paste, delete, rename, expand and collapse all and command properties. Add common actions to the toolbar with shortcuts and tooltips.
-
-Extend command properties with a function selector, sending a string, description, icon color, tooltip toggle, clear action and inline escape help. Support carriage return, newline, backslash, one-second pause, tab, clipboard contents, Escape and Backspace. Keep existing literal commands, parameters and syntax highlighting intact.
-
-### Quick connect and connection settings
-
-**DONE**
-
-- On the start page put **Quick connect** above the `user@host:22` field. Pressing `Enter` or clicking the lightning bolt on the right starts the connection immediately. Default to SSH on port 22. Keep host verification and credential prompts.
-- Put the chain button **Connect…** (`Alt+Shift+Q`) on its own row below the field. Fill in the protocol, host, user and port from the address already entered. Wait for confirmation and preserve the original input on cancellation. Offer terminal and SFTP modes, authentication, saved credentials, route options, a new tab or adjacent pane, optional profile saving and opening the form at startup.
-- In the server list and by Search at the top right, the lightning bolt opens the compact **Quick connect** dialog (`Alt+Q`). Show both actions with shortcuts on the down arrow or right-click of the lightning bolt. Keep both in the new tab menu and under **File > Network**. Keep the server filter separate.
-
-### Remove the tab menu arrow
-
-**DONE**
-
-Remove the arrow button from the tab strip. Keep the tab context menu and provide the list of tabs and pane actions by right-clicking **+**.
-
-### Manage SSH agent keys and saved credentials from Tools
+### Выбор операции перетаскивания файлов клавишами
 
 **CHECKING**
 
-- List the keys loaded in the SSH agent by type, comment and fingerprint. Add a key from a file or unload the selected identity without deleting its file. Explain when the agent is unavailable.
-- List saved credentials by title, username and authentication method. Allow adding, editing, changing the password and deleting individual entries. Use them in the full connection form. Keep passwords in the system credential store and out of lists and exports.
-- Group keyboard shortcuts, key management and settings transfer in the top menu. Preserve access to existing actions.
+При перетаскивании файлов между панелями, на папки и вкладки показывать действие, которое выполнится при отпускании кнопки. Учитывать правила текущей системы. В Windows Ctrl выбирает копирование, Shift - перемещение, Alt или Ctrl+Shift - создание ярлыка. Обновлять действие при смене клавиш. Учитывать возможности источника и назначения, в том числе удалённых папок. Не подменять недоступное действие другим. Сохранить подтверждение, обработку конфликтов и отмену.
 
-- [x] Windows - 0.6.6, the test agent added and unloaded a temporary key. The password rotation test checked Credential Manager, absence of the password in JSON and deletion of the entry.
-- [ ] Windows - 0.7.0, in a test account running the OpenSSH agent service, use Tools to add and unload a disposable key over the named pipe. Its file must remain on disk.
-- [x] Linux - 0.6.6, in Docker the plugin loaded, identified by fingerprint and unloaded a temporary key via a disposable OpenSSH agent socket. A missing socket returned a connection error.
-- [ ] macOS - 0.7.0, with a disposable agent and `SSH_AUTH_SOCK` set, check adding and unloading a test key over the socket. Stopping the agent should display an availability error.
+- [x] Windows - 0.6.6, `file_drag`, 12 тестов. Проверены действия OLE при смене клавиш, отмена и создание ярлыков без перезаписи.
+- [ ] macOS - в 0.7.0 проверить перенос внутри одного окна между панелями, на папку и вкладку. Отпустить кнопку мыши с Option, Command и Command+Option. Ожидаются копия, перемещение и символическая ссылка соответственно.
+- [x] Linux - 0.6.6, изолированная проверка в Docker. Ctrl+Shift выбирает символическую ссылку, повторный перенос создаёт вторую ссылку без перезаписи.
 
-### Find individual settings in an expandable tree
+### Управление серверами и сохранёнными командами в списках
 
 **DONE**
 
-Search section names, control labels and descriptions. Reveal matching branches and highlight the matching settings on the selected page. Clearing the search restores the normal tree. Allow nested sections to be expanded and collapsed. List each plugin under **Plugins** and open its settings directly from the tree. Keep access to plugin management and pending edits when switching pages.
+Перетаскиванием перемещать серверы, команды и их папки даже при нажатых модификаторах. До отпускания кнопки показывать целевую папку или линию вставки. Запретить перенос папки внутрь самой себя и её потомков. Дать возможность расставить элементы вручную и сбросить порядок до алфавитного. Сохранить логическую сортировку там, где она доступна.
 
-### Limit update downloads to the current platform
+Одинарный щелчок по уже выделенному имени или F2 включает переименование на месте. Enter сохраняет имя, Escape отменяет правку. Не начинать переименование при двойном щелчке, выделении, раскрытии папок и перетаскивании.
 
-**DONE**
-
-Check for updates using release metadata and the required signature data. Fetch the selected installer for this OS and architecture only when needed. Do not fetch installers for other platforms or download the same file twice as part of one update. Keep integrity and signature checks before installation.
-
-### Reuse action icons in context menus
+### Дублирование, поиск и подключение к сохранённым серверам
 
 **DONE**
 
-Show the same icons in Itinavis menus as on the corresponding buttons for files, servers, commands and terminal actions. Include cut, copy, paste, rename and delete. Keep shortcuts, disabled states and check marks visible. Leave native system menus under the control of the operating system.
+- Добавить в меню сервера **Дублировать…**. В диалоге выделять предложенное свободное имя, дать изменить имя, адрес и порт. Сохранить остальные применимые настройки, исходный профиль оставить без изменений.
+- Сохранить быстрый фильтр. В отдельном окне **Найти…** дать независимо выбрать поиск по имени сервера, адресу, описанию и имени папки, а также учёт регистра. Действие **Найти далее** раскрывает очередное совпадение в дереве.
+- Сохранить текущие меню серверов и папок. Для подходящих подключений предложить терминал, SFTP, передачу файлов и совместное открытие, в том числе во вкладках, новом окне или новой группе вкладок. Поддержать подключение папки во вкладках, быстрое подключение, создание серверов и папок, вырезание, копирование, копирование пути, вставку, удаление, переименование, ярлыки на рабочем столе, свойства, экспорт и импорт XML.
+- Предусмотреть раскрытие и сворачивание всех папок, обновление, алфавитный, логический и ручной порядок, показ описаний и сеансов передачи файлов. Вынести частые действия на панель с подсказками. Сохранить доступ к остальным действиям в узкой панели.
 
-### Keep actions for selected servers and commands beside Delete
+- [x] Windows - 0.6.6, проверены поиск, меню и дублирование на тестовом каталоге. Временный ярлык Shell сохранил путь к рабочему пространству и идентификатор сервера.
+- [x] Linux - 0.6.6, в Docker проверена запись файла `.desktop`, включая экранирование аргументов и права доступа.
+
+### Имена и контекстное меню закреплённых команд
 
 **DONE**
 
-In both list headers place new item, new folder, import and refresh to the left of the gear. Keep the panel pin and close controls. Group clipboard, duplicate or pin, edit and delete buttons on the selection row above each tree. Before Cut, place the Quick connect button with its dropdown for servers and Send command for a single command to the active terminal. Keep Find by the filter. Keep the counter and bulk connections next to the selection row. Preserve actions in narrow sidebars.
+Добавлять путь к имени, только если среди закреплённых команд есть другая с тем же именем. При закреплении обеих показывать `Default/SomeCommand` и `Extended/SomeCommand`. При откреплении любой из них оставить `SomeCommand`. По правому щелчку открывать то же меню этой команды, что и в списке, даже при закрытой боковой панели.
 
-## 0.7.0 - Connections and file transfers
+Показывать полные подписи, пока хватает места. Если все команды не помещаются, добавить горизонтальную прокрутку как у вкладок, с ползунком снизу. Сокращать только подписи, которые шире доступного места для одной команды.
+
+### Управление сохранёнными командами и отправка
+
+**DONE**
+
+Сохранить текущие действия с командами и папками, включая вставку в черновик. Предложить отправку в активный сеанс, во все сеансы, в выбранные группы вкладок или в видимые сеансы. Предусмотреть создание команды и папки, вырезание, копирование, вставку, удаление, переименование, раскрытие и сворачивание всех папок и свойства команды. Вынести частые действия на панель с сочетаниями клавиш и подсказками.
+
+Дополнить свойства команды выбором функции, отправкой строки, описанием, цветом значка, отключением подсказки, очисткой и справкой по управляющим последовательностям. Поддержать возврат каретки, перевод строки, обратную косую черту, паузу в одну секунду, табуляцию, вставку из буфера обмена, Escape и Backspace. Сохранить буквальный текст существующих команд, параметры и подсветку синтаксиса.
+
+### Быстрое подключение и выбор параметров
+
+**DONE**
+
+- На главной над полем `user@host:22` показать заголовок **Быстрое подключение**. По `Enter` или нажатию молнии справа от поля сразу начать подключение. По умолчанию использовать SSH на порту 22. Сохранить проверку ключа хоста и запросы учётных данных.
+- На отдельной строке под полем разместить кнопку с цепочкой **Подключиться…** (`Alt+Shift+Q`). Подставить из введённого адреса протокол, сервер, имя пользователя и порт. Дождаться подтверждения, при отмене сохранить исходный текст. Дать выбрать терминал и SFTP, способ входа, сохранённые учётные данные, маршрут, новую вкладку или соседнюю панель, сохранение профиля и показ формы при запуске.
+- В списке серверов и рядом с поиском справа сверху по молнии открывать компактное окно **Быстрое подключение** (`Alt+Q`). По стрелке вниз или правому щелчку по молнии показывать оба действия с сочетаниями клавиш. Сохранить оба варианта в меню новой вкладки и **Файл > Сеть**. Оставить поле над списком серверов фильтром.
+
+### Убрать кнопку со стрелкой из полосы вкладок
+
+**DONE**
+
+Убрать кнопку со стрелкой из полосы вкладок. Сохранить контекстное меню вкладки, а список вкладок и действия с панелью открывать правым щелчком по **+**.
+
+### Управление ключами SSH-агента и учётными данными из меню «Инструменты»
 
 **CHECKING**
 
-| Status | Verification for 0.7.0 |
+- Показывать для загруженных в SSH-агент ключей тип, комментарий и отпечаток. Добавлять ключ из файла и выгружать выбранный ключ без удаления файла. Объяснять, если агент недоступен.
+- Показывать название, имя пользователя и способ входа для сохранённых учётных данных. Добавлять и редактировать записи, менять пароль и удалять выбранную запись. Использовать их в полной форме подключения. Оставлять пароли в системном хранилище, исключать их из списка и экспорта.
+- Сгруппировать в верхнем меню сочетания клавиш, управление ключами и перенос настроек. Сохранить доступ к прежним действиям.
+
+- [x] Windows - 0.6.6, тестовый агент загрузил и выгрузил временный ключ. Тест смены пароля проверил запись в диспетчер учётных данных, отсутствие пароля в JSON и удаление записи.
+- [ ] Windows - 0.7.0, на тестовой учётной записи с запущенной службой OpenSSH проверить через именованный канал добавление и выгрузку отдельного тестового ключа из меню «Инструменты». Файл должен остаться на диске.
+- [x] Linux - 0.6.6, в Docker плагин загрузил, нашёл по отпечатку и выгрузил временный ключ через сокет отдельного OpenSSH-агента. Для отсутствующего сокета плагин вернул ошибку подключения.
+- [ ] macOS - 0.7.0, с временным агентом и заданным `SSH_AUTH_SOCK` проверить через сокет добавление и выгрузку тестового ключа. При остановленном агенте должно появиться сообщение о недоступности.
+
+### Поиск отдельных параметров в дереве настроек
+
+**DONE**
+
+Искать по названиям разделов, подписям и описаниям параметров. Раскрывать ветви с результатами и подсвечивать подходящие параметры на выбранной странице. Возвращать обычное дерево при очистке поиска. Дать возможность сворачивать и раскрывать разделы нескольких уровней. В разделе **Плагины** показать каждый плагин и открывать его настройки прямо из дерева. Сохранить доступ к управлению плагинами и внесённые изменения при переходах между страницами.
+
+### Загрузка обновлений только для текущей платформы
+
+**DONE**
+
+При проверке обновлений получать сведения о выпуске и нужные данные подписи. Загружать установщик только для своей ОС и архитектуры, когда он нужен. Не скачивать пакеты для других платформ и не загружать один файл дважды за одно обновление. Сохранить проверку целостности и подписи перед установкой.
+
+### Значки действий в контекстных меню
+
+**DONE**
+
+В меню Itinavis показывать те же значки, что и на кнопках действий с файлами, серверами, командами и терминалом. Добавить значки для вырезания, копирования, вставки, переименования и удаления. Сохранить сочетания клавиш, отличия недоступных действий и галочки выбранных параметров. Оформление системных меню оставить операционной системе.
+
+### Действия с выбранными серверами и командами рядом с корзиной
+
+**DONE**
+
+В заголовках обоих списков слева от шестерёнки разместить создание элемента и папки, импорт и обновление. Сохранить закрепление и закрытие панели. В строке выделения над деревом собрать вырезание, копирование, вставку, дублирование сервера или закрепление команды, редактирование и удаление. Перед вырезанием в списке серверов поместить молнию быстрого подключения со стрелкой выбора действия, в списке команд - отправку одной команды в активный терминал. Поиск оставить у фильтра. Рядом показывать счётчик и подключение отмеченных серверов. Сохранить доступ к действиям в узкой панели.
+
+## 0.7.0 - Подключения и передача файлов
+
+**IN PROGRESS**
+
+| Состояние | Проверки версии 0.7.0 |
 | --- | --- |
-| Verified on Linux | Drops from an X11 file manager, workspace encryption and CLI access checks in Docker. |
-| Needs macOS | Drops [within a window](#choose-the-file-drop-operation-with-modifier-keys), between windows and from Finder, Keychain, the native password submenu and the [SSH agent](#manage-ssh-agent-keys-and-saved-credentials-from-tools). |
-| Needs a separate Windows account | Load and unload a test key through the [OpenSSH agent service](#manage-ssh-agent-keys-and-saved-credentials-from-tools). |
+| Проверено в Linux | Перенос из файлового менеджера X11, шифрование рабочего пространства и проверка доступа CLI в Docker. |
+| Нужна macOS | [Внутри окна](#выбор-операции-перетаскивания-файлов-клавишами), между окнами и из Finder, Связка ключей, системное подменю смены пароля и [SSH-агент](#управление-ключами-ssh-агента-и-учётными-данными-из-меню-инструменты). |
+| Нужна отдельная учётная запись Windows | Добавление и выгрузка тестового ключа через [службу OpenSSH](#управление-ключами-ssh-агента-и-учётными-данными-из-меню-инструменты). |
 
-For SSH servers, opening SFTP and connecting for file transfer open the same file pane. The [dedicated SFTP command tab](#0121---sftp-command-tab) remains scheduled for 0.12.1.
+У SSH-сервера пункты открытия SFTP и передачи файлов ведут в одну файловую панель. [Отдельная вкладка команд SFTP](#0121---вкладка-команд-sftp) остаётся в 0.12.1.
 
-### Drag files between Itinavis windows
-
-**CHECKING**
-
-Use the modifier keys held at release when dropping onto a pane, folder or tab in another window. Keep confirmation and cancellation.
-
-- [x] Windows - 0.7.0, tested Explorer drops and transfers across panes, folders, tabs and windows, including modifier changes with a stationary pointer and cancellation before confirmation.
-- [ ] macOS - on 0.7.0 drag a local file between Itinavis windows. Verify AppKit copies with Option, moves with Command and creates a link with Command+Option. Cancel and check the source is unchanged.
-
-### Drag files from the desktop file manager
+### Перетаскивание между окнами Itinavis
 
 **CHECKING**
 
-Honor modifier keys at release when dragging from the desktop file manager into Itinavis. Show the pending action and reject unsupported operations. Keep confirmation and cancellation and prevent duplicate deletion by the source.
+При переносе на панель, папку или вкладку в другом окне учитывать клавиши в момент отпускания. Сохранять подтверждение и отмену.
 
-- [x] Linux - 0.7.0 in Docker with Xvfb and PCManFM 1.3.2. Changing keys without moving the mouse, cancellation, Ctrl to copy, Shift to move and Ctrl+Shift to create a symbolic link passed. File contents and the link target matched. Only a confirmed move removed the original.
-- [ ] macOS - on 0.7.0 drag a file from Finder onto an Itinavis folder and tab. Change modifiers before release. Option copies, Command moves and Command+Option creates a link. Cancel and check the source is unchanged. Resize the window and check typing and mouse input in the pane to verify the AppKit drop view still fits.
+- [x] Windows - 0.7.0, проверено перетаскивание из Проводника, между панелями, папками, вкладками и окнами, смена модификатора без движения мыши и отмена до подтверждения.
+- [ ] macOS - в 0.7.0 перетащить локальный файл между окнами Itinavis. В AppKit проверить копирование с Option, перемещение с Command и ссылку с Command+Option. При отмене исходный файл остаётся на месте.
 
-### Keep the address when Quick connect fails
-
-**DONE**
-
-On the start page and in Quick connect (Alt+Q), keep an invalid address, explain the error beside it and let the user correct it. Preserve direct submission by Enter or lightning bolt and reuse the address in Connect… (Alt+Shift+Q).
-
-- [x] Windows - 0.7.0, pressing Enter or the lightning bolt with an invalid port or malformed address keeps the original text, shows an error and returns focus to the field.
-- [x] Windows - 0.7.0, verified DNS errors at the original field, preservation of edits on a late response, retry and transfer of partial addresses from Alt+Q to Alt+Shift+Q.
-
-### Open Quick connect from the window title bar
-
-**DONE**
-
-Clicking the lightning bolt next to Search must open the host field directly. Keep the arrow and right-click menu available. Windows treated the button as a window drag area.
-
-- [x] Windows - 0.7.0, both buttons returned `HTCLIENT` for `WM_NCHITTEST` in an English and a Russian D3D11 test window. The lightning bolt opened the host field. The arrow and right-click opened the menu.
-
-### Choose the session type in Connect
-
-**DONE**
-
-Offer all enabled connection types from the same Connect… dialog, including Telnet, Telnet over TLS, TCP, serial ports and pipes. Remove the separate stream launcher from the start page. Keep existing session options and the chosen pane.
-
-### Inspect a server folder and focus either filter
-
-**DONE**
-
-Give a folder its own properties with its location, contents and access to settings for the servers inside it. Keep inline rename and moving the folder separate. Use Alt+I for the server filter and Alt+Y for saved commands, showing the list when needed.
-
-### Use existing icons in context menus
-
-**DONE**
-
-Reuse existing button icons for matching menu items, including operations on folders and selections. Preserve check marks, keyboard hints and disabled states.
-
-### Save credentials in the system store on all desktops
+### Перетаскивание из системного файлового менеджера
 
 **CHECKING**
 
-Support named logins and saved connection passwords with Secret Service on Linux and Keychain on macOS alongside Windows Credential Manager. Allow changing and forgetting a password. If the store is unavailable, report it and never fall back to plaintext.
+При переносе из системного файлового менеджера в Itinavis учитывать клавиши в момент отпускания. Показывать действие до переноса и отклонять недоступные операции. Сохранить подтверждение и отмену, исключить повторное удаление источником.
 
-- [x] Windows - 0.7.0, verified passphrase reuse across profiles and the write, read, change and delete operations on test records in Credential Manager.
-- [x] Linux - 0.7.0, wrote, replaced, read and removed test secrets in an isolated Secret Service collection in Docker.
-- [ ] macOS - run the same store tests with a login Keychain, verify changing and forgetting a named password and handling denied access. The Keychain service requires macOS.
+- [x] Linux - 0.7.0, в Docker с Xvfb и PCManFM 1.3.2 проверены смена клавиш без движения мыши, отмена, копирование по Ctrl, перемещение по Shift и символическая ссылка по Ctrl+Shift. Содержимое и цель ссылки сверены. Оригинал удалился только после подтверждения перемещения.
+- [ ] macOS - в 0.7.0 перенести файл из Finder на папку и вкладку Itinavis. Сменить клавиши перед отпусканием. Option копирует, Command перемещает, Command+Option создаёт ссылку. При отмене исходный файл остаётся на месте. После переноса изменить размер окна и проверить ввод текста и работу мыши в панели. Это проверяет размещение области приёма AppKit.
 
-### Create and convert SSH keys
+### Сохранение введённого адреса при ошибке быстрого подключения
 
 **DONE**
 
-Use Tools to generate Ed25519, ECDSA P-256 or RSA 4096 key pairs, convert private keys to OpenSSH or extract public keys from OpenSSH and X.509 certificates. Select a new file and preserve originals. In the assistant, verify the SHA256 fingerprint and copy the public key for manual installation.
+На главной и в окне «Быстрое подключение» (Alt+Q) при ошибке оставить введённый адрес, показать причину рядом и дать исправить текст. Сохранить отправку по Enter или молнии и перенос адреса в «Подключиться…» (Alt+Shift+Q).
 
-### Change saved passwords from Tools
+- [x] Windows - 0.7.0, по Enter или молнии при неверном порте или ошибке в формате адреса остаётся исходный текст, видна ошибка и фокус возвращается в поле.
+- [x] Windows - 0.7.0, проверены возврат ошибки DNS в исходное поле, сохранение исправленного текста при запоздалом ответе, повтор подключения и перенос неполного адреса из Alt+Q в Alt+Shift+Q.
+
+### Открытие быстрого подключения из заголовка окна
+
+**DONE**
+
+По нажатию молнии рядом с поиском сразу открывать поле адреса. Сохранить выбор действия по стрелке и правой кнопке мыши. Windows воспринимала нажатие на кнопку как начало перемещения окна.
+
+- [x] Windows - 0.7.0, в тестовом окне D3D11 с русским и английским интерфейсом обе кнопки возвращают `HTCLIENT` при `WM_NCHITTEST`. Щелчок по молнии открывает поле хоста, стрелка и правый щелчок открывают меню.
+
+### Выбор типа сеанса в окне подключения
+
+**DONE**
+
+Собрать поддерживаемые типы сеансов в окне «Подключиться…», включая Telnet, Telnet с TLS, TCP, последовательные порты и каналы. Убрать с главной отдельную кнопку для этих сеансов. Сохранить их параметры и выбранную панель.
+
+### Свойства папки серверов и переход к фильтрам
+
+**DONE**
+
+В свойствах папки показать расположение, состав и доступ к параметрам входящих в неё серверов. Сохранить отдельные действия переименования и перемещения. По Alt+I переходить к фильтру серверов, по Alt+Y к фильтру сохранённых команд, открывая нужный список.
+
+### Существующие значки в контекстных меню
+
+**DONE**
+
+Использовать существующие значки кнопок у соответствующих пунктов меню, включая действия с папками и выделением. Сохранить галочки, подсказки сочетаний и недоступные состояния.
+
+### Сохранение паролей в системных хранилищах трёх ОС
 
 **CHECKING**
 
-Choose a saved password account by title in Tools and change its stored password. Keep the existing agent and account managers, profile-specific terminal key bindings and shortcut reference.
+Для именных записей и сохранённых подключений поддержать Secret Service в Linux и Связку ключей в macOS наряду с диспетчером учётных данных Windows. Дать изменить и забыть пароль. Если служба недоступна, сообщить об этом и исключить запись открытым текстом.
 
-- [x] Windows - 0.7.0, verified the registered Tools actions and replacement of a password using a temporary account.
-- [ ] macOS - in the native application menu, open Tools > Change saved password after adding a test password account. Verify the title, cancel editing, remove the test account and check the AppKit submenu refreshes.
+- [x] Windows - 0.7.0, проверены повторное применение фразы ключа для двух профилей, запись, чтение, смена и удаление тестового пароля в диспетчере учётных данных.
+- [x] Linux - 0.7.0, в изолированной коллекции Secret Service в Docker проверены запись, замена, чтение и удаление тестовых данных.
+- [ ] macOS - выполнить те же тесты со Связкой ключей, сменить и удалить пароль именной записи, проверить отказ в доступе. Для проверки службы нужна macOS.
 
-### Master password for active settings
-
-**DONE**
-
-Optionally encrypt the current workspace settings. Ask for the password before reading profiles or restoring tabs. Leave files unchanged on a wrong password or cancellation. Allow changing and removing protection. Keep normal startup for unprotected profiles and a separate password for exported copies.
-
-- [x] Windows - 0.7.0, verified startup with no password, setting a password from Tools, cancelling the prompt, incorrect and correct passwords on startup, rotation and removal. The export password is independent.
-- [x] Windows and Linux - 0.7.0, verified encryption of existing and new files, resuming an interrupted conversion, blocking writes before unlock and refusing redirected input in the CLI.
-
-### Protect and transfer settings files
+### Создание и преобразование ключей SSH
 
 **DONE**
 
-Export selected settings as JSON from Tools and set, change or remove the file password. Keep plain and protected imports, XML and legacy settings imports. Preserve the original data on cancellation or incorrect password. Import SSH and SFTP addresses from text lists and tables with headers and review the profiles and duplicates before applying.
+В «Инструментах» создать пару Ed25519, ECDSA P-256 или RSA 4096, преобразовать закрытый ключ в OpenSSH или извлечь открытый ключ из сертификата OpenSSH или X.509. Выбрать новый файл и сохранить оригиналы. В помощнике сверить отпечаток SHA256 и скопировать строку открытого ключа для ручной установки на сервер.
 
-## 0.8.0 - Docker in the file manager
+### Смена сохранённых паролей из меню инструментов
 
-### Check and extend the plugin SDK
+**CHECKING**
 
-Before implementing the Docker plugin, check whether the [plugin SDK](PLUGINS.md) lets a native plugin open a virtual folder from the selected pane, list, preview and modify files, reuse the SSH connection behind an SSH or SFTP tab and open an interactive terminal. Keep passwords and private keys out of the plugin.
+В «Инструментах» выбрать запись с парольным входом по названию и сменить её сохранённый пароль. Оставить управление агентом, учётными данными, привязки клавиш в профиле терминала и справку по сочетаниям.
 
-Reuse the filesystem and SSH APIs. Add only the missing operations to the SDK in this release. If an incompatible change is necessary, document which plugins it affects and how to migrate them.
+- [x] Windows - 0.7.0, проверены регистрация действий в «Инструментах» и смена пароля тестовой записи.
+- [ ] macOS - после добавления тестовой записи с паролем открыть в системном меню «Инструменты > Сменить сохранённый пароль». Проверить название, отменить правку, удалить тестовую запись и проверить обновление подменю AppKit.
 
-### Choose a host and connection in the sidebar
+### Мастер-пароль для рабочих настроек
 
-Add a native plugin with a virtual **Docker** folder. If the plugin provides both filesystem and terminal features, a possible library name is `multi-docker`. One proposed entry point is a **Docker** button next to **Server list** and **Saved commands** in the left sidebar.
+**DONE**
 
-1. When the section opens, select the host associated with the active tab. Show the computer name for a local tab or the server name for SSH or SFTP.
-2. Let users switch between the local computer and open connections in the **Docker** section. Show a tree with **Containers**, **Volumes** and **Images** under the selected host.
-3. Open the selected item in a file pane labeled with the host and item name. Keep the pane tied to its original host when the user switches tabs or selects another server in the sidebar.
+По желанию шифровать настройки текущего рабочего пространства. До чтения профилей и восстановления вкладок запросить пароль. Ошибка и отмена должны оставлять файлы без изменений. Дать сменить и снять защиту. Без пароля сохранить прежний запуск. Пароль экспортированной копии задаётся отдельно.
 
-- On Windows, macOS and Linux, keep local Docker available even when the SSH plugin is disabled.
-- From an SSH terminal or SFTP tab, reuse the existing SSH connection without another sign-in. Check whether the current user can access Docker on the server over SSH.
-- If the server allows only SFTP, the user lacks permission or Docker is unavailable, explain why and keep the original session usable. Never redirect operations to local Docker if the connection drops.
+- [x] Windows - 0.7.0, в тестовом рабочем пространстве проверены запуск без пароля, установка пароля из «Инструментов», отмена, неверный и верный ввод при запуске, смена и снятие защиты. Экспорт сохранил отдельный пароль.
+- [x] Windows и Linux - 0.7.0, проверены шифрование существующих и новых файлов, продолжение прерванного преобразования, отказ в записи до разблокировки и отказ CLI при перенаправленном вводе.
 
-### Browse containers, volumes and images
+### Пароль файла настроек и перенос настроек
 
-Open each item as a folder with the usual file pane controls for navigating directories, moving up a level and previewing files.
+**DONE**
 
-| Section | What opens in the file pane |
+В «Инструментах» экспортировать выбранные разделы настроек в JSON, задать, сменить или снять пароль файла. Сохранить импорт обычных и защищённых файлов, XML и настроек прежних версий. При отмене и неверном пароле сохранять исходные данные. Импортировать адреса SSH и SFTP из текста и таблиц с заголовками, проверять выбранные профили и повторы до применения.
+
+### Упрощённый китайский язык
+
+**IN PROGRESS**
+
+В настройках и меню языка можно выбрать 简体中文. При первом запуске учитывать язык системы. Сохранить выбор после перезапуска, перевести интерфейс, названия и параметры плагинов, встроенную справку и публичную документацию. Сохранить английский и русский языки. Дорожную карту вести только на русском.
+
+## 0.8.0 - Docker в файловом менеджере
+
+### Проверка и расширение SDK плагинов
+
+До разработки плагина Docker проверить, позволяет ли [SDK плагинов](PLUGINS.ru.md) нативному модулю открывать виртуальную папку из выбранной панели, получать список файлов, просматривать и изменять их содержимое, использовать действующее SSH-подключение вкладки SSH или SFTP и открывать интерактивный терминал. Не передавать плагину пароли и закрытые ключи.
+
+Использовать существующие интерфейсы файловой системы и SSH. В этом же выпуске добавить в SDK только недостающие операции. Если потребуются несовместимые изменения, описать, какие плагины они затронут и как их обновить.
+
+### Выбор компьютера и подключения в боковом меню
+
+Добавить нативный плагин с виртуальной папкой **Docker**. Предлагаемый вариант - кнопка **Docker** в левом боковом меню рядом с кнопками **Список серверов** и **Сохранённые команды**. Если плагин объединит файловую систему и терминал, возможное имя библиотеки - `multi-docker`.
+
+1. При открытии раздела по умолчанию выбирать компьютер активной вкладки. Для локальной вкладки показать имя этого компьютера, для SSH или SFTP - имя сервера.
+2. Дать пользователю переключаться между своим компьютером и уже открытыми соединениями прямо в разделе **Docker**. Под выбранным именем показать дерево **Контейнеры**, **Тома** и **Образы**.
+3. Открыть выбранный объект в файловой панели. Показывать в ней имя компьютера и объекта. При смене вкладки или сервера в боковом меню сохранять привязку уже открытой панели к исходному компьютеру.
+
+- В Windows, macOS и Linux разрешить работу с локальным Docker даже при отключённом плагине SSH.
+- Из SSH-терминала и вкладки SFTP использовать действующее SSH-подключение без повторного входа. Проверить, может ли текущий пользователь обращаться к Docker на сервере через SSH.
+- Если сервер разрешает только SFTP, у пользователя нет прав или Docker недоступен, объяснить причину и сохранить исходный сеанс. При обрыве связи не переключать операции на локальный Docker.
+
+### Файлы контейнеров, томов и образов
+
+Открывать объект как папку с обычной навигацией по каталогам, возвратом на уровень выше и предпросмотром файлов.
+
+| Раздел | Что открывается в файловой панели |
 | --- | --- |
-| Containers | Show each container's name and state. Open the filesystem of a running or stopped container without changing its state. |
-| Volumes | Open a volume directly by name without selecting a container, even if no container mounts it. |
-| Images | Open an image by tag or ID for read-only access, even if no container uses it. Do not run its startup command. |
+| Контейнеры | Показывать имя и состояние. Открывать файловую систему работающего или остановленного контейнера без изменения его состояния. |
+| Тома | Открывать том по имени, даже если он не подключён ни к одному контейнеру. Выбирать контейнер для этого не требуется. |
+| Образы | Открывать образ по тегу или идентификатору только для чтения, даже если его не использует ни один контейнер. Не выполнять команду запуска образа. |
 
-**Verification.** Create two volumes with the same name and different files, one locally and one on the server. Detach both volumes. Open the local volume, then the remote one from SSH and SFTP tabs. Each pane should keep showing the file for its host. On an SFTP-only server, check that SFTP file access still works after Docker access fails.
+**Проверка.** На своём компьютере и на сервере создать одноимённые тома с разными файлами и отключить их от контейнеров. Открыть локальный том, затем удалённый из вкладок SSH и SFTP. В каждой панели должен быть виден только файл с выбранного компьютера. На сервере с доступом только по SFTP проверить, что после отказа в доступе к Docker можно продолжить работу с файлами SFTP.
 
-### File operations in volumes and containers
+### Файловые операции в томах и контейнерах
 
-- Copy files and folders in both directions between a volume or container and another pane, including local and SFTP panes. Support copying between a volume and a container.
-- Create files and folders, edit and save files, and move, rename or delete selected items. Respect user permissions, mount options and the operations Docker supports in the container's current state.
-- For read-only access or an unsupported operation, explain the restriction and keep browsing available. When moving a file between panes, remove the source only after the copy succeeds.
+- Копировать файлы и папки в обе стороны между томом или контейнером и другой панелью, в том числе локальной или SFTP. Разрешить копирование между томом и контейнером.
+- Создавать файлы и папки, редактировать и сохранять файлы, перемещать, переименовывать и удалять выбранные объекты. Учитывать права пользователя, режим монтирования и возможности Docker для текущего состояния контейнера.
+- Если доступно только чтение или отдельная операция не поддерживается, объяснить ограничение и сохранить доступ к просмотру. При перемещении между панелями удалять исходный файл только после успешного копирования.
 
-**Verification.** Copy a local file into a remote volume, then from the volume into a running container. Edit the file in the container, copy it to the adjacent SFTP pane and compare the contents. Attempt to move a file into a read-only directory and check that the source remains intact. Browse a stopped container and an unused image without starting either.
+**Проверка.** Скопировать файл с локального диска в удалённый том, затем из тома в работающий контейнер. Изменить файл в контейнере, скопировать его в соседнюю панель SFTP и сверить содержимое. При попытке переместить файл в каталог только для чтения исходный файл должен сохраниться. Просмотреть остановленный контейнер и неиспользуемый образ. Контейнер должен остаться остановленным, а команда запуска образа не должна выполниться.
 
-## 0.8.1 - Container terminals
+## 0.8.1 - Терминалы контейнеров
 
-### Terminal inside a running container
+### Терминал в запущенном контейнере
 
-From **Containers** or the file pane, open an interactive terminal inside the selected container in a separate tab. Use the same local Docker instance or SSH connection as the file pane. Include the host and container names in the tab title.
+Из раздела **Контейнеры** или файловой панели открывать отдельную вкладку с интерактивным терминалом внутри выбранного контейнера. Использовать тот же локальный Docker или то же SSH-подключение, что и для файлов. Указать в заголовке компьютер и контейнер.
 
-Offer a terminal only for a running container with an available shell. For a stopped container or one without a shell, explain the limitation and keep supported file operations available. Omit the terminal action for volumes and images.
+Предлагать терминал только для работающего контейнера с доступной оболочкой. Для остановленного контейнера или контейнера без оболочки объяснить ограничение и оставить доступные файловые операции. У томов и образов команды открытия терминала нет.
 
-**Verification.** Open local and remote containers with the same name and different contents in a test file. From an SFTP tab, select the remote container in **Docker** and open a terminal. Switch to a local pane, return to the terminal and read the file. It should show the remote container's contents.
+**Проверка.** Подготовить локально и на сервере одноимённые контейнеры с разным содержимым тестового файла. Из вкладки SFTP выбрать в разделе **Docker** удалённый контейнер и открыть терминал. Переключиться на локальную панель, вернуться в терминал и прочитать файл. Должно отобразиться содержимое из удалённого контейнера.
 
-### Other container runtimes
+### Другие системы контейнеризации
 
-Explore which other container runtimes can open an interactive terminal in a selected running container. Check whether the Docker workflow for selecting a host and container can be reused locally and over SSH.
+Изучить, в каких ещё системах контейнеризации можно открыть интерактивный терминал в выбранном работающем контейнере. Проверить, можно ли выбирать компьютер и контейнер так же, как для Docker, локально и по SSH.
 
-## 0.9.0 - AI agent integration
+## 0.9.0 - Интеграция с ИИ-агентами
 
-### Built-in MCP server
+### Встроенный MCP-сервер
 
-Let external AI agents connect to Itinavis through the Model Context Protocol (MCP). In settings, let users enable and configure the server, review available tools and choose which ones an agent can use.
+Дать внешним ИИ-агентам возможность подключаться к Itinavis через MCP (Model Context Protocol). В настройках приложения можно будет включить сервер, задать его параметры и выбрать из списка инструменты, доступные агенту.
 
-- Let agents list accessible windows, panes, tabs and active connections so they can identify the intended target before acting.
-- Show which agent is requesting an action, which tool it wants to use and what the action will affect. Allow users to require confirmation for operations such as replacing files or running commands.
-- Record the tool, target and outcome in an activity log. Keep credentials out of tool listings and log entries.
+- Дать агенту возможность получить список доступных окон, панелей, вкладок и активных подключений, чтобы перед действием определить нужное окно или сеанс.
+- Показывать, какой агент запрашивает действие, какой инструмент он хочет вызвать и что затронет операция. Дать пользователю возможность включить подтверждение, например для замены файлов или выполнения команд.
+- Записывать в журнал действий название инструмента, объект операции и результат. Исключить учётные данные из списка инструментов и журнала.
 
-### Plugin tools and SDK
+### Инструменты плагинов и SDK
 
-Extend the [plugin SDK](PLUGINS.md) so each plugin can register its own MCP tools with a name, description, parameters and result format. Make tools from enabled plugins available through the same server, subject to the same permissions as built-in tools.
+Расширить [SDK плагинов](PLUGINS.ru.md), чтобы каждый плагин мог регистрировать собственные инструменты MCP, указывать их названия, назначение, параметры и формат результата. Предоставлять инструменты включённых плагинов через общий сервер с теми же правилами доступа, что и для встроенных инструментов.
 
-For example, the disk usage analyzer could list the largest folders and the table viewer could describe columns. Document registration in the SDK and include a working example plugin.
+Например, анализатор дискового пространства сможет перечислить самые объёмные папки, а просмотрщик таблиц - описать столбцы. В документации SDK показать, как зарегистрировать инструмент, и приложить рабочий пример плагина.
 
-**Verification.** Check that an agent can discover and call the example tool. Disable the plugin and check that the tool disappears and cannot be called by its previous name. Decline an operation that needs confirmation and check that the target stays unchanged and the log shows the refusal.
+**Проверка.** Найти и вызвать инструмент из примера через агента. Отключить плагин и убедиться, что инструмент исчез из списка и его нельзя вызвать по прежнему имени. Отказать в подтверждении операции и проверить, что объект не изменился, а отказ виден в журнале.
 
-## 0.9.1 - MCP tools for file operations
+## 0.9.1 - Инструменты MCP для файловых операций
 
-### Finding and reading files
+### Поиск и чтение файлов
 
-The initial scope covers local folders and connected remote storage. The exact tool list and parameters are still open.
+Предварительно в план входят локальные папки и подключённые удалённые хранилища. Точный набор инструментов и их параметры ещё предстоит определить.
 
-- List drives, folders, file panes, their contents and the items selected by the user. Identify the pane and storage location for each selection.
-- Read file contents and metadata, search by name or text and compare two folders. Include paths in results so an agent can distinguish files with the same name.
+- Получать список дисков, папок и файловых панелей, содержимое панелей и выделенные пользователем объекты. Для каждой выборки указывать панель и хранилище.
+- Читать содержимое и свойства файлов, искать по имени и тексту, сравнивать две папки. В результатах указывать пути, чтобы агент мог различать одноимённые файлы.
 
-### File operations and transfers
+### Файловые операции и передачи
 
-Let agents create, copy, move and rename files and folders within the permissions granted by the user. Let them inspect the transfer queue, check progress and pause, resume or cancel a specific transfer.
+Разрешить агентам создавать, копировать, перемещать и переименовывать файлы и папки в пределах выданных прав. Дать возможность просматривать очередь и ход передач, приостанавливать, возобновлять или отменять конкретную передачу.
 
-**Verification.** Open a local folder and an SFTP folder side by side. Ask an agent to copy only the selected files, follow the transfer and compare the folders. Repeat with read-only access. Listing and comparison should still work, and the copy should leave the destination unchanged.
+**Проверка.** Открыть рядом локальную папку и папку SFTP. Попросить агента скопировать только выделенные файлы, проследить за передачей и сравнить папки. Повторить с правами только на чтение. Просмотр и сравнение должны остаться доступными, а попытка копирования не должна менять содержимое папки назначения.
 
-## 0.9.2 - MCP tools for terminals
+## 0.9.2 - Инструменты MCP для терминалов
 
-### Connections and terminal tabs
+### Подключения и вкладки терминалов
 
-The initial scope covers local terminals and remote sessions. The exact tool list and parameters are still open.
+Предварительно в план входят локальные терминалы и удалённые сеансы. Точный набор инструментов и их параметры ещё предстоит определить.
 
-- List server folders, connection profiles and open terminals. Identify the window, pane and tab for each session without exposing saved passwords or private keys.
-- Let agents open and close authorized connections and manage terminal tabs and panes. Preserve the target when the user switches to a different tab.
+- Получать список папок с серверами, профилей подключений и открытых терминалов. Для каждого сеанса указывать окно, панель и вкладку. Не передавать агенту сохранённые пароли и закрытые ключи.
+- Дать агентам возможность открывать и закрывать разрешённые подключения, управлять вкладками и панелями терминалов. При переключении активной вкладки пользователем сохранять выбранный для операции сеанс.
 
-### Commands and results
+### Команды и результаты
 
-Let agents list saved commands, run a command in one or more explicitly selected terminals and retrieve output and status for each session separately. Show the command and recipients when asking for confirmation.
+Дать агентам доступ к списку сохранённых команд. Разрешить выполнение команды в одном или нескольких явно выбранных терминалах. Возвращать вывод и результат выполнения отдельно для каждого сеанса. При запросе подтверждения показывать команду и получателей.
 
-**Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
+**Проверка.** Открыть три терминала. Попросить агента выполнить `hostname` в двух из них и до подтверждения переключиться на третью вкладку. Агент должен получить два ответа с указанием сеансов. В третий терминал ничего не должно поступить. Повторить запрос и отклонить его. Команда не должна выполниться ни в одном терминале.
 
-## 0.10.0 - Local network and SMB shares
+## 0.10.0 - Локальная сеть и общие папки SMB
 
-### Find computers on the local network
+### Поиск компьютеров в локальной сети
 
-Itinavis already lists mounted network drives and recognizes Windows UNC paths. Let users find file servers without knowing the address or mapping a drive first.
+Itinavis уже показывает подключённые сетевые диски и распознаёт UNC-пути в Windows. Дать возможность найти файловый сервер, даже если пользователь не знает его адрес и ещё не подключал сетевой диск.
 
-1. Open **Network** in the left sidebar (proposed location). List computers that advertise file sharing on the local network. Let users refresh the list and filter by name.
-2. Select a computer to see its shared folders. If the server requires authentication, ask for credentials when the user requests access.
-3. Open a share in a file pane. Show the server and share name so that folders with the same name on different computers are easy to tell apart.
+1. Открыть раздел **Сеть**. Предлагаемое место - левое боковое меню. Показать компьютеры, которые объявляют в локальной сети об общем доступе к файлам. Добавить обновление списка и фильтр по имени.
+2. Выбрать компьютер, чтобы увидеть его общие папки. Если для доступа нужен вход, запросить учётные данные при обращении к серверу.
+3. Открыть общую папку в файловой панели. Показывать имя сервера и папки, чтобы различать одноимённые папки на разных компьютерах.
 
-### Open SMB shares by name or address
+### Открытие общих папок SMB по имени или адресу
 
-Support Windows file sharing, Linux servers running Samba and Macs with SMB file sharing enabled. Make the same workflow available in Itinavis on Windows, Linux and macOS.
+Поддержать общие папки Windows, серверы Linux с Samba и компьютеры Mac с включённым общим доступом по SMB. Предусмотреть одинаковый порядок действий в Itinavis для Windows, Linux и macOS.
 
-- If discovery is disabled or the server does not advertise itself, keep direct access available by name or IP address, for example `smb://files/projects`. On Windows, also accept `\\files\projects`.
-- Let users browse and preview files, copy them between panes and make changes within their permissions. Keep read-only shares usable and explain when the server is unreachable or access is denied.
-- Keep existing drive mappings and mounted folders available when the network list refreshes.
+- Если сетевое обнаружение отключено или сервер не объявляет о себе, оставить возможность указать имя или IP-адрес вручную, например `smb://files/projects`. В Windows также принимать путь `\\files\projects`.
+- Разрешить просмотр файлов, копирование между панелями и изменение файлов в пределах выданных прав. Сохранить просмотр при доступе только для чтения. Различать недоступность сервера и отказ в доступе.
+- При обновлении списка компьютеров сохранять доступ к уже подключённым сетевым дискам и папкам.
 
-**Verification.** On a network with a Windows share, a Linux Samba share and a Mac sharing files over SMB, open two shares with the same name on different hosts. Check the host labels and copy a file from a read-only share to a writable one. Disable discovery for one server while keeping SMB available. Confirm that its share still opens by address.
+**Проверка.** В сети с общей папкой Windows, сервером Samba в Linux и общим доступом по SMB на Mac открыть две одноимённые папки на разных компьютерах. Сверить имена серверов и скопировать файл из папки только для чтения в папку с правом записи. Отключить обнаружение одного сервера, оставив доступ по SMB. Убедиться, что папка по-прежнему открывается по адресу.
 
-## 0.10.1 - Remote file operations
+## 0.10.1 - Операции с удалёнными файлами
 
-### FTP and FTPS uploads
+### Загрузка на сервер по FTP и FTPS
 
-Extend the current read-only FTP and FTPS panes so users can copy files to a writable server folder from the other pane.
+Сейчас панели FTP и FTPS доступны только для чтения. Разрешить копирование файлов из соседней панели в папку сервера с правом записи.
 
-### WebDAV file locking
+### Блокировка файлов WebDAV
 
-Let users lock a WebDAV file while editing and release the lock when finished. Explain when another user holds the lock.
+Дать возможность заблокировать файл WebDAV на время правки и снять блокировку после неё. Сообщать, если файл уже заблокировал другой пользователь.
 
-### SCP transfers
+### Передачи по SCP
 
-Let users send and receive selected files over SCP through an SSH connection.
+Разрешить отправлять и получать выбранные файлы по SCP через SSH-подключение.
 
-## 0.10.2 - Cloud storage
+## 0.10.2 - Облачные хранилища
 
-### Temporary credentials
+### Временные учётные данные
 
-S3 connections already accept temporary credentials. Renew them during long transfers when the provider supports renewal. If the user needs to sign in again, explain why the transfer stopped.
+Для подключения к S3 уже можно указать временные учётные данные. Обновлять их во время длительных передач, если сервис поддерживает продление. Если требуется повторный вход, объяснить причину остановки передачи.
 
-### Additional S3 bucket and version actions
+### Дополнительные действия с бакетами и версиями S3
 
-Itinavis already lists buckets and lets users inspect, compare and export object versions. It can restore a previous version when the service and permissions allow it.
+В Itinavis уже можно выбрать бакет из списка, открыть историю объекта, сравнить версии и скопировать выбранную версию. Если сервис и права доступа позволяют, можно восстановить прежнюю версию.
 
-Identify which management actions are still missing from the S3 pane. Possible additions include creating a bucket and changing its versioning settings. The exact actions for buckets and individual versions are still open.
+Уточнить, каких действий по управлению бакетами и отдельными версиями не хватает в панели S3. Возможные варианты - создание бакета и изменение настроек версионирования. Окончательный список действий пока открыт.
 
-## 0.10.3 - Resuming remote transfers
+## 0.10.3 - Возобновление удалённых передач
 
-### Interrupted SFTP transfers and multipart S3 uploads
+### Прерванные передачи по SFTP и составные загрузки в S3
 
-After a restart, Itinavis can already resume an interrupted local copy. Extend recovery to SFTP transfers and multipart S3 uploads. Verify the source and previously transferred parts before resuming.
+После перезапуска Itinavis уже можно продолжить прерванное локальное копирование. Добавить такую возможность для передач по SFTP и составных загрузок в S3. Перед продолжением сверять источник и уже переданные части.
 
-**Verification.** Interrupt a transfer and restart Itinavis. With an unchanged source, resume from the verified parts. If the source changed, stop before combining data from different versions.
+**Проверка.** Прервать передачу и перезапустить Itinavis. Если источник прежний, продолжить с учётом уже проверенных частей. Если он изменился, остановиться до того, как в одном файле окажутся данные разных версий.
 
-## 0.10.4 - Scheduled folder synchronization
+## 0.10.4 - Синхронизация папок по расписанию
 
-### Set up a schedule in the desktop app
+### Настройка расписания в приложении
 
-The [CLI](crates/itinavis-cli/README.md) already saves schedules and checks whether a job is due with `--due`. In the desktop app, **Compare folders** lets users resolve conflicts by choosing a version or skipping an item.
+В [CLI](crates/itinavis-cli/README.ru.md) уже можно сохранить расписание и с помощью `--due` проверить, пора ли запускать задание. В приложении команда **Сравнить папки** позволяет выбрать одну из двух версий при конфликте или пропустить объект.
 
-Let users save a schedule for the two folders from the desktop app. Reuse the CLI job format and the existing review screen. Leave conflicts for the user to resolve before applying changes and keep confirmations for replacements and deletions.
+Дать возможность сохранить расписание для двух выбранных папок прямо в приложении. Использовать формат заданий CLI и существующее окно сравнения. Перед применением изменений дать пользователю разрешить конфликты. Сохранить подтверждение замен и удалений.
 
-## 0.11.0 - Photo previews
+## 0.11.0 - Предпросмотр снимков
 
-### RAW photo previews and other image formats
+### Предпросмотр RAW-снимков и другие форматы изображений
 
-- Start with embedded previews for RAW photos in ARW, CR2, CR3, NEF, DNG, RAF, ORF, RW2 and PEF files. When a preview is available, the viewer will show it without processing the full RAW image.
-- Add support for HEIF and HEIC photos, AVIF and JPEG XL (JXL).
+- В первую очередь добавить предпросмотр RAW-снимков в форматах ARW, CR2, CR3, NEF, DNG, RAF, ORF, RW2 и PEF. Если в файле есть встроенное превью, просмотрщик покажет его без полной обработки RAW-снимка.
+- Добавить поддержку снимков HEIF и HEIC, а также изображений AVIF и JPEG XL (JXL).
 
-## 0.11.1 - Document and table previews
+## 0.11.1 - Просмотр документов и таблиц
 
-### PDF on macOS and Linux
+### PDF в macOS и Linux
 
-Bring the Windows PDF viewer's page navigation and zoom controls to macOS and Linux.
+Добавить в macOS и Linux просмотр PDF с переходом по страницам и масштабированием, как в существующем просмотрщике для Windows.
 
-### Parquet, ORC and Avro tables
+### Таблицы Parquet, ORC и Avro
 
-Extend the CSV, TSV and JSON Lines viewer to show rows and columns from Parquet, ORC and Avro files.
+Расширить просмотрщик CSV, TSV и JSON Lines, чтобы он показывал строки и столбцы файлов Parquet, ORC и Avro.
 
-## 0.11.2 - Playback in the preview pane
+## 0.11.2 - Воспроизведение в панели предпросмотра
 
-### Video and animated images
+### Видео и анимированные изображения
 
-The image viewer currently shows only the first frame of an animated GIF or WebP. Play videos and animated images automatically when the preview opens or the user selects another file in the open pane.
+Сейчас просмотрщик показывает только первый кадр анимированных GIF и WebP. Автоматически воспроизводить видео и анимацию при открытии предпросмотра и при смене файла в открытой панели.
 
-| Media | Playback |
+| Формат | Воспроизведение |
 | --- | --- |
-| Video | A seek bar shows the current position. Drag it to jump to another point in the video. |
-| Animated GIF, WebP and APNG | Frames play with the timing and loop count stored in the file. Animated images have no seek bar. |
+| Видео | Ползунок показывает текущую позицию. Его можно перетащить, чтобы перейти к нужному моменту. |
+| Анимированные GIF, WebP и APNG | Длительность каждого кадра и число повторов берутся из файла. Ползунка перемотки нет. |
 
-## 0.11.3 - Saving edits
+## 0.11.3 - Сохранение правок
 
-### Recover unsaved editor drafts
+### Восстановление черновиков редактора
 
-After a crash, offer to restore unsaved drafts the next time Itinavis starts.
+При следующем запуске после сбоя предлагать восстановить несохранённые черновики.
 
-### Uploading changes from an external editor
+### Отправка изменений из внешнего редактора
 
-Itinavis already opens a temporary copy of a remote file in an external editor. When the editor saves it, check the remote version and offer to upload the changes. Warn before replacing a file that has changed on the server.
+Itinavis уже открывает временную копию удалённого файла во внешнем редакторе. После сохранения копии сверять версию на сервере и предлагать отправить правки. Если файл на сервере изменился, предупредить об этом до замены.
 
-## 0.12.0 - SSH routes and tunnels
+## 0.12.0 - Маршруты и туннели SSH
 
-### Save a route through multiple jump hosts
+### Сохранение маршрута через несколько промежуточных серверов
 
-Users can already build a route one connection at a time through an open SSH session. Let them save the ordered list of jump hosts in a profile and open the whole route in one step. Keep the individual host checks and the one-time connection option.
+Сейчас маршрут можно собрать по шагам, подключаясь к следующему серверу через открытый сеанс SSH. Дать возможность сохранить порядок промежуточных серверов в профиле и открывать весь маршрут за один раз. Сохранить проверку каждого узла и разовое подключение через текущий сеанс.
 
-### Manage tunnels without reconnecting
+### Управление туннелями без переподключения
 
-Local, remote and SOCKS5 forwarding rules already start when the profile connects. List active tunnels by SSH session and let users start or stop individual tunnels without closing the session.
+При подключении уже действуют правила профиля для прямого и обратного проброса портов и SOCKS5. Показать активные туннели по сеансам SSH и разрешить запускать и останавливать отдельные туннели без закрытия сеанса.
 
-## 0.12.1 - SFTP command tab
+## 0.12.1 - Вкладка команд SFTP
 
-### Commands on servers without a shell
+### Команды на серверах без оболочки
 
-The command line in an SFTP pane currently sends text to a linked SSH terminal draft. Add a dedicated tab that runs file commands through the current SFTP session even when the server does not allow shell access.
+Сейчас строка команд в панели SFTP передаёт текст в черновик связанного SSH-терминала. Добавить отдельную вкладку, где файловые команды выполняются через текущее подключение SFTP, даже если на сервере нет доступа к оболочке.
 
-## 0.12.2 - Session automation
+## 0.12.2 - Автоматизация сеансов
 
-### Window and tab control from scripts
+### Управление окнами и вкладками из сценариев
 
-The CLI already runs batches of file operations. Let scripts control windows and tabs in the desktop app and react to session events. For example, a script could open an SFTP tab in the same window when an SSH session connects.
+В CLI уже можно выполнять файловые операции по сценарию. Дать сценариям возможность управлять окнами и вкладками приложения и реагировать на события сеансов. Например, после подключения по SSH сценарий мог бы открыть вкладку SFTP в том же окне.
 
-## 0.12.3 - Remote desktops on Windows
+## 0.12.3 - Удалённые рабочие столы в Windows
 
-### RDP tabs
+### Вкладки RDP
 
-On Windows, open each RDP connection in a separate tab. Let users switch between the remote desktop, files and terminals without disconnecting the desktop session.
+В Windows открывать каждое RDP-подключение в отдельной вкладке. Сохранять сеанс при переключении между удалённым рабочим столом, файлами и терминалами.
 
-## 0.13.0 - Protecting settings
+## 0.13.0 - Защита настроек
 
-Protection of active settings moved to [0.7.0](#master-password-for-active-settings).
+Защита рабочих настроек перенесена в [0.7.0](#мастер-пароль-для-рабочих-настроек).
 
-## 0.13.1 - Workspace settings in Git
+## 0.13.1 - Настройки рабочих пространств в Git
 
-### Syncing settings through Git
+### Синхронизация настроек через Git
 
-Review changes and sync workspace settings through Git. Keys, local paths, logs and live session data will stay on the device.
+Просматривать различия и синхронизировать настройки рабочих пространств через Git. Исключить из синхронизации ключи, локальные пути, журналы и данные активных сеансов.
 
-## 0.13.2 - Update channels after the website launch
+## 0.13.2 - Каналы обновлений после запуска сайта
 
-### Stable and preview updates
+### Стабильные и предварительные обновления
 
-Itinavis already checks for stable releases. After the Itinavis website launches, add a channel selector in settings. Keep the current behavior for the stable channel and also offer newer prereleases in the preview channel. Show the version and channel before the user starts an update.
+Itinavis уже проверяет наличие стабильных выпусков. Только после запуска сайта Itinavis добавить выбор канала в настройках. В стабильном канале сохранить текущее поведение, в предварительном предлагать также более новые предварительные версии. Перед началом обновления показывать номер версии и канал.
 
-## Possible issues
+## Возможные проблемы
 
-### Signature checks before publication
+### Проверка подписей перед публикацией
 
 **DONE**
 
-- [x] Release host - `uv run packaging/distribute.py verify v0.5.0` on `526a65d` reported `4 update signatures`. SHA-256 matched all eight GitHub assets. All four published signatures passed `--signed-packages` verification.
-- [x] In the test, `publish` downloaded the draft and stopped on a corrupt signature. With valid signatures, publication followed verification.
-- [x] Release host - on Windows, `publish v0.6.4` (`6ddbf33`) logged `Verified 4 update signatures and matched all 8 GitHub draft files` before publication. The SHA-256 digests of all four published packages matched the local builds.
+- [x] Компьютер выпуска - `uv run packaging/distribute.py verify v0.5.0` для `526a65d` подтвердил `4 update signatures`. Совпали SHA-256 всех восьми файлов GitHub. Все четыре опубликованные подписи прошли проверку с `--signed-packages`.
+- [x] В тесте `publish` скачал черновик и остановился на повреждённой подписи. С верными подписями команда публикации последовала за проверкой.
+- [x] Компьютер выпуска - в Windows перед публикацией в журнале `publish v0.6.4` (`6ddbf33`) появилась строка `Verified 4 update signatures and matched all 8 GitHub draft files`. Суммы SHA-256 всех четырёх опубликованных пакетов совпали с локальными сборками.
 
-### Physical Menu key on macOS
-
-**CHECKING**
-
-- [x] Windows - in 0.6.5, pressing `Menu` with two marked files and the pointer over a third opened the configured Explorer or Itinavis menu without changing the selection. The address field opened its editing menu.
-- [x] macOS 26.3.1 (Apple Silicon) - in the 0.6.5 debug build with accessibility active, **Esc** closed the menu after a right-click on the current marked file. Arrow keys moved the cursor and both files stayed marked.
-- [x] macOS 26.3.1 - with two files marked and the pointer over a third, simulated `Menu` and **Shift+F10** opened the configured AppKit or Itinavis menu in 0.6.5. Both marks stayed intact. The local terminal opened its own menu.
-- [ ] macOS - only the built-in keyboard was available. To check how AppKit handles the physical `Menu` key in 0.6.5, connect an external keyboard with that key. Focus one of two marked local files, hover over a third and press `Menu` with each menu setting. Check that the marks stay intact and the chosen menu opens. Focus the terminal and press `Menu` to open its own menu.
-
-### Pinch to zoom in a terminal on Windows
+### Физическая клавиша Menu в macOS
 
 **CHECKING**
 
-Simulated pinch gestures worked in both directions in live PowerShell and SSH sessions. Pressing `Ctrl+0` restored the original grid. The manual check requires a touchpad that supports pinch to zoom.
+- [x] Windows - в 0.6.5 при двух отмеченных файлах и указателе над третьим клавиша `Menu` открыла меню Проводника или Itinavis согласно настройке. Выделение сохранилось. В поле адреса открылось меню редактирования.
+- [x] macOS 26.3.1 (Apple Silicon) - в отладочной сборке 0.6.5 с включённым универсальным доступом **Esc** закрыл меню после щелчка правой кнопкой по текущему отмеченному файлу. Стрелки перемещали курсор, обе отметки сохранились.
+- [x] macOS 26.3.1 - в 0.6.5 при двух отмеченных файлах и указателе над третьим имитация `Menu` и **Shift+F10** открыла меню AppKit или Itinavis согласно настройке. Обе отметки сохранились. В локальном терминале открылось его собственное меню.
+- [ ] macOS - была доступна только встроенная клавиатура. Чтобы проверить обработку физической клавиши `Menu` в AppKit, подключить внешнюю клавиатуру с этой клавишей. В 0.6.5 установить курсор на один из двух отмеченных локальных файлов, навести указатель на третий и нажать `Menu` при каждом варианте настройки меню. Проверить, что отметки сохраняются и открывается выбранное меню. Перевести фокус в терминал и нажать `Menu`. Должно открыться меню терминала.
 
-- [ ] Windows 11 - open a local terminal and an SSH tab side by side. Point at the SSH terminal and pinch and spread two fingers without modifier keys. Only the SSH text should resize, without scrolling history or sending input to the shell. Press `Ctrl+0` and check that the profile font size returns.
+### Масштабирование терминала щипком в Windows
 
-### Terminal scrolling on Windows trackpads
+**CHECKING**
 
-Simulated gestures passed, but no physical trackpad was available. Scroll distance and momentum may differ from Windows Terminal. If scrolling feels too fast or too slow, adjust **Settings > Terminal > Scrollback speed > Manual**.
+В действующих сеансах PowerShell и SSH имитация жеста в обе стороны прошла успешно. По `Ctrl+0` восстановилась исходная сетка. Для ручной проверки нужна сенсорная панель с поддержкой масштабирования.
 
-**Verification.** Match the line height in both terminals. Run `1..200` in local PowerShell and `seq 1 200` over SSH. Compare slow and fast gestures in both directions and note when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
+- [ ] Windows 11 - открыть рядом локальный терминал и вкладку SSH. Навести указатель на терминал SSH, свести и развести два пальца без клавиш-модификаторов. Размер текста должен меняться только в SSH, без прокрутки истории и ввода в оболочку. Нажать `Ctrl+0` и проверить, что вернулся размер из профиля.
 
-### Terminal scrolling on Linux
+### Прокрутка терминала на трекпадах в Windows
 
-On X11, **System** uses the distance reported by the input library. In a test with 20 px lines, one wheel notch moved 3 lines in Itinavis and 5 in `xterm`. Setting **Settings > Terminal > Scrollback speed > Manual** to 167% matched `xterm` for both one notch and a burst of 20 (100 lines) locally and over SSH. Other terminals may use different defaults.
+Имитация жестов прошла успешно. Физического трекпада для проверки не было. Расстояние прокрутки и инерция могут отличаться от Windows Terminal. Если вывод прокручивается слишком быстро или медленно, выберите **Настройки > Терминал > Скорость прокрутки истории > Вручную** и подберите скорость.
 
-The Linux tests used simulated input. Scroll distance and momentum on a physical trackpad remain unverified.
+**Проверка.** Установить одинаковую высоту строки в обоих терминалах. Выполнить `1..200` в локальном PowerShell и `seq 1 200` по SSH. Сравнить медленные и быстрые жесты в обе стороны и момент остановки. Повторить при 50% и 150%, затем выбрать **Системная** и проверить возврат исходной скорости.
 
-**Verification.** Match the line height in Itinavis and the desktop terminal. Run `seq 1 200` locally and over SSH. Compare slow and fast gestures in both directions, including when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
+### Прокрутка терминала в Linux
 
-## Plans without a target version
+В X11 режим **Системная** использует расстояние, которое передаёт библиотека ввода. При проверке с высотой строки 20 пикселей один шаг колеса сдвигал вывод на 3 строки в Itinavis и на 5 в `xterm`. В разделе **Настройки > Терминал > Скорость прокрутки истории > Вручную** при 167% результат совпал с `xterm` локально и по SSH как для одного шага, так и для серии из 20 шагов (100 строк). В других терминалах исходная скорость может отличаться.
 
-### Terminal - standalone keymap editor
+В Linux ввод имитировали. Расстояние прокрутки и инерцию на физическом трекпаде пока не проверяли.
 
-SSH profiles already support key bindings. Consider a separate Tools editor for changing default terminal bindings while preserving individual profile overrides.
+**Проверка.** Установить одинаковую высоту строки в Itinavis и системном терминале. Выполнить `seq 1 200` локально и по SSH. Сравнить медленные и быстрые жесты в обе стороны и момент остановки. Повторить при 50% и 150%, затем выбрать **Системная** и проверить возврат исходной скорости.
+
+## Планы без целевой версии
+
+### Терминал - отдельный редактор клавиш
+
+Сейчас привязки клавиш можно задать в профиле SSH. Рассмотреть отдельный редактор в «Инструментах» для изменения общих привязок терминала с сохранением индивидуальных настроек профилей.

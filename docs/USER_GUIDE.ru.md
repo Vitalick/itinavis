@@ -2,7 +2,7 @@
 
 # Руководство пользователя Itinavis
 
-[Itinavis](../README.ru.md) · [Сборка](BUILD.ru.md) · [Дорожная карта](../ROADMAP.ru.md)
+[Itinavis](../README.ru.md) · [Сборка](BUILD.ru.md) · [Дорожная карта](../ROADMAP.md)
 
 ## Первый запуск - копирование локального файла
 

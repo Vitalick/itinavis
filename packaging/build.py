@@ -27,7 +27,7 @@ ROOT = HERE.parent
 BINARIES = ("itinavis-ui", "itinavis-cli")
 SHARED_IMAGES = ("docs/images/itinavis.png", "docs/images/ligatures-off.png", "docs/images/ligatures-on.png")
 DOCUMENTS = (
-    "LICENSE", "README.md", "README.ru.md", "ROADMAP.md", "ROADMAP.ru.md", "PLUGINS.md", "PLUGINS.ru.md",
+    "LICENSE", "README.md", "README.ru.md", "ROADMAP.md", "PLUGINS.md", "PLUGINS.ru.md",
     "docs/USER_GUIDE.md", "docs/USER_GUIDE.ru.md", "docs/BUILD.md", "docs/BUILD.ru.md",
     *SHARED_IMAGES,
     "docs/images/overview-en.png", "docs/images/overview-ru.png",
