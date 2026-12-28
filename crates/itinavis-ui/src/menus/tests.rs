@@ -1,3 +1,5 @@
+mod agent;
+
 use super::{Bar, Bars, Item, MENUS, bars::Launcher};
 use itinavis_plugins::{Plugin, enabled};
 
