@@ -28,13 +28,15 @@ Move `Workspace`, `QuickView` and `FileSlot` into separate modules in `itinavis-
 
 ### Jump to a file by the first letter of its name
 
-**IN PROGRESS**
+**DONE**
 
 With the file list focused, press a letter to move the cursor to the first visible name starting with that letter. If the current name already starts with the letter, move to the next match in the displayed order. Wrap to the first match after the last one. Leave the cursor in place if nothing matches.
 
 Handle each press independently so repeated presses cycle through matches. Keep marked items intact and let text fields, the terminal and existing shortcuts handle their own input.
 
 ### Choose the file drop operation with modifier keys
+
+**IN PROGRESS**
 
 While dragging files between panes, over folders and onto tabs, show the operation that will run on release. Respect the desktop conventions of the current platform. On Windows, Ctrl requests a copy, Shift a move and Alt or Ctrl+Shift a shortcut. Recalculate when modifiers change. Respect the source and destination capabilities, including remote folders. Reject unsupported operations without silently changing them. Keep confirmation, conflict handling and cancellation.
 
@@ -68,6 +70,12 @@ Extend command properties with a function selector, sending a string, descriptio
 ### Quick connect and Enter host
 
 Provide **Quick connect…** on the main screen and when opening a tab. Focus **Enter host** with Alt+R. Use SSH by default for a bare host. Let the user choose the protocol and connection mode, including terminal and SFTP, before connecting. Offer the port, user, available credentials, authentication and route options, opening in a tab, optional profile saving and showing Quick connect at startup. Keep host verification and credential prompts.
+
+### Remove the tab menu arrow
+
+**IN PROGRESS**
+
+Remove the arrow button from the tab strip. Keep the tab context menu and provide the list of tabs and pane actions by right-clicking **+**.
 
 ## 0.7.0 - Docker in the file manager
 

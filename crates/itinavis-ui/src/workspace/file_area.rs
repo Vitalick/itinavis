@@ -48,6 +48,24 @@ impl Workspace {
                     .absolute()
                     .track_focus(&self.focus)
                     .key_context(WORKSPACE_CONTEXT)
+                    .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
+                        let key = &event.keystroke;
+                        let mods = key.modifiers;
+                        if mods.control || mods.alt || mods.platform || mods.function {
+                            return;
+                        }
+                        let text = key.key_char.as_deref().unwrap_or(&key.key);
+                        let mut chars = text.chars();
+                        if let Some(letter) = chars.next()
+                            && chars.next().is_none()
+                            && letter.is_alphabetic()
+                            && w.active_pane(cx).ready()
+                        {
+                            w.update_pane(cx, |p, cx| p.step_letter(letter, cx));
+                            win.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    }))
                     .on_action(
                         cx.listener(|w, _: &component::menu::ShowContextMenu, win, cx| {
                             w.update_pane(cx, |p, cx| p.open_context(win, cx))

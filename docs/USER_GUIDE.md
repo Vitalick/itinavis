@@ -645,6 +645,12 @@ The last folder you closed opens first. Each folder gets a tab in the same pane.
 
 [↑ Tasks](#tasks)
 
+### Jump by first letter
+
+1. Open a folder with several names starting with the same letter and click in the file list.
+2. Press that letter using the appropriate keyboard layout. The cursor moves to the first match, ignoring case. Folders count too.
+3. Press the letter again to advance through matches and wrap to the first. If nothing matches, the cursor stays put. Marked items stay marked.
+
 ### Open files and folders
 
 **Ctrl+Enter** on Windows and Linux or **⌘↩** on macOS uses the same action as **Open** in the context menu. On macOS, **Enter** browses a local `.app` folder. On Linux, **Enter** opens a type 2 `.AppImage` as a read-only SquashFS archive without running it. Double-click or use **Open** to launch the application. An AppImage needs execute permission.

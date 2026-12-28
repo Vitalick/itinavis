@@ -219,6 +219,30 @@ impl FilePane {
         cx.notify();
     }
 
+    /// Cycle through matching names in display order, keeping the marked set intact.
+    pub fn step_letter(&mut self, letter: char, cx: &mut Context<Self>) {
+        if !self.ready() || self.nested_map_selection() {
+            return;
+        }
+        let matches = |entry: &Entry| {
+            entry
+                .path
+                .file_name()
+                .and_then(|name| name.to_string_lossy().chars().next())
+                .is_some_and(|ch| ch.to_lowercase().eq(letter.to_lowercase()))
+        };
+        let start = match self.selected {
+            Some(Row::Entry(ix)) if self.current().is_some_and(matches) => ix + 1,
+            _ => 0,
+        };
+        if let Some(ix) = (start..self.entries.len())
+            .chain(0..start)
+            .find(|&ix| matches(&self.entries[ix]))
+        {
+            self.choose(Row::Entry(ix), cx);
+        }
+    }
+
     /// Left jumps to the first row or root in panels, and up a level in hierarchical views.
     pub fn navigate_side(&mut self, right: bool, cx: &mut Context<Self>) {
         if self.is_computer() || self.layout() != FileLayout::List {

@@ -25,6 +25,59 @@ async fn files(
     result
 }
 
+#[gpui_kit::test]
+async fn letter_navigation_uses_typed_text_wraps_and_keeps_marks(cx: &mut TestAppContext) {
+    use gpui_kit::{KeyDownEvent, Keystroke, PlatformInput};
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["Alpha", "apple", "Beta", "Яблоко", "ящик"] {
+        std::fs::write(dir.path().join(file), "").unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, workspace) = files(cx, OperatingSystem::Windows, folder).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let current = |cx: &gpui_kit::App| {
+            workspace
+                .read(cx)
+                .active_pane(cx)
+                .current()
+                .unwrap()
+                .path
+                .clone()
+        };
+        win.press("b", cx);
+        assert!(current(cx).ends_with("Beta"));
+        win.press("insert", cx);
+        win.press("a", cx);
+        assert!(current(cx).ends_with("Alpha"));
+        win.press("a", cx);
+        assert!(current(cx).ends_with("apple"));
+        win.press("a", cx);
+        win.press("z", cx);
+        assert!(current(cx).ends_with("Alpha"));
+        for (text, name) in [("я", "Яблоко"), ("Я", "ящик"), ("я", "Яблоко")] {
+            let mut keystroke = Keystroke::parse("z").unwrap();
+            keystroke.key_char = Some(text.into());
+            win.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke,
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            assert!(current(cx).ends_with(name));
+        }
+        let marked = workspace.read(cx).active_pane(cx).selected_items();
+        assert_eq!(marked.len(), 1);
+        assert!(marked[0].path.ends_with("Beta"));
+    })
+    .unwrap();
+}
+
 async fn toggle_hidden(cx: &mut TestAppContext, os: OperatingSystem, keys: [&'static str; 2]) {
     let dir = tempfile::tempdir().unwrap();
     let hidden = [dir.path().join(".private"), dir.path().join(".notes")];
