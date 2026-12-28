@@ -1,8 +1,9 @@
 {
-  "name": { "en": "Windows plugin compatibility", "ru": "Совместимость с плагинами Windows" },
+  "name": { "en": "Windows plugin compatibility", "ru": "Совместимость с плагинами Windows", "zh": "Windows 插件兼容性" },
   "description": {
     "en": "Open WCX archives and WFX folders, inspect WDX fields and view files with WLX.",
-    "ru": "Чтение архивов WCX и папок WFX, просмотр полей WDX и файлов через WLX."
+    "ru": "Чтение архивов WCX и папок WFX, просмотр полей WDX и файлов через WLX.",
+    "zh": "打开 WCX 压缩包和 WFX 文件夹，检查 WDX 字段，用 WLX 查看文件。"
   },
   "kinds": ["archive", "filesystem", "content", "viewer"]
 }

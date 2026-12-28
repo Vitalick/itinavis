@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "FTP and FTPS",
-    "ru": "FTP и FTPS"
+    "ru": "FTP и FTPS",
+    "zh": "FTP 和 FTPS"
   },
   "description": {
     "en": "Browse and download files from FTP servers with optional TLS.",
-    "ru": "Просмотр и загрузка файлов с FTP-серверов с поддержкой TLS."
+    "ru": "Просмотр и загрузка файлов с FTP-серверов с поддержкой TLS.",
+    "zh": "浏览和下载 FTP 服务器上的文件，可启用 TLS。"
   },
   "kinds": [
     "filesystem"
