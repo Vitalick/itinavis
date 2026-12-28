@@ -34,15 +34,15 @@ pub(crate) fn menu_button_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
 }
 
 macro_rules! items {
-    ($($item:ident => ($label:literal,$key:literal)),+ $(,)?) => {
+    ($($(#[$attr:meta])* $item:ident => ($label:literal,$key:literal)),+ $(,)?) => {
         #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
         #[serde(rename_all="snake_case")]
-    pub(crate) enum Item { $($item),+ }
+        pub(crate) enum Item { $($(#[$attr])* $item),+ }
         impl Item {
             pub(super) const ALL:&[Self]=&[$(Self::$item),+];
             pub(super) fn label(self)->&'static str { match self { $(Self::$item=>$label),+ } }
             pub(super) fn plugin_action(self) -> &'static str { match self { $(Self::$item=>stringify!($item)),+ } }
-            fn default_key(self)->&'static str { match self { $(Self::$item=>$key),+ } }
+            pub(crate) fn default_key(self)->&'static str { match self { $(Self::$item=>$key),+ } }
         }
     }
 }
@@ -96,8 +96,9 @@ items! {
     LockAll => ("terminal.lock.toggle_all", ""),
     Quick => ("viewer.quick", "Ctrl+Q"),
     Servers => ("ssh.sidebar.servers", "Ctrl+N"),
-    QuickConnect => ("ssh.sidebar.quick_connect", "Alt+Q"),
-    EnterHost => ("ssh.quick.enter", "Alt+R"),
+    EnterHost => ("ssh.sidebar.quick_connect", "Alt+Q"),
+    #[serde(alias = "quick_connect")]
+    Connect => ("ssh.quick.connect", "Alt+Shift+Q"),
     AgentKeys => ("ssh.access.keys", ""),
     SavedCredentials => ("ssh.access.accounts", ""),
     Computer => ("drives.all", ""),
@@ -166,8 +167,9 @@ impl Item {
     pub(crate) fn available(self) -> bool {
         use Item::*;
         match self {
-            Servers | Sidebar | Session | QuickConnect | EnterHost | Focus | New | Columns
-            | Rows => self.available_with(enabled),
+            Servers | Sidebar | Session | Connect | EnterHost | Focus | New | Columns | Rows => {
+                self.available_with(enabled)
+            }
             _ => self.available_with(|p| itinavis_plugins::menu_action(p, self.plugin_action())),
         }
     }
@@ -189,7 +191,7 @@ impl Item {
                     .into_iter()
                     .any(has)
             }
-            QuickConnect | EnterHost => {
+            Connect | EnterHost => {
                 remote::ssh_terminal_available(has)
                     || has(Plugin::Sftp)
                     || has(Plugin::Telnet)
@@ -494,7 +496,7 @@ impl Workspace {
                     | Servers
                     | AgentKeys
                     | SavedCredentials
-                    | QuickConnect
+                    | Connect
                     | EnterHost
                     | Sidebar
             ))
@@ -728,7 +730,8 @@ impl Workspace {
             TerminalLock | LockAll => self.lock_dialog(self.active, cmd == LockAll, win, cx),
             Quick => self.toggle_preview(cx),
             Servers | Sidebar => self.toggle_servers(win, cx),
-            QuickConnect => self.quick_connect(win, cx),
+            Connect if self.files.is_empty() => self.connect_from_home(win, cx),
+            Connect => self.open_connection_form(win, cx),
             EnterHost => self.enter_host_dialog(win, cx),
             AgentKeys => self.manage_agent_keys(win, cx),
             SavedCredentials => self.manage_credentials(win, cx),
@@ -1062,21 +1065,11 @@ impl Workspace {
         if win.has_active_dialog(cx) {
             return;
         }
-        let keys = e.keystroke.modifiers;
         if self.menus.popup.is_none()
-            && keys.alt
-            && !keys.platform
-            && !keys.control
-            && !keys.shift
-            && Item::QuickConnect.available()
-            && matches!(e.keystroke.key.as_str(), "r" | "q")
+            && let Some(item) = Item::connection_shortcut(&e.keystroke)
         {
             self.menus.cancel_alt();
-            if e.keystroke.key == "r" {
-                self.enter_host_dialog(win, cx);
-            } else {
-                self.quick_connect(win, cx);
-            }
+            self.perform(item, win, cx);
             win.prevent_default();
             cx.stop_propagation();
             return;

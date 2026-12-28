@@ -1,7 +1,7 @@
 use super::*;
 
 impl Manager {
-    fn connection_button(&self) -> menus::ConnectionButton {
+    pub(super) fn connection_button(&self) -> menus::ConnectionButton {
         if self.sidebar {
             menus::ConnectionButton::Sidebar
         } else {
@@ -9,9 +9,9 @@ impl Manager {
         }
     }
 
-    pub(super) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_connection_form(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.connection_button()
-            .open(&self.owner, menus::Item::QuickConnect, win, cx);
+            .open(&self.owner, menus::Item::Connect, win, cx);
     }
 
     pub(super) fn enter_host(&mut self, win: &mut Window, cx: &mut Context<Self>) {

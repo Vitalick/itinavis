@@ -3,7 +3,7 @@ use crate::controls::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_ui_components::DropdownMenu;
 
-impl QuickConnect {
+impl ConnectionForm {
     fn select<T: Copy + PartialEq + 'static>(
         id: &'static str,
         current: T,
@@ -41,7 +41,7 @@ impl QuickConnect {
             })
     }
 }
-impl Render for QuickConnect {
+impl Render for ConnectionForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let key = self.key.clone();
         let kinds = [

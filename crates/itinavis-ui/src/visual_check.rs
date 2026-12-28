@@ -770,16 +770,13 @@ async fn server_snapshots(
         .map_err(|e| e.to_string())??;
         for (item, name, control) in [
             (Item::SavedCredentials, "saved-credentials", "access-add"),
-            (Item::QuickConnect, "quick-connect", "quick-protocol"),
+            (Item::Connect, "quick-connect", "quick-protocol"),
             (Item::EnterHost, "enter-host", "enter-host-dialog"),
         ] {
             cx.update_window(window, |_, win, cx| {
                 workspace.update(cx, |w, cx| w.perform(item, win, cx));
                 win.render_frame(cx);
-                if item == Item::EnterHost {
-                    win.input("dev@vm-1.test", cx);
-                }
-                if item == Item::QuickConnect {
+                if item == Item::Connect {
                     win.click("ssh.host", cx);
                     win.input("vm-1.test", cx);
                     win.click("ssh.user", cx);
@@ -1090,10 +1087,11 @@ async fn server_snapshots(
             });
             win.render_frame(cx);
             win.render_frame(cx);
-            let button = win.find("empty-ssh").bounds();
+            let button = win.find("home-quick-connect").bounds();
             let input = win.find("enter-host").bounds();
             assert!(input.right() < button.left());
             assert!((button.center().y - input.center().y).abs() <= px(1.));
+            assert!(button.bottom() < win.find("empty-ssh").bounds().top());
             let scale = win.scale_factor();
             let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
             let top = win.find("empty-servers").bounds();

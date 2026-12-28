@@ -80,11 +80,13 @@ Keep existing command and folder actions, including insertion into the draft. Of
 
 Extend command properties with a function selector, sending a string, description, icon color, tooltip toggle, clear action and inline escape help. Support carriage return, newline, backslash, one-second pause, tab, clipboard contents, Escape and Backspace. Keep existing literal commands, parameters and syntax highlighting intact.
 
-### Quick connect and Enter host
+### Quick connect and connection settings
 
-**CHECKING**
+**DONE**
 
-On the start page put a **Quick connect** button with a lightning icon beside the **Enter host** field and its `Alt+R` hint. Keep the full form in the new tab menu and on `Alt+Q`. The lightning button in the server list and by Search at the top right opens a compact **Enter host** dialog with a title and one field, just like `Alt+R` and **File > Network > Enter host**. The arrow and right-click show both actions with their shortcuts. Keep the server filter separate. Pressing `Enter` fills in the connection form with the host, user and port. Use SSH by default for a bare host. Let the user choose the protocol and connection mode, including terminal and SFTP, before connecting. Offer the port, user, available credentials, authentication and route options, opening in a tab, optional profile saving and showing Quick connect at startup. Keep host verification and credential prompts.
+- On the start page put **Quick connect** above the `user@host:22` field. Pressing `Enter` or clicking the lightning bolt on the right starts the connection immediately. Default to SSH on port 22. Keep host verification and credential prompts.
+- Put the chain button **Connect…** (`Alt+Shift+Q`) on its own row below the field. Fill in the protocol, host, user and port from the address already entered. Wait for confirmation and preserve the original input on cancellation. Offer terminal and SFTP modes, authentication, saved credentials, route options, a new tab or adjacent pane, optional profile saving and opening the form at startup.
+- In the server list and by Search at the top right, the lightning bolt opens the compact **Quick connect** dialog (`Alt+Q`). Show both actions with shortcuts on the down arrow or right-click of the lightning bolt. Keep both in the new tab menu and under **File > Network**. Keep the server filter separate.
 
 ### Remove the tab menu arrow
 
@@ -97,7 +99,7 @@ Remove the arrow button from the tab strip. Keep the tab context menu and provid
 **CHECKING**
 
 - List the keys loaded in the SSH agent by type, comment and fingerprint. Add a key from a file or unload the selected identity without deleting its file. Explain when the agent is unavailable.
-- List saved credentials by title, username and authentication method. Allow adding, editing, changing the password and deleting individual entries. Use them for quick connections. Keep passwords in the system credential store and out of lists and exports.
+- List saved credentials by title, username and authentication method. Allow adding, editing, changing the password and deleting individual entries. Use them in the full connection form. Keep passwords in the system credential store and out of lists and exports.
 - Group keyboard shortcuts, key management and settings transfer in the top menu. Preserve access to existing actions.
 
 - [x] Windows - 0.6.6, the test agent added and unloaded a temporary key. The password rotation test checked Credential Manager, absence of the password in JSON and deletion of the entry.
@@ -127,7 +129,7 @@ Show the same icons in Itinavis menus as on the corresponding buttons for files,
 
 **DONE**
 
-In both list headers place new item, new folder, import and refresh to the left of the gear. Keep the panel pin and close controls. Group clipboard, duplicate or pin, edit and delete buttons on the selection row above each tree. Before Cut, place the Enter host button with its dropdown for servers and Send command for a single command to the active terminal. Keep Find by the filter. Keep the counter and bulk connections next to the selection row. Preserve actions in narrow sidebars.
+In both list headers place new item, new folder, import and refresh to the left of the gear. Keep the panel pin and close controls. Group clipboard, duplicate or pin, edit and delete buttons on the selection row above each tree. Before Cut, place the Quick connect button with its dropdown for servers and Send command for a single command to the active terminal. Keep Find by the filter. Keep the counter and bulk connections next to the selection row. Preserve actions in narrow sidebars.
 
 ## 0.7.0 - Docker in the file manager
 

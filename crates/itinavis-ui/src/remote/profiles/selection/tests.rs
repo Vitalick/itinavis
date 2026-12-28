@@ -243,7 +243,7 @@ async fn quick_connect_split_buttons_open_host_and_share_both_choices(cx: &mut T
         ("quick-connect", "quick-connect-options"),
         ("server-quick", "server-quick-options"),
     ] {
-        for choice in [None, Some("Alt+R"), Some("Alt+Q")] {
+        for choice in [None, Some("Alt+Q"), Some("Alt+Shift+Q")] {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 let a = win.find(main).bounds();
@@ -253,7 +253,7 @@ async fn quick_connect_split_buttons_open_host_and_share_both_choices(cx: &mut T
                     assert!(b.right() <= win.find("search.files").bounds().left());
                 }
                 match choice {
-                    Some("Alt+R") => win.right_click(main, cx),
+                    Some("Alt+Q") => win.right_click(main, cx),
                     Some(_) => win.click(arrow, cx),
                     None => win.click(main, cx),
                 }
@@ -265,8 +265,8 @@ async fn quick_connect_split_buttons_open_host_and_share_both_choices(cx: &mut T
                     win.render_frame(cx);
                     assert!(win.try_find("popup-menu").is_some(), "{main} {key}");
                     let mut menu = win.within("popup-menu");
+                    assert!(menu.find("shortcut-Alt+Shift+Q").visible());
                     assert!(menu.find("shortcut-Alt+Q").visible());
-                    assert!(menu.find("shortcut-Alt+R").visible());
                     menu.click(format!("shortcut-{key}"), cx);
                 })
                 .unwrap();
@@ -275,7 +275,7 @@ async fn quick_connect_split_buttons_open_host_and_share_both_choices(cx: &mut T
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 assert!(win.try_find("popup-menu").is_none());
-                let full = choice == Some("Alt+Q");
+                let full = choice == Some("Alt+Shift+Q");
                 assert_eq!(
                     win.try_find("enter-host-dialog").is_some(),
                     !full,

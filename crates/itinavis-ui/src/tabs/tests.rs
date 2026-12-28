@@ -750,7 +750,13 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
             "{menu:?} {trigger:?}"
         );
         assert!(menu.size.width < win.rem_size() * 19.);
-        assert!(menu.size.height < win.rem_size() * 10.);
+        // The extra row separates address entry from the complete connection form.
+        assert!(menu.size.height < win.rem_size() * 12.);
+        let quick = win.find(("ssh.sidebar.quick_connect", 0usize));
+        let connect = win.find(("ssh.quick.connect", 0usize));
+        assert!(quick.visible() && connect.visible());
+        assert!(quick.bounds().bottom() <= connect.bounds().top());
+        assert!(win.find(("ssh.sidebar.servers", 0usize)).visible());
         assert!(win.find(("tabs.new_tab.files", 0usize)).visible());
         assert!(win.find(("tabs.new_tab.shell", 0usize)).visible());
         assert!(win.try_find(("tabs.new_tab.sftp", 0usize)).is_none());

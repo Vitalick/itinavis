@@ -55,7 +55,7 @@ async fn quick_connect_raw_tcp_keeps_the_restored_local_tab(cx: &mut TestAppCont
                     emulation: Default::default(),
                     missing: false,
                 });
-                w.quick_connect_at(w.active, None, &address, win, cx);
+                w.connection_form_at(w.active, None, &address, win, cx);
                 w.active
             })
         })
@@ -81,7 +81,90 @@ async fn quick_connect_raw_tcp_keeps_the_restored_local_tab(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-async fn quick_connect_reuses_credentials_and_only_queues_after_review(cx: &mut TestAppContext) {
+async fn both_connection_actions_keep_the_split_requested_by_the_tab_menu(cx: &mut TestAppContext) {
+    use super::{Destination, SplitAxis};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1260.), px(860.)));
+    cx.run_until_parked();
+    for (action, axis) in [
+        ("ssh.sidebar.quick_connect", SplitAxis::Columns),
+        ("ssh.quick.connect", SplitAxis::Rows),
+    ] {
+        let anchor = cx
+            .update_window(window, |_, win, cx| {
+                workspace.update(cx, |w, cx| {
+                    w.connecting = true;
+                    w.choose_tab(w.active, Some(axis), win, cx);
+                    w.active
+                })
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click((action, anchor), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if action == "ssh.sidebar.quick_connect" {
+                assert!(win.find("enter-host-dialog").visible());
+                win.input("dev@vm.test", cx);
+                win.press("enter", cx);
+            } else {
+                assert!(win.find("quick-protocol").visible());
+                win.input("vm.test", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if action == "ssh.sidebar.quick_connect" {
+                assert!(win.try_find("quick-protocol").is_none());
+            } else {
+                assert!(workspace.read(cx).server_queue.is_empty());
+                assert!(win.try_find("quick-tab").is_none());
+                win.click("ok", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        workspace.update(cx, |w, _| {
+            let request = w.server_queue.pop_front().unwrap();
+            assert_eq!(request.anchor, anchor);
+            assert!(request.target == Destination::Split(axis));
+            assert_eq!(request.options.host, "vm.test");
+            assert_eq!(request.options.port, 22);
+            if action == "ssh.sidebar.quick_connect" {
+                assert_eq!(request.options.user, "dev");
+                assert_eq!(request.prefs.mode, Some(Mode::Terminal));
+                assert!(request.profile.is_none());
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+async fn quick_connect_queues_directly_while_the_form_waits_for_confirmation(
+    cx: &mut TestAppContext,
+) {
     crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
@@ -134,6 +217,15 @@ async fn quick_connect_reuses_credentials_and_only_queues_after_review(cx: &mut 
         assert!(win.try_find("enter-host-dialog").is_none());
         win.press("alt-r", cx);
         win.render_frame(cx);
+        assert!(win.try_find("enter-host-dialog").is_none());
+        assert!(win.try_find("quick-protocol").is_none());
+        win.press("alt-shift-q", cx);
+        win.render_frame(cx);
+        assert!(win.find("quick-protocol").visible());
+        win.press("escape", cx);
+        win.render_frame(cx);
+        win.press("alt-q", cx);
+        win.render_frame(cx);
         assert!(win.find("enter-host-dialog").visible());
         assert!(win.try_find("quick-protocol").is_none());
         win.input("sftp://host.test:2022", cx);
@@ -142,6 +234,16 @@ async fn quick_connect_reuses_credentials_and_only_queues_after_review(cx: &mut 
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("quick-protocol").is_none());
+        w.update(cx, |w, cx| {
+            let req = w.server_queue.pop_front().unwrap();
+            assert_eq!(req.options.host, "host.test");
+            assert_eq!(req.options.port, 2022);
+            assert_eq!(req.prefs.mode, Some(Mode::Files));
+            assert!(req.profile.is_none());
+            w.connection_form_at(w.active, None, "sftp://host.test:2022", win, cx);
+        });
         win.render_frame(cx);
         assert!(w.read(cx).server_queue.is_empty());
         assert_eq!(win.find("ssh.host").value(), Some("host.test"));

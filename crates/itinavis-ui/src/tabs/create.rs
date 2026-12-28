@@ -12,7 +12,8 @@ pub(crate) enum Content {
     Stream,
     Sftp,
     Ssh,
-    QuickConnect,
+    EnterHost,
+    Connect,
     Servers,
 }
 
@@ -212,7 +213,7 @@ impl Workspace {
         let files = enabled(Plugin::Files);
         let local = enabled(Plugin::LocalTerminal);
         let servers = menus::Item::Servers.available();
-        // Keep the normal four-item popup compact. Without a file browser,
+        // Keep the standard popup compact. Without a file browser,
         // direct serial/TCP sessions must remain reachable from the plus.
         let stream = !files && menus::Item::Stream.available();
         let channels = !self.locked(id, cx)
@@ -245,12 +246,13 @@ impl Workspace {
         if channels && remote::ssh_terminal_available(enabled) {
             choices.push(Some((Content::Ssh, "tabs.new_tab.ssh", Icon::Terminal)));
         }
-        if menus::Item::QuickConnect.available() {
+        if menus::Item::EnterHost.available() {
             choices.push(Some((
-                Content::QuickConnect,
+                Content::EnterHost,
                 "ssh.sidebar.quick_connect",
                 Icon::Zap,
             )));
+            choices.push(Some((Content::Connect, "ssh.quick.connect", Icon::Link)));
         }
         if servers {
             choices.push(Some((
@@ -273,7 +275,8 @@ impl Workspace {
         match what {
             Content::LocalShell => self.new_local_shell(id, split, win, cx),
             Content::Stream => self.stream_dialog_at(id, split, win, cx),
-            Content::QuickConnect => self.quick_connect_at(id, split, "", win, cx),
+            Content::EnterHost => self.enter_host_at(id, split, win, cx),
+            Content::Connect => self.connection_form_at(id, split, "", win, cx),
             Content::Servers => self.choose_server_at(id, split, win, cx),
             Content::Sftp | Content::Ssh => {
                 self.open_channel(id, matches!(what, Content::Ssh), split, win, cx)

@@ -1134,13 +1134,19 @@ impl Manager {
             .on_key_down(cx.listener(|m, e: &KeyDownEvent, win, cx| {
                 let mods = e.keystroke.modifiers;
                 let primary = mods.control || mods.platform;
+                if m.server_context.rename.is_some() {
+                    return;
+                }
+                if let Some(item) = menus::Item::connection_shortcut(&e.keystroke) {
+                    m.connection_button().open(&m.owner, item, win, cx);
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 match e.keystroke.key.as_str() {
-                    _ if m.server_context.rename.is_some() => return,
                     "f" if primary && !mods.shift && !mods.alt => m.find_dialog(win, cx),
                     "f3" if mods == Modifiers::default() => m.find_next(win, cx),
                     "f5" if primary && !mods.shift && !mods.alt => m.refresh_profiles(win, cx),
-                    "r" if mods.alt && !primary && !mods.shift => m.enter_host(win, cx),
-                    "q" if mods.alt && !primary && !mods.shift => m.quick_connect(win, cx),
                     _ if m.search.focus_handle(cx).is_focused(win) => {
                         return;
                     }

@@ -28,7 +28,7 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
     assert!(!Item::New.available_with(|_| false));
     let files_only = |p| matches!(p, Plugin::Ssh | Plugin::Sftp | Plugin::Files);
     assert!(Item::Session.available_with(files_only));
-    assert!(Item::QuickConnect.available_with(files_only));
+    assert!(Item::Connect.available_with(files_only));
     assert!(Item::EnterHost.available_with(files_only));
     assert!(!Item::EnterHost.available_with(files));
     assert!(!Item::Session.available_with(|p| p == Plugin::Ssh));
@@ -46,7 +46,7 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
         let only = |p| p == plugin || p == Plugin::Terminal;
         assert!(Item::Servers.available_with(only));
         assert!(Item::New.available_with(only));
-        for item in [Item::QuickConnect, Item::EnterHost] {
+        for item in [Item::Connect, Item::EnterHost] {
             assert_eq!(
                 item.available_with(only),
                 matches!(plugin, Plugin::Ssh | Plugin::Sftp)
@@ -59,6 +59,20 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
         assert!(Item::Rows.available_with(|p| p == plugin));
         assert!(!Item::Servers.available_with(|p| p == plugin));
     }
+}
+
+#[test]
+fn connection_menu_distinguishes_the_host_field_from_the_full_form() {
+    use super::bars::toolbar_icon;
+    use crate::assets::IconName;
+    assert_eq!(Item::EnterHost.default_key(), "Alt+Q");
+    assert_eq!(Item::EnterHost.label(), "ssh.sidebar.quick_connect");
+    assert!(matches!(toolbar_icon(Item::EnterHost), IconName::Zap));
+    assert_eq!(Item::Connect.default_key(), "Alt+Shift+Q");
+    assert_eq!(Item::Connect.label(), "ssh.quick.connect");
+    assert!(matches!(toolbar_icon(Item::Connect), IconName::Link));
+    let old: Item = serde_json::from_str(r#""quick_connect""#).unwrap();
+    assert_eq!(old, Item::Connect);
 }
 
 #[test]

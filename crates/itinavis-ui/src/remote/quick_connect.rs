@@ -1,8 +1,11 @@
 //! Quick connect is shared by the toolbar, new tab menu and server sidebar.
 use super::*;
 use access::{Account, Method};
+use gpui_kit::component::Icon;
 use itinavis_local::transport::{Endpoint, LineEnding, Profile as Stream, Protocol};
 mod form;
+
+const HOST_EXAMPLE: &str = "user@host:22";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -109,7 +112,59 @@ fn parse_address(raw: &str) -> Result<Address, &'static str> {
     })
 }
 
-struct QuickConnect {
+fn ssh_profile(
+    host: String,
+    port: u16,
+    mode: Mode,
+    user: String,
+    key: String,
+    method: Method,
+) -> Result<catalog::Profile, &'static str> {
+    let user = if user.is_empty() {
+        profiles::system_user()
+    } else {
+        user
+    };
+    validate_ssh_defaults(&user, &key)?;
+    let profile = catalog::Profile {
+        storage: None,
+        id: 0,
+        name: String::new(),
+        group: String::new(),
+        favorite: false,
+        host,
+        port,
+        user,
+        private_key: key,
+        agent: method.source(),
+        prefs: Preferences {
+            mode: Some(mode),
+            ..Default::default()
+        },
+    };
+    profile.validate()?;
+    Ok(profile)
+}
+
+fn stream_profile(kind: Kind, host: String, port: u16) -> Stream {
+    let protocol = match kind {
+        Kind::Telnet => Protocol::Telnet,
+        Kind::Tls => Protocol::TelnetTls,
+        Kind::Raw => Protocol::Raw,
+        Kind::Ssh(_) => unreachable!("SSH uses the server queue"),
+    };
+    Stream {
+        endpoint: Endpoint::Tcp {
+            protocol,
+            host,
+            port,
+        },
+        emulation: Emulation::default(),
+        line_ending: LineEnding::CrLf,
+    }
+}
+
+struct ConnectionForm {
     anchor: PaneId,
     split: Option<SplitAxis>,
     kind: Kind,
@@ -130,7 +185,7 @@ struct QuickConnect {
 
 impl Workspace {
     pub(crate) fn enter_host_input(win: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        let input = cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.quick.enter")));
+        let input = cx.new(|cx| InputState::new(win, cx).placeholder(HOST_EXAMPLE));
         cx.subscribe_in(&input, win, |w, input, event, win, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
                 && !input.read(cx).value().trim().is_empty()
@@ -142,15 +197,79 @@ impl Workspace {
         input
     }
 
-    pub(crate) fn quick_connect_from_home(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn connect_from_home(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let address = self.enter_host.read(cx).value().trim().to_owned();
+        self.connection_form_at(self.active, None, &address, win, cx);
+    }
+
+    fn quick_connect_from_home(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let address = self.enter_host.read(cx).value().trim().to_owned();
+        if address.is_empty() {
+            self.enter_host.update(cx, |input, cx| input.focus(win, cx));
+            return;
+        }
         self.enter_host
-            .update(cx, |field, cx| field.set_value("", win, cx));
+            .update(cx, |input, cx| input.set_value("", win, cx));
         self.quick_connect_at(self.active, None, &address, win, cx);
     }
 
+    fn quick_connect_at(
+        &mut self,
+        anchor: PaneId,
+        split: Option<SplitAxis>,
+        address: &str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Leave incomplete or unavailable destinations for the user to correct.
+        // Never silently change the protocol or reuse a saved account.
+        let Ok(Address {
+            host,
+            user,
+            port,
+            kind,
+        }) = parse_address(address)
+        else {
+            return self.connection_form_at(anchor, split, address, win, cx);
+        };
+        if !kind.available() || port == 0 {
+            return self.connection_form_at(anchor, split, address, win, cx);
+        }
+        match kind {
+            Kind::Ssh(mode) => {
+                let Ok(profile) = ssh_profile(host, port, mode, user, String::new(), Method::Auto)
+                else {
+                    return self.connection_form_at(anchor, split, address, win, cx);
+                };
+                let mut request =
+                    Request::from_profile(&profile, &catalog::Catalog::default(), anchor);
+                if let Some(axis) = split {
+                    request.target = Destination::Split(axis);
+                }
+                self.queue_connections(vec![request], win, cx);
+            }
+            other => self.open_stream(
+                anchor,
+                stream_profile(other, host, port),
+                crate::terminal::StreamTarget::New(split),
+                win,
+                cx,
+            ),
+        }
+    }
+
     pub(crate) fn enter_host_dialog(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(win, cx).placeholder("user@host:22"));
+        self.enter_host_at(self.active, None, win, cx);
+    }
+
+    pub(crate) fn enter_host_at(
+        &mut self,
+        anchor: PaneId,
+        split: Option<SplitAxis>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| InputState::new(win, cx).placeholder(HOST_EXAMPLE));
         let field = input.clone();
         let owner = cx.weak_entity();
         win.open_dialog(cx, move |dialog, _, _| {
@@ -158,7 +277,7 @@ impl Workspace {
             let owner = owner.clone();
             dialog
                 .width(px(400.))
-                .title(label("ssh.quick.enter"))
+                .title(Self::quick_connect_title())
                 .min_h_0()
                 .close_button(false)
                 .child(
@@ -172,11 +291,14 @@ impl Workspace {
                     if address.is_empty() {
                         return false;
                     }
-                    // Restore the previous focus before opening the connection settings.
+                    // Close the address dialog before creating a tab or prompting for login.
                     let owner = owner.clone();
                     win.defer(cx, move |win, cx| {
                         let _ = owner.update(cx, |w, cx| {
-                            w.quick_connect_at(w.active, None, &address, win, cx)
+                            if w.files.is_empty() {
+                                win.focus(&w.focus, cx);
+                            }
+                            w.quick_connect_at(anchor, split, &address, win, cx)
                         });
                     });
                     true
@@ -185,54 +307,101 @@ impl Workspace {
         input.update(cx, |field, cx| field.focus(win, cx));
     }
 
-    pub(crate) fn home_host_row(&self, cx: &Context<Self>) -> Div {
-        let button = Button::new("empty-ssh")
-            .occlude()
-            .small()
-            .compact()
-            .h_8()
-            .flex_shrink_0()
-            .label(label("ssh.quick.quick"))
-            .icon(assets::IconName::Zap)
-            .accessibility_label(label("ssh.quick.quick"))
-            .tooltip(format!(
-                "{}  {}",
-                label("ssh.quick.quick"),
-                itinavis::shortcut("Alt+Q")
-            ))
-            .on_click(cx.listener(|w, _, win, cx| w.quick_connect_from_home(win, cx)));
+    fn quick_connect_title() -> Div {
         div()
             .flex()
-            .w_full()
             .items_center()
-            .gap_2()
-            .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&self.enter_host)
-                        .id("enter-host")
-                        .aria_label(label("ssh.quick.enter"))
-                        .suffix(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(itinavis::shortcut("Alt+R")),
-                        )
-                        .cleanable(true),
-                ),
-            )
-            .child(button)
+            .gap_1()
+            .child(Icon::new(assets::IconName::Zap).small())
+            .child(label("ssh.sidebar.quick_connect"))
     }
 
-    pub(crate) fn quick_at_startup() -> bool {
+    pub(crate) fn home_host_row(&self, cx: &Context<Self>) -> Div {
+        let hint = |item: menus::Item| {
+            div()
+                .text_xs()
+                .px_1p5()
+                .rounded_sm()
+                .border_1()
+                .border_color(cx.theme().border.opacity(0.58))
+                .bg(cx.theme().button_active.opacity(0.68))
+                .child(itinavis::shortcut(item.default_key()))
+        };
+        let address = Input::new(&self.enter_host)
+            .id("enter-host")
+            .aria_label(label("ssh.quick.enter"))
+            .cleanable(true);
+        let quick = Button::new("home-quick-connect")
+            .occlude()
+            .h_8()
+            .w_8()
+            .flex_shrink_0()
+            .icon(assets::IconName::Zap)
+            .accessibility_label(label("ssh.sidebar.quick_connect"))
+            .tooltip(format!("{}  Enter", label("ssh.sidebar.quick_connect")))
+            .on_click(cx.listener(|w, _, win, cx| w.quick_connect_from_home(win, cx)));
+        let settings = Button::new("empty-ssh")
+            .occlude()
+            .w_full()
+            .h_9()
+            .icon(assets::IconName::Link)
+            .accessibility_label(label("ssh.quick.connect"))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .child(label("ssh.quick.connect")),
+            )
+            .child(hint(menus::Item::Connect))
+            .on_click(cx.listener(|w, _, win, cx| w.connect_from_home(win, cx)));
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("quick-connect-title")
+                            .test_support()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_sm()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(label("ssh.sidebar.quick_connect")),
+                            )
+                            .child(hint(menus::Item::EnterHost)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(div().flex_1().min_w_0().child(address))
+                            .child(quick),
+                    ),
+            )
+            .child(settings)
+    }
+
+    pub(crate) fn connection_form_at_startup() -> bool {
         settings::config_file("quick-connect.json")
             .and_then(|path| settings::read_json(&path))
             .unwrap_or(false)
     }
 
-    pub(crate) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.quick_connect_at(self.active, None, "", win, cx);
+    pub(crate) fn open_connection_form(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.connection_form_at(self.active, None, "", win, cx);
     }
-    pub(crate) fn quick_connect_at(
+    pub(crate) fn connection_form_at(
         &mut self,
         anchor: PaneId,
         split: Option<SplitAxis>,
@@ -240,7 +409,7 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !menus::Item::QuickConnect.available() {
+        if !menus::Item::Connect.available() {
             self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
@@ -284,7 +453,7 @@ impl Workspace {
             .and_then(|s| s.session.as_ref())
             .filter(|s| s.has_ssh_transport() && !s.disconnected() && !self.locked(anchor, cx))
             .map(Arc::downgrade);
-        let form = cx.new(|cx| QuickConnect {
+        let form = cx.new(|cx| ConnectionForm {
             anchor,
             split,
             kind,
@@ -309,7 +478,7 @@ impl Workspace {
             account: None,
             save: false,
             tab: true,
-            startup: Self::quick_at_startup(),
+            startup: Self::connection_form_at_startup(),
             error: error.or_else(|| accounts.as_ref().err().copied()),
             accounts: accounts.unwrap_or_default(),
         });
@@ -318,7 +487,14 @@ impl Workspace {
             let (owner, form) = (owner.clone(), form.clone());
             d.confirm()
                 .width(px(565.))
-                .title(label("ssh.sidebar.quick_connect"))
+                .title(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(Icon::new(assets::IconName::Link).small())
+                        .child(label("ssh.quick.title")),
+                )
                 .footer(buttons("ssh.login"))
                 .child(form.clone())
                 .on_ok(move |_, win, cx| {
@@ -339,7 +515,7 @@ impl Workspace {
     }
 }
 
-impl QuickConnect {
+impl ConnectionForm {
     fn submit(
         &self,
         w: &mut Workspace,
@@ -364,20 +540,7 @@ impl QuickConnect {
         let mode = match self.kind {
             Kind::Ssh(mode) => mode,
             other => {
-                let protocol = match other {
-                    Kind::Telnet => Protocol::Telnet,
-                    Kind::Tls => Protocol::TelnetTls,
-                    _ => Protocol::Raw,
-                };
-                let profile = Stream {
-                    endpoint: Endpoint::Tcp {
-                        protocol,
-                        host,
-                        port,
-                    },
-                    emulation: Emulation::default(),
-                    line_ending: LineEnding::CrLf,
-                };
+                let profile = stream_profile(other, host, port);
                 win.defer(cx, move |win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         w.open_stream(
@@ -428,35 +591,9 @@ impl QuickConnect {
             } else {
                 String::new()
             };
-            (
-                if user.is_empty() {
-                    profiles::system_user()
-                } else {
-                    user
-                },
-                key,
-                self.method,
-                Default::default(),
-            )
+            (user, key, self.method, Default::default())
         };
-        validate_ssh_defaults(&user, &key)?;
-        let mut profile = catalog::Profile {
-            storage: None,
-            id: 0,
-            name: String::new(),
-            group: String::new(),
-            favorite: false,
-            host,
-            port,
-            user,
-            private_key: key,
-            agent: method.source(),
-            prefs: Preferences {
-                mode: Some(mode),
-                ..Default::default()
-            },
-        };
-        profile.validate()?;
+        let mut profile = ssh_profile(host, port, mode, user, key, method)?;
         let target = match split {
             Some(axis) => Destination::Split(axis),
             None if !self.tab => Destination::Neighbor,

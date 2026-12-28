@@ -209,7 +209,7 @@ async fn file_picker_replaces_the_login_only_after_a_private_key_is_chosen(
         workspace.update(cx, |w, cx| {
             // Hold the queue to inspect the request without opening a socket.
             w.connecting = true;
-            w.quick_connect(win, cx);
+            w.open_connection_form(win, cx);
         });
     })
     .unwrap();

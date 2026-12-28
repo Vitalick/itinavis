@@ -197,6 +197,12 @@ impl Workspace {
                 if win.has_active_dialog(cx) {
                     return;
                 }
+                if let Some(item) = Item::connection_shortcut(key) {
+                    w.perform(item, win, cx);
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 let command = m.platform && cx.platform_info().is_mac() && !m.control;
                 let new_window = command && key.key == "n" && !m.shift && !m.alt;
                 match (
@@ -214,12 +220,6 @@ impl Workspace {
                         w.toggle_transfers(cx)
                     }
                     (",", true, false, false, false) => w.preferences(win, cx),
-                    ("r", false, false, true, false) if Item::EnterHost.available() => {
-                        w.enter_host_dialog(win, cx)
-                    }
-                    ("q", false, false, true, false) if Item::QuickConnect.available() => {
-                        w.quick_connect_from_home(win, cx)
-                    }
                     ("o", true, false, false, false) if Start::Files.available() => {
                         w.pick_start_folder(win, cx)
                     }
@@ -311,7 +311,7 @@ impl Workspace {
                                 .filter(|action| action.available())
                                 .map(&button),
                             )
-                            .when(Item::QuickConnect.available(), |d| {
+                            .when(Item::Connect.available(), |d| {
                                 d.child(self.home_host_row(cx))
                             })
                             .when(Start::Stream.available(), |d| {
@@ -389,7 +389,7 @@ mod tests {
                 ("empty-files", enabled(Plugin::Files)),
                 ("empty-computer", enabled(Plugin::Files)),
                 ("empty-terminal", enabled(Plugin::LocalTerminal)),
-                ("empty-ssh", Item::QuickConnect.available()),
+                ("empty-ssh", Item::Connect.available()),
                 ("empty-servers", Item::Servers.available()),
                 ("empty-stream", Item::Stream.available()),
                 ("operations", enabled(Plugin::Transfers)),

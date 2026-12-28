@@ -224,7 +224,7 @@ Plain text mode inserts `$1` literally. Leave the replacement empty to delete ma
 
 For a jump host, select an active SSH tab and open the server list. Click **+** or right-click a saved server and choose **Edit profile**. In the account settings for the next connection, check **Use this SSH connection as a jump host for this login**. Itinavis verifies each server separately. The route applies to this login only.
 
-Use **Choose key file** in a profile or quick connection to browse for a private SSH key. You can also use a password, a key agent or server prompts. Check the endpoint and fingerprint before answering a challenge. For a saved password or manual access keys, explicitly choose the master password vault or Windows Credential Manager. The vault is bound to the profile and endpoint. Unlock it when needed, clear fields to lock, and use **Forget** before deleting a profile. Back up encrypted files with their profile. A lost master password cannot be recovered.
+Use **Choose key file** in a profile or the **Connect** dialog (`Alt+Shift+Q`) to browse for a private SSH key. You can also use a password, a key agent or server prompts. Check the endpoint and fingerprint before answering a challenge. For a saved password or manual access keys, explicitly choose the master password vault or Windows Credential Manager. The vault is bound to the profile and endpoint. Unlock it when needed, clear fields to lock, and use **Forget** before deleting a profile. Back up encrypted files with their profile. A lost master password cannot be recovered.
 
 To migrate a previous profile tree, open **View > Settings > Import settings** and choose **Import sessions.toml…**, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
 
@@ -1166,31 +1166,37 @@ The terminal tab shows the connection name, such as **develop**. File tabs inclu
 
 Enable the plugin for the protocol you need and get the address and sign-in details from the server administrator.
 
-1. On the start page, type the address into **Enter host**. To go straight to the full form, use the **Quick connect** button with the lightning icon beside the field or press `Alt+Q`.
+1. On the start page, find **Quick connect** above the `user@host:22` field. With tabs open, press `Alt+Q` or click the lightning bolt next to Search at the top right or in the server list. The field above the server list filters the list.
 
-   ![Host field and Quick connect on the start page](images/home-host-en.png)
+   ![Quick connect field and separate Connect button on the start page](images/home-host-en.png)
 
-   With tabs open, click the lightning button next to Search at the top right or in the server list. This opens **Enter host** (`Alt+R`). You can also choose **File > Network > Enter host**. Click the down arrow or right-click the lightning button for a menu with both actions. The field above the server list filters the list.
+2. Enter an address such as `dev@host.example:2222` without a password. A bare host uses SSH on port 22. For files, use `sftp://dev@host.example`. Press `Enter` or click the lightning bolt to the right of the field on the start page. This starts the connection immediately without saving a profile. In the compact dialog, press `Esc` to cancel before connecting.
+
+   ![Quick connect dialog opened with Alt+Q](images/enter-host-en.png)
+
+3. Verify the host fingerprint before accepting it and complete sign-in. Check the address in the opened terminal or file pane.
+
+**Connect with additional settings**
+
+1. Click the chain button **Connect…** below the address field or press `Alt+Shift+Q`. If you typed an address on the start page, the form fills in the server, username and port. You can still change them before connecting.
+
+   In either toolbar, click the arrow or right-click the lightning bolt to see both actions and their shortcuts. Both are also available under **File > Network** and the **+** new tab button.
 
    ![Both connection actions beside Search](images/connection-menu-en.png)
 
-   Type an address such as `dev@vm-1.test` or `dev@host.example:2222` without a password and press `Enter` to fill in the connection form. Press `Esc` to dismiss the dialog without connecting.
-
-   ![Enter host window opened with Alt+R](images/enter-host-en.png)
-
 2. Check **Protocol**, **Server** and **Port**. An address without a scheme uses SSH. For files choose **SFTP** or enter `sftp://dev@host.example`. Choose **SSH terminal and SFTP** to open both. The protocol list depends on the enabled plugins.
-3. For SSH, enter your username and choose **Authentication** or select **Saved credentials**. With an active SSH connection you can use it as a jump host for this login. Choose **New tab** or **Adjacent pane** under **Destination**. Enable **Save server** to keep the profile or **Show quick connect at startup** to open the form next time.
+3. For SSH, enter your username and choose **Authentication** or select **Saved credentials**. With an active SSH connection you can use it as a jump host for this login. Choose **New tab** or **Adjacent pane** under **Destination**. Enable **Save server** to keep the profile or **Show the connection dialog at startup** to open the form next time.
 4. Choose **Connect**. Verify the host fingerprint before accepting it. Check the address in the opened terminal or file pane. Saving a profile keeps connection settings and leaves the password in its separate store.
 
-![SSH quick connection settings](images/quick-connect-en.png)
+![SSH connection form](images/quick-connect-en.png)
 
 [↑ Tasks](#tasks)
 
 ### Manage SSH keys and credentials
 
 1. With the SSH plugin and a running OpenSSH agent, open **Tools > Manage agent keys…**. Choose **Add…**, select your private key file and enter its passphrase if required. Check the type, comment and fingerprint in the list. To stop using a key, select it, choose **Unload** and confirm. Its file stays on disk.
-2. Open **Tools > Manage saved credentials… > Add…**. Enter a unique **Title**, **Username** and **Authentication** method. Select a key file if needed. Saving a password requires Windows Credential Manager. Choose **Save**, then look for the entry under **Saved credentials** in **Quick connect**.
-3. Select an entry to **Edit** it or use **Change password…** to replace the saved password after changing it on the server. **Remove** asks for confirmation. Verify that the entry no longer appears in a new quick connection.
+2. Open **Tools > Manage saved credentials… > Add…**. Enter a unique **Title**, **Username** and **Authentication** method. Select a key file if needed. Saving a password requires Windows Credential Manager. Choose **Save**, then look for the entry under **Saved credentials** in the **Connect** dialog.
+3. Select an entry to **Edit** it or use **Change password…** to replace the saved password after changing it on the server. **Remove** asks for confirmation. Verify that the entry no longer appears when you reopen the connection dialog.
 
 ![Build credential using the OpenSSH agent](images/saved-credentials-en.png)
 
@@ -1234,7 +1240,7 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 Both lists have four buttons to the left of the gear in the header. The plus creates an item, the folder with a plus creates a folder, the arrow entering a file opens **Import** for servers or **Open TOML** for commands, and the circular arrows refresh the list. The gear in **Server list** opens **Manage**. The pin keeps the panel open. The magnifier next to the server filter opens **Find…** (`Ctrl+F`).
 
-The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the lightning bolt to the left of the scissors opens **Enter host** (`Alt+R`). Use the arrow beside it for **Quick connect** (`Alt+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
+The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the lightning bolt to the left of the scissors opens **Quick connect** (`Alt+Q`). Use the arrow beside it for **Connect…** (`Alt+Shift+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
 
 1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
 2. The count above the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil next to the trash button opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
@@ -1336,7 +1342,7 @@ An SSH or SFTP session signed in directly as `root` has a red **ROOT** badge. To
 
 Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 
-`ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents stay out of this file. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
+`ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents stay out of this file. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Without a saved profile, bookmarks last only for the session.
 
 [↑ Tasks](#tasks)
 

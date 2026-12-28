@@ -64,10 +64,12 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
         cx.run_until_parked();
         for action in [
             None,
-            Some("alt-r"),
             Some("alt-q"),
+            Some("alt-shift-q"),
             Some("inline"),
+            Some("lightning"),
             Some("button"),
+            Some("reuse"),
         ] {
             if secondary && action.is_none() {
                 continue;
@@ -78,25 +80,40 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
                 assert!(workspace.read(cx).files.is_empty());
                 assert_eq!(workspace.read(cx).start_page.is_some(), !secondary);
                 assert!(win.try_find("ssh.host").is_none());
-                assert!(win.find("enter-host").visible());
+                let input = win.find("enter-host");
+                assert!(input.visible());
+                let bolt = win.find("home-quick-connect").bounds();
+                assert!(win.find("quick-connect-title").bounds().bottom() <= input.bounds().top());
+                assert!(input.bounds().right() <= bolt.left());
+                assert!(bolt.bottom() <= win.find("empty-ssh").bounds().top());
+                workspace.update(cx, |w, _| w.connecting = true);
                 assert!(win.find("empty-ssh").visible());
+                assert_eq!(
+                    win.find("empty-ssh").label(),
+                    Some(itinavis::label("ssh.quick.connect").as_str())
+                );
                 match action {
-                    Some("inline" | "button") => {
+                    Some("inline" | "lightning" | "button") => {
                         win.click("enter-host", cx);
-                        win.input("dev@vm.test", cx);
-                        if action == Some("button") {
-                            win.click("empty-ssh", cx);
-                        } else {
-                            win.press("enter", cx);
+                        win.input("dev@vm.test:2222", cx);
+                        match action {
+                            Some("button") => win.click("empty-ssh", cx),
+                            Some("lightning") => win.click("home-quick-connect", cx),
+                            _ => win.press("enter", cx),
                         }
                     }
-                    Some("alt-r") => {
-                        win.press("alt-r", cx);
+                    Some("alt-q") => {
+                        win.press("alt-q", cx);
                         win.render_frame(cx);
                         assert!(win.find("enter-host-dialog").visible());
                         assert!(win.try_find("ssh.host").is_none());
                         win.input("dev@vm.test", cx);
                         win.press("enter", cx);
+                    }
+                    Some("reuse") => {
+                        assert_eq!(win.find("enter-host").value(), Some("dev@vm.test:2222"));
+                        win.click("enter-host", cx);
+                        win.press("alt-shift-q", cx);
                     }
                     Some(key) => win.press(key, cx),
                     None => workspace.update(cx, |w, cx| w.startup(win, cx)),
@@ -106,15 +123,27 @@ async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppC
             cx.run_until_parked();
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
+                if matches!(action, Some("inline" | "lightning" | "alt-q")) {
+                    assert!(win.try_find("ssh.host").is_none());
+                    assert!(win.try_find("enter-host-dialog").is_none());
+                    workspace.update(cx, |w, _| {
+                        assert_eq!(w.server_queue.len(), 1);
+                        w.server_queue.clear();
+                    });
+                    return;
+                }
+                assert!(workspace.read(cx).server_queue.is_empty());
                 assert!(
                     win.try_find("ssh.host")
                         .is_some_and(|field| field.visible()),
-                    "{secondary} {action:?}"
+                    "{secondary} {action:?} focused={} notice={:?}",
+                    workspace.read(cx).focus.contains_focused(win, cx),
+                    workspace.read(cx).notice
                 );
-                if matches!(action, Some("inline" | "button" | "alt-r")) {
+                if matches!(action, Some("button" | "reuse")) {
                     assert_eq!(win.find("ssh.user").value(), Some("dev"));
                     assert_eq!(win.find("ssh.host").value(), Some("vm.test"));
-                    assert_eq!(win.find("ssh.port").value(), Some("22"));
+                    assert_eq!(win.find("ssh.port").value(), Some("2222"));
                 }
                 win.click("cancel", cx);
             })

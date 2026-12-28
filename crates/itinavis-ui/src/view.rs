@@ -142,8 +142,8 @@ impl Workspace {
         }
         if self.settings.ask_at_start && !self.files.is_empty() {
             self.environment_dialog(Purpose::FirstRun, win, cx);
-        } else if Self::quick_at_startup() && menus::Item::QuickConnect.available() {
-            self.quick_connect(win, cx);
+        } else if Self::connection_form_at_startup() && menus::Item::Connect.available() {
+            self.open_connection_form(win, cx);
         } else if !self.files.is_empty() && !self.restored {
             if let Some(id) = self.settings.startup_profile {
                 self.open_saved_profile(id, win, cx);

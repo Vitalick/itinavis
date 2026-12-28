@@ -69,16 +69,23 @@ impl Manager {
         cx: &App,
     ) -> PopupMenu {
         let menu = Self::paste_item(menu, owner, group, disabled, cx);
-        let quick = owner.clone();
-        let menu = menu.when(SshChannels::current().any(), |menu| {
-            menu.item(
-                PopupMenuItem::new(label("ssh.sidebar.quick_connect"))
-                    .icon(assets::IconName::Zap)
-                    .on_click(move |_, win, cx| {
-                        let _ = quick.update(cx, |m, cx| m.quick_connect(win, cx));
-                    }),
-            )
-        });
+        let menu =
+            menu.when(menus::Item::EnterHost.available(), |menu| {
+                let quick = owner.clone();
+                let connect = owner.clone();
+                menu.item(menus::Item::EnterHost.connection_menu_item().on_click(
+                    move |_, win, cx| {
+                        let _ = quick.update(cx, |m, cx| m.enter_host(win, cx));
+                    },
+                ))
+                .item(
+                    menus::Item::Connect
+                        .connection_menu_item()
+                        .on_click(move |_, win, cx| {
+                            let _ = connect.update(cx, |m, cx| m.open_connection_form(win, cx));
+                        }),
+                )
+            });
         let add = owner.clone();
         let create = owner.clone();
         let group = group.to_owned();

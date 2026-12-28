@@ -3,6 +3,30 @@ use super::*;
 use gpui_kit::component::menu::ContextMenuExt;
 use itinavis_ui_components::DropdownMenu;
 
+impl Item {
+    pub(crate) fn connection_shortcut(key: &Keystroke) -> Option<Self> {
+        let modifiers = key.modifiers;
+        if !modifiers.alt
+            || modifiers.control
+            || modifiers.platform
+            || !key.key.eq_ignore_ascii_case("q")
+        {
+            return None;
+        }
+        let item = if modifiers.shift {
+            Self::Connect
+        } else {
+            Self::EnterHost
+        };
+        item.available().then_some(item)
+    }
+
+    pub(crate) fn connection_menu_item(self) -> PopupMenuItem {
+        itinavis_files_ui::menu_item(label(self.label()), self.default_key(), None)
+            .icon(bars::toolbar_icon(self))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum ConnectionButton {
     Window,
@@ -32,11 +56,10 @@ impl ConnectionButton {
     }
 
     fn choices(self, mut menu: PopupMenu, owner: &WeakEntity<Workspace>) -> PopupMenu {
-        for item in [Item::EnterHost, Item::QuickConnect] {
+        for item in [Item::EnterHost, Item::Connect] {
             let owner = owner.clone();
             menu = menu.item(
-                itinavis_files_ui::menu_item(label(item.label()), item.default_key(), None)
-                    .icon(bars::toolbar_icon(item))
+                item.connection_menu_item()
                     .on_click(move |_, win, cx| self.open(&owner, item, win, cx)),
             );
         }
@@ -64,7 +87,7 @@ impl ConnectionButton {
         let main = owner.clone();
         let dropdown = owner.clone();
         let title = label(Item::EnterHost.label());
-        let choices = format!("{} · {}", title, label(Item::QuickConnect.label()));
+        let choices = format!("{} · {}", title, label(Item::Connect.label()));
         div()
             .id(("connection-options", self as usize))
             .flex()
