@@ -36,6 +36,16 @@ fn row() -> Div {
 }
 
 impl Preferences {
+    fn text_setting(&self, key: &'static str, control: impl IntoElement, cx: &App) -> AnyElement {
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let control = control.into_any_element();
+        if !query.is_empty() && label(key).to_lowercase().contains(&query) {
+            Self::highlight_setting(control, key, cx)
+        } else {
+            control
+        }
+    }
+
     fn text_family(&self, editor: bool, win: &mut Window, cx: &mut Context<Self>) -> FontPicker {
         let family = if editor {
             &self.draft.editor.family
@@ -158,28 +168,38 @@ impl Preferences {
             .flex()
             .flex_col()
             .gap_2()
-            .child(select)
-            .child(text_font::ligatures(
-                sample,
-                enabled,
-                win,
-                cx.listener(move |form, value, _, cx| {
-                    if editor {
-                        form.draft.editor.ligatures = *value;
-                    } else {
-                        form.draft.viewers.ligatures = *value;
-                    }
-                    cx.notify();
-                }),
+            .child(self.text_setting("font.family", select, cx))
+            .child(self.text_setting(
+                "editor.appearance.ligatures",
+                text_font::ligatures(
+                    sample,
+                    enabled,
+                    win,
+                    cx.listener(move |form, value, _, cx| {
+                        if editor {
+                            form.draft.editor.ligatures = *value;
+                        } else {
+                            form.draft.viewers.ligatures = *value;
+                        }
+                        cx.notify();
+                    }),
+                ),
+                cx,
             ))
     }
 
-    pub(super) fn viewer_font(&mut self, win: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn viewer_font(&mut self, win: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.viewer_picker.is_none() {
             self.viewer_picker = Some(self.text_family(false, win, cx));
         }
-        crate::controls::settings_group("editor.appearance.viewer_font", false, cx)
-            .child(self.font_control(self.viewer_picker.as_ref().unwrap(), false, win, cx))
+        let key = "editor.appearance.viewer_font";
+        let group = crate::controls::settings_group(key, false, cx).child(self.font_control(
+            self.viewer_picker.as_ref().unwrap(),
+            false,
+            win,
+            cx,
+        ));
+        self.text_setting(key, group, cx)
     }
 
     fn font_number(
@@ -188,10 +208,10 @@ impl Preferences {
         field: fn(&mut EditorAppearance) -> &mut u16,
         choices: &'static [u16],
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let current = *field(&mut self.draft.editor.clone());
         let owner = cx.weak_entity();
-        row().justify_between().child(label(key)).child(
+        let control = row().justify_between().child(label(key)).child(
             Button::new(key)
                 .small()
                 .dropdown_caret(true)
@@ -213,7 +233,8 @@ impl Preferences {
                     }
                     menu.scrollable(true)
                 }),
-        )
+        );
+        self.text_setting(key, control, cx)
     }
 
     pub(super) fn editor_page(&mut self, win: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -241,13 +262,17 @@ impl Preferences {
                 cx,
             ))
             .child(
-                Checkbox::new("terminal.design.italic")
-                    .label(label("terminal.design.italic"))
-                    .checked(style.italic)
-                    .on_change(cx.listener(|form, value, _, cx| {
-                        form.draft.editor.italic = *value;
-                        cx.notify();
-                    })),
+                self.text_setting(
+                    "terminal.design.italic",
+                    Checkbox::new("terminal.design.italic")
+                        .label(label("terminal.design.italic"))
+                        .checked(style.italic)
+                        .on_change(cx.listener(|form, value, _, cx| {
+                            form.draft.editor.italic = *value;
+                            cx.notify();
+                        })),
+                    cx,
+                ),
             )
             .child(self.font_number(
                 "terminal.design.lines",
@@ -260,14 +285,15 @@ impl Preferences {
         let colors =
             group("terminal.design.colors").children(COLORS.iter().zip(&controls.colors).map(
                 |((key, _), picker)| {
-                    row()
+                    let control = row()
                         .child(
                             ColorPicker::new(picker)
                                 .small()
                                 .accessibility_id(*key)
                                 .accessibility_label(label(key)),
                         )
-                        .child(label(key))
+                        .child(label(key));
+                    self.text_setting(key, control, cx)
                 },
             ));
         let sample = div()
@@ -281,8 +307,16 @@ impl Preferences {
                 .flex()
                 .flex_wrap()
                 .gap_3()
-                .child(div().flex_1().min_w(rems(15.)).child(fonts))
-                .child(div().flex_1().min_w(rems(13.)).child(colors)),
+                .child(div().flex_1().min_w(rems(15.)).child(self.text_setting(
+                    "editor.appearance.font",
+                    fonts,
+                    cx,
+                )))
+                .child(div().flex_1().min_w(rems(13.)).child(self.text_setting(
+                    "terminal.design.colors",
+                    colors,
+                    cx,
+                ))),
         )
     }
 }

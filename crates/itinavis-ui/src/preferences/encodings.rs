@@ -11,28 +11,46 @@ pub(super) enum TerminalPage {
     Behavior,
 }
 
+pub(super) fn name_filter(query: &str) -> Option<&str> {
+    (!query.is_empty()
+        && Encoding::ALL
+            .iter()
+            .any(|id| id.name().to_lowercase().contains(query)))
+    .then_some(query)
+}
+
 impl Preferences {
-    pub(super) fn encodings(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn encodings(&self, filter: Option<&str>, cx: &Context<Self>) -> Div {
         let options = &self.draft.terminal_encodings;
-        let entries = Encoding::ALL.iter().enumerate().map(|(i, &id)| {
-            div()
-                .py_1()
-                .px_3()
-                .when(i % 2 == 0, |d| d.bg(cx.theme().group_box))
-                .child(
-                    Checkbox::new(id.name())
-                        .label(id.name())
-                        .checked(options.contains(&id))
-                        .on_change(cx.listener(move |p, enabled, _, cx| {
-                            if *enabled {
-                                p.draft.terminal_encodings.insert(id);
-                            } else {
-                                p.draft.terminal_encodings.remove(&id);
-                            }
-                            cx.notify();
-                        })),
-                )
-        });
+        let entries = Encoding::ALL
+            .iter()
+            .filter(|id| filter.is_none_or(|query| id.name().to_lowercase().contains(query)))
+            .enumerate()
+            .map(|(i, &id)| {
+                let row = div()
+                    .py_1()
+                    .px_3()
+                    .when(i % 2 == 0, |d| d.bg(cx.theme().group_box))
+                    .child(
+                        Checkbox::new(id.name())
+                            .label(id.name())
+                            .checked(options.contains(&id))
+                            .on_change(cx.listener(move |p, enabled, _, cx| {
+                                if *enabled {
+                                    p.draft.terminal_encodings.insert(id);
+                                } else {
+                                    p.draft.terminal_encodings.remove(&id);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element();
+                if filter.is_some() {
+                    Self::highlight_setting(row, id.name(), cx)
+                } else {
+                    row
+                }
+            });
         let actions = [
             "terminal.encoding.all",
             "terminal.encoding.none",

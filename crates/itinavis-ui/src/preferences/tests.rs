@@ -40,6 +40,36 @@ async fn open_terminal_settings(
 }
 
 #[gpui_kit::test]
+async fn settings_search_highlights_encodings_and_text_controls(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let (window, _) = open_terminal_settings(cx, temp.path()).await;
+    cx.update_window(window, |_, win, cx| {
+        win.click("settings.sections.files", cx);
+        win.render_frame(cx);
+        win.click("settings-search", cx);
+        win.input("kOi8-R", cx);
+        win.render_frame(cx);
+        assert!(win.find("setting-match-KOI8-R").visible());
+        assert!(win.find("KOI8-R").visible());
+        assert!(win.try_find("KOI8-U").is_none());
+        win.within("settings-search").click("clean", cx);
+        win.render_frame(cx);
+        win.click("settings-search", cx);
+        win.input(&label("editor.appearance.ligatures"), cx);
+        win.render_frame(cx);
+        for page in ["editor.appearance.title", "settings.sections.files"] {
+            win.click(page, cx);
+            win.render_frame(cx);
+            assert!(
+                win.find("setting-match-editor.appearance.ligatures")
+                    .visible()
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn editor_appearance_preview_reset_apply_and_cancel(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (window, w) = open_terminal_settings(cx, dir.path()).await;

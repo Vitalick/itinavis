@@ -553,6 +553,7 @@ impl Render for Preferences {
         let compact_navigation = win.viewport_size().height < win.rem_size() * 52.;
         let narrow = win.viewport_size().width < win.rem_size() * 60.;
         let query = self.search.read(cx).value().trim().to_lowercase();
+        let encoding_filter = encodings::name_filter(&query);
         let lang = self.language(cx);
         let plugin_query = if [
             "settings.sections.extensions",
@@ -592,6 +593,7 @@ impl Render for Preferences {
                     if match section {
                         Section::TextEditor => [
                             "editor.appearance.font",
+                            "font.family",
                             "editor.appearance.string",
                             "editor.appearance.keyword",
                             "editor.appearance.comment",
@@ -609,6 +611,7 @@ impl Render for Preferences {
                         .any(|k| label(k).to_lowercase().contains(&query)),
                         Section::Files => [
                             "editor.appearance.viewer_font",
+                            "font.family",
                             "editor.appearance.ligatures",
                         ]
                         .iter()
@@ -619,17 +622,18 @@ impl Render for Preferences {
                         continue;
                     }
                     if section == Section::Terminal
-                        && [
-                            "terminal.encoding.title",
-                            "terminal.design.title",
-                            "terminal.colors.title",
-                            "terminal.design.palette",
-                            "terminal.design.cursor",
-                            "terminal.design.background",
-                        ]
-                        .iter()
-                        .chain(Section::TERMINAL_FONT_FIELDS)
-                        .any(|key| label(key).to_lowercase().contains(&query))
+                        && (encoding_filter.is_some()
+                            || [
+                                "terminal.encoding.title",
+                                "terminal.design.title",
+                                "terminal.colors.title",
+                                "terminal.design.palette",
+                                "terminal.design.cursor",
+                                "terminal.design.background",
+                            ]
+                            .iter()
+                            .chain(Section::TERMINAL_FONT_FIELDS)
+                            .any(|key| label(key).to_lowercase().contains(&query)))
                     {
                         fields.clear();
                         pages.push((group, section, fields));
@@ -751,9 +755,10 @@ impl Render for Preferences {
             let tab_page =
                 if query.is_empty() || label(self.section.key()).to_lowercase().contains(&query) {
                     self.terminal_page
-                } else if label("terminal.encoding.title")
-                    .to_lowercase()
-                    .contains(&query)
+                } else if encoding_filter.is_some()
+                    || label("terminal.encoding.title")
+                        .to_lowercase()
+                        .contains(&query)
                 {
                     TerminalPage::Encodings
                 } else if rows.is_empty() {
@@ -794,7 +799,7 @@ impl Render for Preferences {
             });
             body = body.child(heading);
             if terminal_page && tab_page == TerminalPage::Encodings {
-                body = body.child(self.encodings(cx));
+                body = body.child(self.encodings(encoding_filter, cx));
             } else if terminal_page && tab_page == TerminalPage::Profiles {
                 body = body.child(
                     div()
