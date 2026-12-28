@@ -1,4 +1,4 @@
-English | [Русский](README.ru.md)
+English | [Русский](README.ru.md) | [简体中文](README.zh.md)
 
 # Itinavis viewer SDK
 
@@ -20,8 +20,8 @@ Create `plugins/python-sample/plugin.json` beside the application, then restart 
   "api": 1,
   "id": "python-sample",
   "kind": "viewer",
-  "name": { "en": "Python samples", "ru": "Примеры Python" },
-  "description": { "en": "Highlight Python sample files.", "ru": "Подсветка кода в примерах Python." },
+  "name": { "en": "Python samples", "ru": "Примеры Python", "zh": "Python 示例" },
+  "description": { "en": "Highlight Python sample files.", "ru": "Подсветка кода в примерах Python.", "zh": "高亮显示 Python 示例文件。" },
   "extensions": ["pysample", "pyexample"],
   "syntax": "python"
 }
