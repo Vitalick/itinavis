@@ -1,7 +1,7 @@
 //! Both Explorer drops and Paste enter the normal reviewed transfer queue.
 use super::*;
 use crate::tabs::TabId;
-use itinavis_files_ui::{DraggedFiles, FileDragMode};
+use itinavis_files_ui::{DraggedFiles, FileDragMode, FileDropAction};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::path::Path;
 use std::rc::Rc;
@@ -39,8 +39,8 @@ trait FileDragPlatform: Sized + 'static {
     const DRAG_MODE: FileDragMode;
     fn create_link(source: &Path, destination: &Path) -> io::Result<()>;
 
-    fn native_modifiers(win: &Window) -> Modifiers {
-        win.modifiers()
+    fn native_action(win: &Window, cx: &App) -> Option<FileDropAction> {
+        Some(FileDropAction::from_window(win, cx))
     }
 
     fn install(_: &Window, _: &Context<Self>) -> io::Result<Option<Self::Target>> {
@@ -89,12 +89,8 @@ fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>>
 }
 
 impl Workspace {
-    pub(crate) fn drop_modifiers(native: bool, win: &Window) -> Modifiers {
-        if native {
-            Self::native_modifiers(win)
-        } else {
-            win.modifiers()
-        }
+    pub(crate) fn native_file_drop_action(win: &Window, cx: &App) -> Option<FileDropAction> {
+        Self::native_action(win, cx)
     }
 
     pub(crate) fn install_file_target(
@@ -154,8 +150,9 @@ impl Workspace {
         Some(pane.folder().clone())
     }
 
-    pub(crate) fn copy_external(
+    pub(crate) fn transfer_external(
         &self,
+        action: FileDropAction,
         id: TabId,
         directory: Option<PathBuf>,
         paths: &ExternalPaths,
@@ -168,6 +165,11 @@ impl Workspace {
         let Some(target) = self.file_target(id, cx) else {
             return;
         };
+        if action == FileDropAction::Link
+            && !(target.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>()
+        {
+            return;
+        }
         let pane = self.files[&id].pane.entity_id();
         let paths = paths.clone();
         let task = cx.background_spawn(async move { local_entries(paths.paths()) });
@@ -186,11 +188,24 @@ impl Workspace {
                 let mut groups = match result {
                     Ok(groups) => groups,
                     Err(error) => {
-                        w.notice = Some(format!(
-                            "{} · {error}",
-                            label("transfer.actions.copy_error")
-                        ));
+                        let key = match action {
+                            FileDropAction::Copy => "transfer.actions.copy_error",
+                            FileDropAction::Move => "transfer.actions.move_error",
+                            FileDropAction::Link => "transfer.link_error",
+                        };
+                        w.notice = Some(format!("{} · {error}", label(key)));
                         cx.notify();
+                        return;
+                    }
+                };
+                let action = match action {
+                    FileDropAction::Copy => TaskAction::Copy,
+                    FileDropAction::Move => TaskAction::Move,
+                    FileDropAction::Link => {
+                        let paths = groups.into_values().flatten().map(|e| e.path).collect();
+                        let folder =
+                            directory.map_or_else(|| target.clone(), |path| target.at(path));
+                        w.confirm_file_links(paths, folder, win, cx);
                         return;
                     }
                 };
@@ -203,7 +218,7 @@ impl Workspace {
                         path,
                     };
                     w.transfer_entries_to(
-                        TaskAction::Copy,
+                        action,
                         source,
                         name,
                         items,
@@ -303,7 +318,7 @@ impl Workspace {
             return;
         }
         if let Some(paths) = Clipboard::read_native() {
-            self.copy_external(id, None, &paths, win, cx);
+            self.transfer_external(FileDropAction::Copy, id, None, &paths, win, cx);
             return;
         }
         let Some(item) = cx.read_from_clipboard() else {
@@ -311,7 +326,7 @@ impl Workspace {
         };
         for entry in item.entries() {
             if let ClipboardEntry::ExternalPaths(paths) = entry {
-                self.copy_external(id, None, paths, win, cx);
+                self.transfer_external(FileDropAction::Copy, id, None, paths, win, cx);
                 return;
             }
         }

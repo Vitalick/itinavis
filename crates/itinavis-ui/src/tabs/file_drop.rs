@@ -1,11 +1,21 @@
 use super::*;
-use itinavis_files::{Kind, transfer::Action};
+use itinavis_files::transfer::Action;
 use itinavis_files_ui::{
     DraggedFiles, DropSource, ExternalHover, FileDrag, FileDropAction, FolderDrop,
 };
 use std::path::Path;
 
 impl Workspace {
+    // The source window owns the drag until the OS ends the native session.
+    // The receiver may be a different workspace, already borrowed for update.
+    fn native_drag(&self, receiver: EntityId, cx: &App) -> Option<std::rc::Rc<DraggedFiles>> {
+        self.drag_origin.clone().or_else(|| {
+            Self::workspaces(cx)
+                .filter(|w| w.entity_id() != receiver)
+                .find_map(|w| w.read(cx).drag_origin.clone())
+        })
+    }
+
     // OLE and AppKit report our own returning drag as ExternalPaths. Route it back
     // through the original tab/selection checks while the native loop is live.
     fn drop_native(
@@ -16,18 +26,28 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(files) = &self.drag_origin {
-            if let Some((pane, folder)) = ExternalHover::destination(cx) {
+        if let Some(files) = self.native_drag(cx.entity_id(), cx) {
+            if let Some((pane, folder)) = ExternalHover::destination(cx)
+                && let Some(action) = Self::native_file_drop_action(win, cx)
+            {
                 files.hover(pane, &folder);
-                self.drop_internal(id, directory, files, win, cx);
+                files.submitted.set(Some(action));
+                self.drop_internal(id, directory, &files, win, cx);
             }
             return;
         }
-        self.copy_external(id, directory, paths, win, cx);
+        if let Some(action) = ExternalHover::action(cx) {
+            self.transfer_external(action, id, directory, paths, win, cx);
+        }
     }
 
     #[cfg(windows)]
-    pub(crate) fn accepts_native_hover(&self, cx: &App) -> bool {
+    pub(crate) fn accepts_native_hover(
+        &self,
+        receiver: EntityId,
+        operation: FileDropAction,
+        cx: &App,
+    ) -> bool {
         let Some((pane, folder)) = ExternalHover::destination(cx) else {
             return false;
         };
@@ -46,53 +66,48 @@ impl Workspace {
         {
             return false;
         }
-        self.drag_origin.as_ref().is_none_or(|files| {
+        self.native_drag(receiver, cx).is_none_or(|files| {
             files.hover(pane, &folder);
-            self.accepts_file_drop(id, files, Some(&folder.path), cx)
+            self.file_drop_source(receiver, id, &files, Some(&folder.path), operation, cx)
+                .is_some()
         })
     }
 
-    fn accepts_file_drop(
-        &self,
+    fn file_drop_source<'a>(
+        &'a self,
+        receiver: EntityId,
         id: TabId,
         files: &DraggedFiles,
         child: Option<&Path>,
-        cx: &App,
-    ) -> bool {
-        let Some(folder) = self.file_target(id, cx) else {
-            return false;
-        };
+        operation: FileDropAction,
+        cx: &'a App,
+    ) -> Option<(&'a Self, TabId)> {
+        let folder = self.file_target(id, cx)?;
         let target = child.map_or_else(|| folder.clone(), |p| folder.at(p.to_owned()));
-        if !files.matches_target(self.files[&id].pane.entity_id(), &target) {
-            return false;
-        }
-        if files.folder.same_storage(&target) {
-            let path = target.storage_path();
-            if files.folder.storage_path() == path
-                || files.entries.iter().any(|e| {
-                    e.kind == Kind::Folder
-                        && path.starts_with(files.folder.source.storage_path(&e.path))
-                })
-            {
-                return false;
-            }
+        if !files.matches_target(self.files[&id].pane.entity_id(), &target)
+            || !files.can_drop(operation, cx)
+        {
+            return None;
         }
         // Never reinterpret a stale drag as the new active tab or selection.
-        self.files.values().any(|source| {
-            if source.pane.entity_id() != files.pane.entity_id()
-                || source.terminal_tab
+        let others = Self::workspaces(cx)
+            .filter(|w| w.entity_id() != receiver)
+            .map(|w| w.read(cx));
+        std::iter::once(self).chain(others).find_map(|workspace| {
+            let (&origin, source) = workspace
+                .files
+                .iter()
+                .find(|(_, s)| s.pane.entity_id() == files.pane.entity_id())?;
+            if source.terminal_tab
                 || source.attempt.is_some()
                 || source.resume.is_some()
                 || source.session.as_ref().is_some_and(|s| s.disconnected())
             {
-                return false;
+                return None;
             }
             let pane = source.pane.read(cx);
             let folder = pane.folder();
-            pane.ready()
-                && !pane.is_computer()
-                && Arc::ptr_eq(&files.folder.source, &folder.source)
-                && files.folder.path == folder.path
+            (pane.ready() && files.folder.same_location(folder)).then_some((workspace, origin))
         })
     }
 
@@ -104,27 +119,23 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if win.has_active_dialog(cx) || !self.accepts_file_drop(id, files, directory.as_deref(), cx)
-        {
+        if win.has_active_dialog(cx) {
             return;
         }
-        let Some((&origin, _)) = self
-            .files
-            .iter()
-            .find(|(_, s)| s.pane.entity_id() == files.pane.entity_id())
-        else {
+        let operation = files
+            .submitted
+            .take()
+            .unwrap_or_else(|| FileDropAction::from_window(win, cx));
+        let Some((source, origin)) = self.file_drop_source(
+            cx.entity_id(),
+            id,
+            files,
+            directory.as_deref(),
+            operation,
+            cx,
+        ) else {
             return;
         };
-        let operation = files.submitted.take().unwrap_or_else(|| {
-            FileDropAction::requested(
-                Self::drop_modifiers(self.drag_origin.is_some(), win),
-                cx.platform_info().is_mac(),
-                FileDropAction::Copy,
-            )
-        });
-        if !files.can_drop(operation, cx) {
-            return;
-        }
         let action = match operation {
             FileDropAction::Copy => Action::Copy,
             FileDropAction::Move => Action::Move,
@@ -133,12 +144,13 @@ impl Workspace {
                     if let Some(path) = directory {
                         target.path = path;
                     }
-                    self.confirm_file_links(files, target, win, cx);
+                    let paths = files.entries.iter().map(|e| e.path.clone()).collect();
+                    self.confirm_file_links(paths, target, win, cx);
                 }
                 return;
             }
         };
-        let source_name = self.transfer_source_name(origin, &files.folder, cx);
+        let source_name = source.transfer_source_name(origin, &files.folder, cx);
         self.transfer_entries_to(
             action,
             files.folder.clone(),
@@ -212,10 +224,20 @@ impl Workspace {
                     }
                 }),
             )
-            .drag_over::<FileDrag>(move |style, drag, _, cx| {
+            .drag_over::<FileDrag>(move |style, drag, win, cx| {
                 if !owner.upgrade().is_some_and(|w| {
-                    drag.files()
-                        .is_some_and(|files| w.read(cx).accepts_file_drop(id, files, None, cx))
+                    drag.files().is_some_and(|files| {
+                        w.read(cx)
+                            .file_drop_source(
+                                w.entity_id(),
+                                id,
+                                files,
+                                None,
+                                FileDropAction::from_window(win, cx),
+                                cx,
+                            )
+                            .is_some()
+                    })
                 }) {
                     return style;
                 }
@@ -229,7 +251,7 @@ impl Workspace {
                 }
             })
             .drag_over::<ExternalPaths>(move |style, _, _, cx| {
-                if !cx.has_global::<ExternalHover>()
+                if ExternalHover::action(cx).is_none()
                     || external
                         .upgrade()
                         .is_none_or(|w| w.read(cx).file_target(id, cx).is_none())

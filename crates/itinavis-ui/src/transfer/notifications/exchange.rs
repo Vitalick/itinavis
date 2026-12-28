@@ -317,6 +317,7 @@ async fn file_drag_return_distinguishes_external_files_from_the_source_tab(
         .unwrap();
         #[cfg(windows)]
         {
+            use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE};
             let (context, pt) = cx
                 .update_window(window, |_, win, cx| {
                     let pt = windows::Win32::Foundation::POINTL {
@@ -331,8 +332,13 @@ async fn file_drag_return_distinguishes_external_files_from_the_source_tab(
                 w.downgrade(),
                 pt,
                 picked,
-                expected.is_some(),
+                match (expected, i) {
+                    (None, _) => DROPEFFECT_NONE,
+                    (Some(_), 0) => DROPEFFECT_COPY,
+                    (Some(_), _) => DROPEFFECT_MOVE,
+                },
                 i != 0,
+                Default::default(),
             );
         }
         cx.run_until_parked();
@@ -354,7 +360,7 @@ async fn file_drag_return_distinguishes_external_files_from_the_source_tab(
         // The last simulated outgoing gesture is still active in the first
         // window. Crossing a second window must preserve Explorer's caption.
         let (other, receiver) = cx
-            .update(|cx| crate::Workspace::workspace_window(target, cx))
+            .update(|cx| crate::Workspace::workspace_window(target.clone(), cx))
             .await
             .unwrap();
         cx.run_until_parked();
@@ -366,9 +372,162 @@ async fn file_drag_return_distinguishes_external_files_from_the_source_tab(
             receiver.downgrade(),
             windows::Win32::Foundation::POINTL { x: -10, y: -10 },
             &file,
-            false,
+            windows::Win32::System::Ole::DROPEFFECT_NONE,
             true,
+            Default::default(),
         );
+        let (context, pt) = cx
+            .update_window(other, |_, win, cx| {
+                win.render_frame(cx);
+                let center = win.find(("body", 0usize)).bounds().center();
+                let pt = windows::Win32::Foundation::POINTL {
+                    x: (f32::from(center.x) * win.scale_factor()) as i32,
+                    y: (f32::from(center.y) * win.scale_factor()) as i32,
+                };
+                (win.to_async(cx), pt)
+            })
+            .unwrap();
+        crate::Workspace::test_shell_drop(
+            context,
+            receiver.downgrade(),
+            pt,
+            &file,
+            windows::Win32::System::Ole::DROPEFFECT_MOVE,
+            true,
+            windows::Win32::System::SystemServices::MK_SHIFT,
+        );
+        cx.run_until_parked();
+        assert!(file.is_file());
+        cx.update_window(other, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find("tx-path").value(), target.path.to_str());
+            win.click("ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(other, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx), "move review still open");
+        })
+        .unwrap();
+        wait_for(cx, &receiver, |w| {
+            w.transfers.jobs.len() == 1 && matches!(w.transfers.jobs[0].state, Status::Done)
+        });
+        assert_eq!(fs::read(target.path.join("a.txt")).unwrap(), b"file");
+        assert!(!file.exists());
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(w.read(cx).active_pane(cx).ready());
+            assert!(win.try_find(Arc::<Path>::from(file)).is_none());
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+async fn file_drag_explorer_uses_release_keys_and_waits_for_confirmation(cx: &mut TestAppContext) {
+    use windows::Win32::{
+        Foundation::POINTL,
+        System::{
+            Ole::{DROPEFFECT_MOVE, MK_ALT},
+            SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS},
+        },
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let source = folder(temp.path(), "from");
+    let target = folder(temp.path(), "target");
+    let nested = folder(&target.path, "folder");
+    let hidden = folder(temp.path(), "tab");
+    let file = source.path.join("Пример.txt");
+    fs::write(&file, "payload").unwrap();
+    let (window, w) = workspace(cx, &target).await;
+    let tab = cx
+        .update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                w.settings.show_tabs = true;
+                w.create_tab(0, Some(hidden.clone()), win, cx);
+                let tab = w.active;
+                w.select_tab(0, win, cx);
+                tab
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for (keys, dest, confirm) in [
+        (MODIFIERKEYS_FLAGS(0), &hidden, false),
+        (MK_CONTROL, &target, true),
+        (MODIFIERKEYS_FLAGS(MK_ALT), &nested, false),
+        (MK_CONTROL | MK_SHIFT, &nested, true),
+        (MK_SHIFT, &hidden, true),
+    ] {
+        let (context, point, jobs) = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let center = if dest.path == hidden.path {
+                    win.find(("tab", tab)).bounds().center()
+                } else if dest.path == nested.path {
+                    win.find(Arc::<Path>::from(nested.path.clone()))
+                        .bounds()
+                        .center()
+                } else {
+                    win.find(("body", 0usize)).bounds().center()
+                };
+                let pt = POINTL {
+                    x: (f32::from(center.x) * win.scale_factor()) as i32,
+                    y: (f32::from(center.y) * win.scale_factor()) as i32,
+                };
+                (win.to_async(cx), pt, w.read(cx).transfers.jobs.len())
+            })
+            .unwrap();
+        crate::Workspace::test_shell_drop(
+            context,
+            w.downgrade(),
+            point,
+            &file,
+            DROPEFFECT_MOVE,
+            false,
+            keys,
+        );
+        cx.run_until_parked();
+        let link =
+            keys.contains(MK_CONTROL | MK_SHIFT) || keys.contains(MODIFIERKEYS_FLAGS(MK_ALT));
+        let output = dest.path.join(if link {
+            "Пример.txt.lnk"
+        } else {
+            "Пример.txt"
+        });
+        assert!(!output.exists());
+        assert_eq!(fs::read(&file).unwrap(), b"payload");
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.has_active_dialog(cx));
+            if !link {
+                assert_eq!(win.find("tx-path").value(), dest.path.to_str());
+            }
+            assert_eq!(w.read(cx).transfers.jobs.len(), jobs);
+            if confirm {
+                win.click("ok", cx);
+            } else {
+                win.press("escape", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if confirm && !link {
+            wait_for(cx, &w, |w| {
+                w.transfers.jobs.len() == jobs + 1
+                    && matches!(w.transfers.jobs[jobs].state, Status::Done)
+            });
+            assert_eq!(fs::read(&output).unwrap(), b"payload");
+        }
+        assert_eq!(
+            output.is_file(),
+            confirm,
+            "{keys:?} {output:?} {:?}",
+            cx.update(|cx| w.read(cx).notice.clone())
+        );
+        assert_eq!(file.is_file(), keys != MK_SHIFT);
     }
 }
 

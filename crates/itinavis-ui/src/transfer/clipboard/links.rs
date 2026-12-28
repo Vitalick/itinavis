@@ -21,12 +21,11 @@ fn create_links(paths: Vec<PathBuf>, folder: &Path) -> io::Result<()> {
 impl Workspace {
     pub(crate) fn confirm_file_links(
         &self,
-        files: &DraggedFiles,
+        paths: Vec<PathBuf>,
         target: Location,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let paths: Vec<_> = files.entries.iter().map(|e| e.path.clone()).collect();
         let owner = cx.weak_entity();
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let (owner, paths, target) = (owner.clone(), paths.clone(), target.clone());

@@ -3,7 +3,7 @@
 use crate::Workspace;
 use block2::RcBlock;
 use gpui_kit::{Context, FileDragPaths, Window};
-use itinavis_files_ui::{DraggedFiles, FileDragMode};
+use itinavis_files_ui::{DraggedFiles, FileDragMode, FileDropAction};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained, runtime::ProtocolObject,
@@ -96,15 +96,16 @@ impl super::super::FileDragPlatform for Workspace {
         std::os::unix::fs::symlink(source, destination)
     }
 
-    fn native_modifiers(_: &Window) -> gpui_kit::Modifiers {
+    fn native_action(_: &Window, _: &gpui_kit::App) -> Option<FileDropAction> {
         use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags};
         let flags = NSEvent::modifierFlags_class();
-        gpui_kit::Modifiers {
+        let keys = gpui_kit::Modifiers {
             alt: flags.contains(Flags::Option),
             platform: flags.contains(Flags::Command),
             shift: flags.contains(Flags::Shift),
             ..Default::default()
-        }
+        };
+        Some(FileDropAction::requested(keys, true, FileDropAction::Copy))
     }
 
     fn start_native_drag(

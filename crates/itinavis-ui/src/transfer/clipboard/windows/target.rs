@@ -2,13 +2,14 @@
 //! the source. Keep its file events, but report the pane's actual decision to OLE.
 use super::{
     DropFiles,
-    drag::{enable_shell_caption, file_format, set_data},
+    drag::{enable_shell_caption, file_format, registered_format, set_data},
 };
 use crate::Workspace;
 use gpui_kit::{
     AsyncWindowContext, Context, ExternalPaths, FileDropEvent, PlatformInput, WeakEntity, Window,
     component::WindowExt, point, px,
 };
+use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::{ExternalHover, FileDropAction};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
@@ -16,12 +17,13 @@ use std::{
     ffi::OsString,
     os::windows::ffi::OsStringExt,
     path::PathBuf,
+    rc::Rc,
 };
 use windows::Win32::{
     Foundation::{E_POINTER, HWND, POINT, POINTL},
     Graphics::Gdi::ScreenToClient,
     System::{
-        Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, FORMATETC, IDataObject, TYMED_HGLOBAL},
+        Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject, TYMED_HGLOBAL},
         Ole::{
             DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl,
             RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
@@ -29,8 +31,9 @@ use windows::Win32::{
         SystemServices::MODIFIERKEYS_FLAGS,
     },
     UI::Shell::{
-        CFSTR_DROPDESCRIPTION, CLSID_DragDropHelper, DROPDESCRIPTION, DROPIMAGE_COPY,
-        DROPIMAGE_INVALID, DROPIMAGE_NONE, DragQueryFileW, HDROP, IDropTargetHelper,
+        CFSTR_DROPDESCRIPTION, CFSTR_PERFORMEDDROPEFFECT, CLSID_DragDropHelper, DROPDESCRIPTION,
+        DROPIMAGE_COPY, DROPIMAGE_INVALID, DROPIMAGE_NONE, DragQueryFileW, HDROP,
+        IDropTargetHelper,
     },
 };
 use windows::Win32::{
@@ -66,8 +69,116 @@ struct FileTarget {
     window: AsyncWindowContext,
     owner: WeakEntity<Workspace>,
     helper: Option<IDropTargetHelper>,
-    data: RefCell<Option<IDataObject>>,
+    data: RefCell<Option<Rc<DragData>>>,
     feedback: Cell<Option<DROPEFFECT>>,
+}
+
+struct DragData {
+    object: IDataObject,
+    paths: ExternalPaths,
+    allowed: DROPEFFECT,
+    last_point: Cell<Option<POINT>>,
+}
+
+#[derive(PartialEq)]
+enum Phase {
+    Enter,
+    Over,
+    Drop,
+}
+
+fn effect_for(action: FileDropAction) -> DROPEFFECT {
+    match action {
+        FileDropAction::Copy => DROPEFFECT_COPY,
+        FileDropAction::Move => DROPEFFECT_MOVE,
+        FileDropAction::Link => DROPEFFECT_LINK,
+    }
+}
+
+fn drop_action(
+    paths: &[PathBuf],
+    target: &Location,
+    keys: MODIFIERKEYS_FLAGS,
+    mask: DROPEFFECT,
+) -> Option<FileDropAction> {
+    let local = (target.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>();
+    let same_folder = local
+        && paths.iter().any(|p| {
+            p.parent()
+                .is_some_and(|parent| itinavis_files::same_local_path(parent, &target.path))
+        });
+    let same_drive = local
+        && paths
+            .iter()
+            .all(|p| p.components().next() == target.path.components().next());
+    let default = if same_drive && !same_folder && mask.contains(DROPEFFECT_MOVE) {
+        FileDropAction::Move
+    } else {
+        FileDropAction::Copy
+    };
+    let action = FileDropAction::requested(
+        gpui_kit::Modifiers {
+            control: keys.contains(MK_CONTROL),
+            shift: keys.contains(MK_SHIFT),
+            alt: keys.contains(MODIFIERKEYS_FLAGS(MK_ALT)),
+            ..Default::default()
+        },
+        false,
+        default,
+    );
+    if !mask.contains(effect_for(action))
+        || (action == FileDropAction::Link && !local)
+        || (action == FileDropAction::Move && same_folder)
+        || (local && paths.iter().any(|p| target.path.starts_with(p)))
+    {
+        return None;
+    }
+    Some(action)
+}
+
+#[test]
+fn file_drag_requires_the_requested_effect_and_checks_every_drive() {
+    use FileDropAction::{Copy, Link, Move};
+    let dest = Location {
+        source: std::sync::Arc::new(LocalFiles),
+        path: r"C:\dest".into(),
+    };
+    let files = [PathBuf::from(r"C:\src\file"), PathBuf::from(r"D:\other")];
+    let same = &files[..1];
+    let all = super::drag::allowed_effects();
+    let plain = MODIFIERKEYS_FLAGS(0);
+    assert_eq!(drop_action(same, &dest, plain, all), Some(Move));
+    assert_eq!(drop_action(&files, &dest, plain, all), Some(Copy));
+    assert_eq!(drop_action(same, &dest, plain, DROPEFFECT_COPY), Some(Copy));
+    assert_eq!(drop_action(same, &dest, MK_SHIFT, DROPEFFECT_COPY), None);
+    assert_eq!(drop_action(same, &dest, MK_CONTROL, DROPEFFECT_MOVE), None);
+    assert_eq!(
+        drop_action(&files, &dest, MK_SHIFT, DROPEFFECT_MOVE),
+        Some(Move)
+    );
+    assert_eq!(
+        drop_action(same, &dest, MK_SHIFT | MK_CONTROL, DROPEFFECT_LINK),
+        Some(Link)
+    );
+    assert_eq!(
+        drop_action(same, &dest, MODIFIERKEYS_FLAGS(MK_ALT), DROPEFFECT_COPY),
+        None
+    );
+}
+
+// CF_HDROP was extracted synchronously. A later review may be cancelled,
+// and only Itinavis will perform a confirmed move. Never ask the source
+// to delete anything, via either DoDragDrop or Performed DropEffect.
+fn performed_effect(data: &IDataObject, requested: DROPEFFECT) -> DROPEFFECT {
+    if requested != DROPEFFECT_MOVE {
+        return requested;
+    }
+    if let Some(format) = registered_format(CFSTR_PERFORMEDDROPEFFECT)
+        && let Ok(storage) = DropFiles::from_bytes(&DROPEFFECT_NONE.0.to_ne_bytes())
+    {
+        let _ = set_data(data, &format, storage);
+    }
+    DROPEFFECT_NONE
 }
 
 fn read_paths(data: &IDataObject) -> Option<ExternalPaths> {
@@ -95,7 +206,7 @@ fn read_paths(data: &IDataObject) -> Option<ExternalPaths> {
                     return None;
                 }
                 let path = PathBuf::from(OsString::from_wide(&buf[..len as usize]));
-                if !path.is_absolute() {
+                if !path.is_absolute() || path.parent().is_none() {
                     return None;
                 }
                 paths.0.push(path);
@@ -110,7 +221,6 @@ fn read_paths(data: &IDataObject) -> Option<ExternalPaths> {
 // Supply one description to the Shell helper. Windows renders its own icon.
 // Clear our description when leaving so Explorer can show its next action.
 fn describe(data: &IDataObject, effect: Option<DROPEFFECT>) {
-    use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
     let mut message = [0; 260];
     let (image, title) = match effect {
         Some(DROPEFFECT_COPY) => (DROPIMAGE_COPY, Some("transfer.copy.title")),
@@ -132,12 +242,11 @@ fn describe(data: &IDataObject, effect: Option<DROPEFFECT>) {
         szMessage: message,
         ..Default::default()
     };
+    let Some(format) = registered_format(CFSTR_DROPDESCRIPTION) else {
+        return;
+    };
     // SAFETY: DROPDESCRIPTION is packed. Copy its initialized bytes without
     // assuming u16 alignment, then transfer ownership to the data object.
-    let format = unsafe { RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION.as_ptr()) };
-    if format == 0 {
-        return;
-    }
     let bytes = unsafe {
         std::slice::from_raw_parts(
             std::ptr::from_ref(&description).cast::<u8>(),
@@ -145,14 +254,7 @@ fn describe(data: &IDataObject, effect: Option<DROPEFFECT>) {
         )
     };
     if let Ok(storage) = DropFiles::from_bytes(bytes) {
-        let _ = set_data(
-            data,
-            &FORMATETC {
-                cfFormat: format as u16,
-                ..file_format()
-            },
-            storage,
-        );
+        let _ = set_data(data, &format, storage);
     }
 }
 
@@ -179,8 +281,8 @@ impl FileTarget {
     fn dispatch(
         &self,
         mut pt: POINT,
-        paths: Option<ExternalPaths>,
-        submit: bool,
+        data: &DragData,
+        phase: Phase,
         keys: MODIFIERKEYS_FLAGS,
         mask: DROPEFFECT,
     ) -> DROPEFFECT {
@@ -195,75 +297,46 @@ impl FileTarget {
                 let position = point(px(pt.x as f32 / scale), px(pt.y as f32 / scale));
                 // OLE may deliver the final point only on Drop. A stationary
                 // cursor must never retarget a tab that closed underneath it.
-                if !submit || position != win.mouse_position() {
+                if data.last_point.replace(Some(pt)) != Some(pt) {
                     if cx.has_global::<ExternalHover>() {
                         cx.remove_global::<ExternalHover>();
                     }
-                    let event = match paths {
-                        Some(paths) => FileDropEvent::Entered { position, paths },
-                        None => FileDropEvent::Pending { position },
+                    let event = match phase {
+                        Phase::Enter => FileDropEvent::Entered {
+                            position,
+                            paths: data.paths.clone(),
+                        },
+                        _ => FileDropEvent::Pending { position },
                     };
                     win.dispatch_event(PlatformInput::FileDrop(event), cx);
                 }
-                let effect = self.owner.upgrade().map_or(DROPEFFECT_NONE, |owner| {
-                    let modal = win.has_active_dialog(cx);
-                    let workspace = owner.read(cx);
-                    if modal || !workspace.accepts_native_hover(cx) {
-                        return DROPEFFECT_NONE;
+                let action = self.owner.upgrade().and_then(|owner| {
+                    if win.has_active_dialog(cx) {
+                        return None;
                     }
-                    // A foreign source may delete originals on MOVE before the
-                    // user even sees our confirmation. Only own a move we perform.
-                    let Some(files) = &workspace.drag_origin else {
-                        return mask & DROPEFFECT_COPY;
-                    };
-                    let Some((_, target)) = ExternalHover::destination(cx) else {
-                        return DROPEFFECT_NONE;
-                    };
-                    let same_drive = files.folder.path.components().next()
-                        == target.path.components().next()
-                        && (target.source.as_ref() as &dyn std::any::Any)
-                            .is::<itinavis_files::LocalFiles>();
-                    let default = if same_drive && mask.contains(DROPEFFECT_MOVE) {
-                        FileDropAction::Move
-                    } else {
-                        FileDropAction::Copy
-                    };
-                    let operation = FileDropAction::requested(
-                        gpui_kit::Modifiers {
-                            control: keys.contains(MK_CONTROL),
-                            shift: keys.contains(MK_SHIFT),
-                            alt: keys.contains(MODIFIERKEYS_FLAGS(MK_ALT)),
-                            ..Default::default()
-                        },
-                        false,
-                        default,
-                    );
-                    let effect = match operation {
-                        FileDropAction::Copy => DROPEFFECT_COPY,
-                        FileDropAction::Move => DROPEFFECT_MOVE,
-                        FileDropAction::Link => DROPEFFECT_LINK,
-                    };
-                    if !mask.contains(effect) || !files.can_drop(operation, cx) {
-                        return DROPEFFECT_NONE;
-                    }
-                    if submit {
-                        files.submitted.set(Some(operation));
-                    }
-                    effect
+                    let (_, target) = ExternalHover::destination(cx)?;
+                    let action =
+                        drop_action(data.paths.paths(), &target, keys, mask & data.allowed)?;
+                    owner
+                        .read(cx)
+                        .accepts_native_hover(owner.entity_id(), action, cx)
+                        .then_some(action)
                 });
-                let allowed = effect != DROPEFFECT_NONE;
-                if !allowed && cx.has_global::<ExternalHover>() {
-                    cx.remove_global::<ExternalHover>();
+                // Retain the target identity even for a rejected modifier.
+                // The user may release that key without moving the pointer.
+                if ExternalHover::action(cx) != action {
+                    ExternalHover::set_action(action, cx);
+                    win.refresh();
                 }
-                if submit {
-                    let event = if allowed {
+                if phase == Phase::Drop {
+                    let event = if action.is_some() {
                         FileDropEvent::Submit { position }
                     } else {
                         FileDropEvent::Exited
                     };
                     win.dispatch_event(PlatformInput::FileDrop(event), cx);
                 }
-                effect
+                action.map_or(DROPEFFECT_NONE, effect_for)
             })
             .unwrap_or(DROPEFFECT_NONE)
     }
@@ -282,8 +355,9 @@ impl Workspace {
         owner: WeakEntity<Self>,
         point: POINTL,
         file: &std::path::Path,
-        accepted: bool,
+        expected: DROPEFFECT,
         from_workspace: bool,
+        release: MODIFIERKEYS_FLAGS,
     ) {
         use windows::Win32::System::{
             Ole::{MK_ALT, OleInitialize, OleUninitialize},
@@ -294,11 +368,7 @@ impl Workspace {
         let receiver = FileTarget::new(HWND::default(), window, owner);
         let target: IDropTarget = receiver.into();
         let paths = gpui_kit::FileDragPaths::new([(file.to_owned(), file.is_dir())]);
-        let expected = match (accepted, from_workspace) {
-            (false, _) => DROPEFFECT_NONE,
-            (true, true) => DROPEFFECT_MOVE,
-            (true, false) => DROPEFFECT_COPY,
-        };
+        let accepted = expected != DROPEFFECT_NONE;
         // SAFETY: this test owns both COM objects on the same thread.
         unsafe {
             OleInitialize(None).unwrap();
@@ -310,10 +380,10 @@ impl Workspace {
                 target
                     .DragEnter(&data, MK_LBUTTON, point, &mut effect)
                     .unwrap();
-                assert_eq!(effect, expected, "enter");
+                assert_eq!(effect, expected, "enter {file:?}");
                 assert_description(
                     &data,
-                    if accepted && from_workspace {
+                    if expected == DROPEFFECT_MOVE {
                         DROPIMAGE_MOVE
                     } else if accepted {
                         DROPIMAGE_COPY
@@ -326,16 +396,22 @@ impl Workspace {
                     MK_LBUTTON | MK_CONTROL,
                     MK_LBUTTON | MK_SHIFT,
                     MK_LBUTTON | MODIFIERKEYS_FLAGS(MK_ALT),
+                    MK_LBUTTON | MK_CONTROL | MK_SHIFT,
                 ] {
                     effect = allowed;
                     target.DragOver(keys, point, &mut effect).unwrap();
-                    let hover = if accepted && from_workspace {
-                        if keys.contains(MK_CONTROL) {
-                            DROPEFFECT_COPY
-                        } else if keys.contains(MODIFIERKEYS_FLAGS(MK_ALT)) {
+                    let hover = if accepted {
+                        if keys.contains(MODIFIERKEYS_FLAGS(MK_ALT))
+                            || keys.contains(MK_CONTROL | MK_SHIFT)
+                        {
                             DROPEFFECT_LINK
+                        } else if keys.contains(MK_CONTROL) {
+                            DROPEFFECT_COPY
+                        } else if keys.contains(MK_SHIFT) && expected == DROPEFFECT_COPY {
+                            // Explorer dropped the item into its own parent.
+                            DROPEFFECT_NONE
                         } else {
-                            DROPEFFECT_MOVE
+                            expected
                         }
                     } else {
                         expected
@@ -357,7 +433,7 @@ impl Workspace {
                         }
                     );
                 } else {
-                    if accepted {
+                    if accepted && release == MODIFIERKEYS_FLAGS(0) {
                         // Final pointer motion may arrive with Drop itself.
                         effect = allowed;
                         target
@@ -366,10 +442,25 @@ impl Workspace {
                         assert_eq!(effect, DROPEFFECT_NONE);
                     }
                     effect = allowed;
-                    target
-                        .Drop(&data, Default::default(), point, &mut effect)
-                        .unwrap();
-                    assert_eq!(effect, expected, "drop");
+                    target.Drop(&data, release, point, &mut effect).unwrap();
+                    let final_effect = if release.contains(MK_CONTROL | MK_SHIFT)
+                        || release.contains(MODIFIERKEYS_FLAGS(MK_ALT))
+                    {
+                        DROPEFFECT_LINK
+                    } else if release.contains(MK_CONTROL) {
+                        DROPEFFECT_COPY
+                    } else {
+                        expected
+                    };
+                    if final_effect == DROPEFFECT_MOVE {
+                        assert_eq!(effect, DROPEFFECT_NONE, "source must not delete");
+                        assert_eq!(
+                            super::drag::data_flag(&data, CFSTR_PERFORMEDDROPEFFECT),
+                            Some(0)
+                        );
+                    } else {
+                        assert_eq!(effect, final_effect, "drop");
+                    }
                 }
             }
             drop(data);
@@ -381,17 +472,11 @@ impl Workspace {
 
 #[cfg(test)]
 fn assert_description(data: &IDataObject, expected: windows::Win32::UI::Shell::DROPIMAGETYPE) {
-    use windows_sys::Win32::System::{
-        DataExchange::RegisterClipboardFormatW,
-        Memory::{GlobalLock, GlobalUnlock},
-    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
     // SAFETY: this test is reading its own DROPDESCRIPTION from the STA.
     unsafe {
         let mut storage = data
-            .GetData(&FORMATETC {
-                cfFormat: RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION.as_ptr()) as u16,
-                ..file_format()
-            })
+            .GetData(&registered_format(CFSTR_DROPDESCRIPTION).unwrap())
             .unwrap();
         let mem = storage.u.hGlobal.0;
         let src = GlobalLock(mem).cast::<DROPDESCRIPTION>();
@@ -424,15 +509,20 @@ impl IDropTarget_Impl for FileTarget_Impl {
         // SAFETY: OLE supplies a writable effect for the duration of this call.
         let effect = unsafe { effect.as_mut() }.ok_or(E_POINTER)?;
         let data = data.ok()?;
-        let paths = effect
-            .contains(DROPEFFECT_COPY)
+        let paths = (*effect & super::drag::allowed_effects() != DROPEFFECT_NONE)
             .then(|| read_paths(data))
             .flatten();
         let mask = *effect;
         *effect = DROPEFFECT_NONE;
         if let Some(paths) = paths {
-            self.data.replace(Some(data.clone()));
-            *effect = self.dispatch(screen(pt), Some(paths), false, keys, mask);
+            let drag = Rc::new(DragData {
+                object: data.clone(),
+                paths,
+                allowed: mask,
+                last_point: Cell::default(),
+            });
+            self.data.replace(Some(drag.clone()));
+            *effect = self.dispatch(screen(pt), &drag, Phase::Enter, keys, mask);
             self.update_feedback(data, *effect);
         }
         if let Some(helper) = &self.helper {
@@ -454,8 +544,8 @@ impl IDropTarget_Impl for FileTarget_Impl {
         let effect = unsafe { effect.as_mut() }.ok_or(E_POINTER)?;
         let data = self.data.borrow().clone();
         *effect = if let Some(data) = data {
-            let allowed = self.dispatch(screen(pt), None, false, keys, *effect);
-            self.update_feedback(&data, allowed);
+            let allowed = self.dispatch(screen(pt), &data, Phase::Over, keys, *effect);
+            self.update_feedback(&data.object, allowed);
             allowed
         } else {
             DROPEFFECT_NONE
@@ -479,7 +569,7 @@ impl IDropTarget_Impl for FileTarget_Impl {
             }
         }
         if let Some(data) = data {
-            describe(&data, None);
+            describe(&data.object, None);
             let outgoing = self.window.clone().update(|win, cx| {
                 win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
                 Workspace::workspaces(cx).any(|w| w.read(cx).drag_origin.is_some())
@@ -487,7 +577,7 @@ impl IDropTarget_Impl for FileTarget_Impl {
             // DragLeave clears IsShowingText on the shared data object.
             // A drag from Itinavis may pass through another workspace.
             if matches!(outgoing, Ok(true)) {
-                enable_shell_caption(&data);
+                enable_shell_caption(&data.object);
             }
         }
         Ok(())
@@ -502,16 +592,18 @@ impl IDropTarget_Impl for FileTarget_Impl {
     ) -> Result<()> {
         // SAFETY: the in/out effect belongs to this OLE callback.
         let effect = unsafe { effect.as_mut() }.ok_or(E_POINTER)?;
-        if !effect.contains(DROPEFFECT_COPY) || self.data.take().is_none() {
+        let data = data.ok()?;
+        let Some(drag) = self.data.take() else {
             *effect = DROPEFFECT_NONE;
             return self.DragLeave();
-        }
+        };
         self.feedback.set(None);
-        *effect = self.dispatch(screen(pt), None, true, keys, *effect);
+        let requested = self.dispatch(screen(pt), &drag, Phase::Drop, keys, *effect);
+        *effect = performed_effect(data, requested);
         if let Some(helper) = &self.helper {
             // SAFETY: the data and screen point live until the call returns.
             unsafe {
-                let _ = helper.Drop(data.ok()?, &screen(pt), *effect);
+                let _ = helper.Drop(data, &screen(pt), *effect);
             }
         }
         Ok(())

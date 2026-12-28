@@ -616,6 +616,8 @@ impl Workspace {
         }
         while let Some((id, work, progress)) = self.transfers.next(self.settings.serial) {
             let (target, moved_from) = work.refresh_targets();
+            let moving_files =
+                matches!(&work, Work::Files(files) if files.action == TaskAction::Move);
             // A paused or slow network stream must not occupy a GPUI executor thread.
             let (done, receiver) = async_channel::bounded(1);
             let preparing = self.transfers.recovery.preparing.remove(&id);
@@ -660,6 +662,13 @@ impl Workspace {
                     }
                     if let Some(source) = moved_from {
                         w.refresh_location(&source, cx);
+                        // The drag may have started in another window. Its
+                        // native loop ended before the user confirmed the move.
+                        if moving_files {
+                            for other in Self::other_workspaces(cx) {
+                                other.update(cx, |w, cx| w.refresh_location(&source, cx));
+                            }
+                        }
                     }
                     w.schedule_transfers(window, cx);
                 });

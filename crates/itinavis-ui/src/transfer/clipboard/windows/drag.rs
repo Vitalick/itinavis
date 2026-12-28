@@ -6,7 +6,7 @@ use super::DropFiles;
 use crate::Workspace;
 use gpui_kit::{Context, FileDragPaths, Window};
 use itinavis::label;
-use itinavis_files_ui::{DraggedFiles, FileDragMode};
+use itinavis_files_ui::{DraggedFiles, ExternalHover, FileDragMode, FileDropAction};
 use std::{io, rc::Rc};
 use windows::Win32::{
     Foundation::{HGLOBAL, HWND},
@@ -23,6 +23,10 @@ use windows::Win32::{
 impl super::super::FileDragPlatform for Workspace {
     type Target = HWND;
     const DRAG_MODE: FileDragMode = FileDragMode::NativeWithFallback;
+
+    fn native_action(_: &Window, cx: &gpui_kit::App) -> Option<FileDropAction> {
+        ExternalHover::action(cx)
+    }
 
     fn create_link(source: &std::path::Path, destination: &std::path::Path) -> io::Result<()> {
         use windows::{
@@ -186,9 +190,13 @@ fn prepare_drag_image(
 }
 
 fn caption_format() -> Option<FORMATETC> {
+    registered_format(windows_core::w!("IsShowingText"))
+}
+
+pub(super) fn registered_format(name: windows_core::PCWSTR) -> Option<FORMATETC> {
     use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
     // SAFETY: this registers a format name without opening the clipboard.
-    let id = unsafe { RegisterClipboardFormatW(windows_core::w!("IsShowingText").as_ptr()) };
+    let id = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
     (id != 0).then(|| FORMATETC {
         cfFormat: id as u16,
         ..file_format()
@@ -301,11 +309,16 @@ fn first_drag_image_is_ready_before_entering_another_window() {
 
 #[cfg(test)]
 pub(super) fn caption_flag(data: &IDataObject) -> Option<i32> {
+    data_flag(data, windows_core::w!("IsShowingText"))
+}
+
+#[cfg(test)]
+pub(super) fn data_flag(data: &IDataObject, name: windows_core::PCWSTR) -> Option<i32> {
     use windows::Win32::System::Ole::ReleaseStgMedium;
     use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
     // SAFETY: this test reads its own data object on the OLE apartment.
     unsafe {
-        let mut storage = data.GetData(&caption_format()?).ok()?;
+        let mut storage = data.GetData(&registered_format(name)?).ok()?;
         let mem = storage.u.hGlobal.0;
         assert!(GlobalSize(mem) >= size_of::<i32>());
         let value = GlobalLock(mem).cast::<i32>();

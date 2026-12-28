@@ -159,6 +159,58 @@ impl FileSource for ReadOnly {
 }
 
 #[gpui_kit::test]
+async fn file_drag_uses_the_last_modifier_without_pointer_motion(cx: &mut TestAppContext) {
+    use super::{Status, wait_for};
+    use gpui_kit::{Modifiers, test::TestEventExt};
+    let pair = Pair::open(cx).await;
+    let source = pair.temp.path().join("source/a.txt");
+    for (target, copy, folder) in [
+        (("body", pair.peer), true, "target"),
+        (("tab", pair.alternate), false, "alternate"),
+    ] {
+        let end = pair.start(cx, target);
+        pair.frame(cx, |win, cx| {
+            let select = |copy| {
+                if cx.platform_info().is_mac() {
+                    Modifiers {
+                        alt: copy,
+                        platform: !copy,
+                        ..Default::default()
+                    }
+                } else {
+                    Modifiers {
+                        control: copy,
+                        shift: !copy,
+                        ..Default::default()
+                    }
+                }
+            };
+            let (before, release) = (select(!copy), select(copy));
+            win.change_modifiers(before, cx);
+            win.change_modifiers(release, cx);
+            assert!(cx.has_active_drag());
+            win.pointer_up(end, MouseButton::Left, cx);
+            win.change_modifiers(Modifiers::default(), cx);
+        });
+        assert!(source.is_file());
+        let dest = pair.temp.path().join(folder);
+        pair.frame(cx, |win, cx| {
+            assert_eq!(win.find("tx-path").value(), dest.to_str());
+            win.click("ok", cx);
+        });
+        wait_for(cx, &pair.workspace, |w| {
+            w.transfers.jobs.len() == if copy { 1 } else { 2 }
+                && w.transfers
+                    .jobs
+                    .iter()
+                    .all(|job| matches!(job.state, Status::Done))
+        });
+        assert_eq!(fs::read(dest.join("a.txt")).unwrap(), b"a");
+        assert_eq!(source.is_file(), copy);
+    }
+}
+
+#[gpui_kit::test]
 async fn file_drag_rejects_parent_self_escape_and_release_outside(cx: &mut TestAppContext) {
     let pair = Pair::open(cx).await;
     let target = ("body", pair.peer);

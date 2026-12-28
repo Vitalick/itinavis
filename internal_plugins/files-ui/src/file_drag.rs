@@ -34,6 +34,10 @@ pub enum FileDropAction {
 }
 
 impl FileDropAction {
+    pub fn from_window(win: &Window, cx: &App) -> Self {
+        Self::requested(win.modifiers(), cx.platform_info().is_mac(), Self::Copy)
+    }
+
     pub fn requested(keys: Modifiers, mac: bool, default: Self) -> Self {
         match (mac, keys.alt, keys.platform, keys.control, keys.shift) {
             (true, true, true, ..) | (false, true, ..) | (false, _, _, true, true) => Self::Link,
@@ -72,6 +76,7 @@ pub struct ExternalHover {
     pane: EntityId,
     source: std::sync::Weak<dyn itinavis_files::FileSource>,
     path: PathBuf,
+    action: Option<FileDropAction>,
 }
 
 impl Global for ExternalHover {}
@@ -93,7 +98,19 @@ impl ExternalHover {
             pane,
             source: Arc::downgrade(&folder.source),
             path: folder.path.clone(),
+            // A plain GPUI ExternalPaths event has no source effect mask.
+            action: Some(FileDropAction::Copy),
         });
+    }
+
+    pub fn action(cx: &App) -> Option<FileDropAction> {
+        cx.try_global::<Self>()?.action
+    }
+
+    pub fn set_action(action: Option<FileDropAction>, cx: &mut App) {
+        if cx.has_global::<Self>() {
+            cx.global_mut::<Self>().action = action;
+        }
     }
 
     pub fn matches(pane: EntityId, folder: &Location, cx: &App) -> bool {
@@ -121,34 +138,48 @@ impl FilePane {
         let external = target.clone();
         let id = cx.entity_id();
         let tint = cx.theme().list_active;
-        row.drag_over::<FileDrag>(move |s, _, _, _| s.bg(tint))
-            .drag_over::<ExternalPaths>(move |s, _, _, cx| {
-                if cx.has_global::<ExternalHover>() {
-                    s.bg(tint)
-                } else {
-                    s
-                }
-            })
-            .on_drag_move(move |event: &DragMoveEvent<FileDrag>, _, cx| {
-                if event.bounds.contains(&event.event.position)
-                    && let Some(files) = event.drag(cx).files()
-                {
-                    files.hover(id, &target);
-                }
-            })
-            .on_drag_move(move |event: &DragMoveEvent<ExternalPaths>, _, cx| {
-                if event.bounds.contains(&event.event.position) {
-                    ExternalHover::record(id, &external, cx);
-                }
-            })
-            .on_drop(cx.listener(move |pane, drag: &FileDrag, _, cx| {
-                if let Some(files) = drag.files() {
-                    pane.drop_into(index, &path, DropSource::Pane(files.clone()), cx);
-                }
-            }))
-            .on_drop(cx.listener(move |pane, paths: &ExternalPaths, _, cx| {
-                pane.drop_into(index, &expected, DropSource::External(paths.clone()), cx);
-            }))
+        row.drag_over::<FileDrag>(move |s, drag, win, cx| {
+            if drag
+                .files()
+                .is_some_and(|files| files.can_drop(FileDropAction::from_window(win, cx), cx))
+            {
+                s.bg(tint)
+            } else {
+                s
+            }
+        })
+        .drag_over::<ExternalPaths>(move |s, _, _, cx| {
+            if ExternalHover::action(cx).is_some() {
+                s.bg(tint)
+            } else {
+                s
+            }
+        })
+        .on_drag_move(move |event: &DragMoveEvent<FileDrag>, _, cx| {
+            if event.bounds.contains(&event.event.position)
+                && let Some(files) = event.drag(cx).files()
+            {
+                files.hover(id, &target);
+            }
+        })
+        .on_drag_move(move |event: &DragMoveEvent<ExternalPaths>, _, cx| {
+            if event.bounds.contains(&event.event.position) {
+                ExternalHover::record(id, &external, cx);
+            }
+        })
+        .on_drop(cx.listener(move |pane, drag: &FileDrag, win, cx| {
+            if let Some(files) = drag.files() {
+                // The pane event is delivered after this pointer callback.
+                let files = files.clone();
+                files
+                    .submitted
+                    .set(Some(FileDropAction::from_window(win, cx)));
+                pane.drop_into(index, &path, DropSource::Pane(files), cx);
+            }
+        }))
+        .on_drop(cx.listener(move |pane, paths: &ExternalPaths, _, cx| {
+            pane.drop_into(index, &expected, DropSource::External(paths.clone()), cx);
+        }))
     }
 
     fn drop_into(&self, index: usize, path: &Path, source: DropSource, cx: &mut Context<Self>) {
@@ -170,15 +201,31 @@ impl FilePane {
 
 impl DraggedFiles {
     pub fn can_drop(&self, action: FileDropAction, cx: &App) -> bool {
+        let target = self.target.borrow();
+        let Some((_, folder)) = target.as_ref() else {
+            return false;
+        };
+        if folder.source.publication() == itinavis_files::Publication::ReadOnly {
+            return false;
+        }
+        if self.folder.same_storage(folder) {
+            let path = folder.storage_path();
+            if self.folder.storage_path() == path
+                || self.entries.iter().any(|e| {
+                    e.kind == Kind::Folder
+                        && path.starts_with(self.folder.source.storage_path(&e.path))
+                })
+            {
+                return false;
+            }
+        }
         match action {
             FileDropAction::Copy => true,
             FileDropAction::Move => self.pane.upgrade().is_some_and(|p| p.read(cx).writable()),
             FileDropAction::Link => {
-                self.native_paths(cx).is_some()
-                    && self.target.borrow().as_ref().is_some_and(|(_, folder)| {
-                        (folder.source.as_ref() as &dyn std::any::Any)
-                            .is::<itinavis_files::LocalFiles>()
-                    })
+                self.has_native_paths(cx)
+                    && (folder.source.as_ref() as &dyn std::any::Any)
+                        .is::<itinavis_files::LocalFiles>()
             }
         }
     }
@@ -197,20 +244,21 @@ impl DraggedFiles {
                     && previous.path == folder.path
             })
     }
+    fn has_native_paths(&self, cx: &App) -> bool {
+        self.pane.upgrade().is_some_and(|owner| {
+            let pane = owner.read(cx);
+            pane.ready() && pane.folder.same_location(&self.folder)
+        }) && (self.folder.source.as_ref() as &dyn std::any::Any).is::<itinavis_files::LocalFiles>()
+            && self
+                .entries
+                .iter()
+                .all(|e| e.path.is_absolute() && e.kind != Kind::Other)
+    }
+
     /// Only paths in the native filesystem can be opened by another application.
     /// Resolve them from the drag snapshot, even if the marks have since changed.
     pub fn native_paths(&self, cx: &App) -> Option<FileDragPaths> {
-        let owner = self.pane.upgrade()?;
-        let pane = owner.read(cx);
-        if !pane.ready()
-            || !pane.folder.same_location(&self.folder)
-            || !(self.folder.source.as_ref() as &dyn std::any::Any)
-                .is::<itinavis_files::LocalFiles>()
-            || self
-                .entries
-                .iter()
-                .any(|e| !e.path.is_absolute() || e.kind == Kind::Other)
-        {
+        if !self.has_native_paths(cx) {
             return None;
         }
         Some(FileDragPaths::new(
@@ -297,11 +345,7 @@ pub(super) struct DragCaption(Option<String>, Option<Rc<DraggedFiles>>);
 
 impl Render for DragCaption {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let action = FileDropAction::requested(
-            win.modifiers(),
-            cx.platform_info().is_mac(),
-            FileDropAction::Copy,
-        );
+        let action = FileDropAction::from_window(win, cx);
         let (icon, caption) = match action {
             _ if self
                 .1
