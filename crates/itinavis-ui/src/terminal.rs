@@ -49,6 +49,26 @@ fn shortcut_item(name: &str, key: &str) -> PopupMenuItem {
 }
 
 pub(super) fn bind_input_keys(cx: &mut App) {
+    // Keep tree shortcuts local to the list. The filter and inline editor
+    // retain normal text editing bindings.
+    cx.bind_keys(
+        [
+            "ctrl-c",
+            "cmd-c",
+            "ctrl-v",
+            "cmd-v",
+            "ctrl-x",
+            "cmd-x",
+            "enter",
+            "shift-enter",
+            "alt-enter",
+            "f2",
+            "delete",
+            "up",
+            "down",
+        ]
+        .map(|key| KeyBinding::new(key, NoAction, Some("CommandTree"))),
+    );
     // GPUI resolves the window root's traversal and clipboard actions before raw
     // key events. Suppress those actions only while a PTY owns keyboard input.
     for context in [INPUT_CONTEXT, DISPATCH_CONTEXT] {

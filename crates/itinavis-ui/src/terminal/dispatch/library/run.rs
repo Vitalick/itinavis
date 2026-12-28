@@ -1,10 +1,17 @@
-//! Explicit runs use the footer's route without replacing a pending draft.
+//! The default Run follows the footer. Explicit scopes leave its checks and draft intact.
 use super::*;
 
-#[derive(Clone, Copy)]
+use sequence::Payload;
+use std::time::Duration;
+
+#[derive(Clone)]
 pub(super) enum SavedAction {
     Run,
     Insert,
+    Active,
+    All,
+    Visible,
+    Groups(BTreeSet<PaneId>),
 }
 
 impl Library {
@@ -36,17 +43,28 @@ impl Workspace {
         &mut self,
         action: SavedAction,
         name: &str,
-        text: String,
+        command: &Command,
+        value: &str,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
-        match action {
-            SavedAction::Run => self.run_saved_command(name, text, win, cx),
-            SavedAction::Insert => self
+        let text = expand(command.body(), value).ok_or("snippet.invalid_value")?;
+        if matches!(action, SavedAction::Insert) {
+            return self
                 .insert_command(&text, win, cx)
                 .then_some(())
-                .ok_or("terminal.missing"),
+                .ok_or("terminal.missing");
         }
+        let payload = if command.options().send_string {
+            sequence::parse(command.body(), value, || {
+                cx.read_from_clipboard()
+                    .and_then(|clip| clip.text())
+                    .map(|s| clipboard_text(&s))
+            })?
+        } else {
+            Payload::Command(text)
+        };
+        self.run_saved_command(action, name, payload, win, cx)
     }
 
     pub(super) fn request_saved_command(
@@ -59,10 +77,10 @@ impl Workspace {
     ) -> Result<(), &'static str> {
         let body = command.body();
         if !body.contains(PARAMETER) {
-            return self.apply_saved_command(action, name, body.to_owned(), win, cx);
+            return self.apply_saved_command(action, name, command, "", win, cx);
         }
         // An open prompt must not follow a reconnect or a changed set of recipients.
-        let target = |w: &Workspace, cx: &App| {
+        let target = |w: &Workspace, action: &SavedAction, cx: &App| {
             let pane = w.files.get(&w.active).map(|s| s.pane.entity_id());
             let route = w.visible_dispatch(cx).map(|form| {
                 let bar = form.read(cx);
@@ -71,10 +89,17 @@ impl Workspace {
                     bar.selected().map(Recipient::identity).collect::<Vec<_>>(),
                 )
             });
-            (pane, route)
+            (
+                pane,
+                route,
+                w.saved_targets(action, cx)
+                    .iter()
+                    .map(Recipient::identity)
+                    .collect::<Vec<_>>(),
+            )
         };
-        let original = std::rc::Rc::new(target(self, cx));
-        let body = SharedString::from(body.to_owned());
+        let original = std::rc::Rc::new(target(self, &action, cx));
+        let command = std::rc::Rc::new(command.clone());
         let owner = cx.weak_entity();
         let name = SharedString::from(name.to_owned());
         let caption = command.prompt().map_or_else(
@@ -82,8 +107,8 @@ impl Workspace {
             |prompt| format!("{prompt} {PARAMETER}"),
         );
         let submit = match action {
-            SavedAction::Run => "snippet.run",
             SavedAction::Insert => "snippet.insert",
+            _ => "snippet.run",
         };
         let input = cx.new(|cx| InputState::new(win, cx).placeholder(PARAMETER));
         let focus = input.focus_handle(cx);
@@ -93,7 +118,8 @@ impl Workspace {
             let input = input.clone();
             let invalid = invalid.clone();
             let name = name.clone();
-            let body = body.clone();
+            let command = command.clone();
+            let action = action.clone();
             let original = original.clone();
             dialog
                 .confirm()
@@ -137,22 +163,24 @@ impl Workspace {
                     if field.is_composing() {
                         return false;
                     }
-                    let Some(text) =
-                        expand(&body, &field.value()).filter(|s| store::valid("command", s))
-                    else {
+                    let value = field.value();
+                    if !expand(command.body(), &value).is_some_and(|s| store::valid("command", &s))
+                    {
                         win.focus(&input.focus_handle(cx), cx);
                         invalid.update(cx, |v, _| *v = true);
                         win.refresh();
                         return false;
                     };
                     // Close this dialog before opening a broadcast confirmation or focusing the draft.
+                    let action = action.clone();
+                    let command = command.clone();
                     let owner = owner.clone();
                     let original = original.clone();
                     let name = name.clone();
                     win.defer(cx, move |win, cx| {
                         let _ = owner.update(cx, |w, cx| {
-                            let result = if target(w, cx) == *original {
-                                w.apply_saved_command(action, &name, text, win, cx)
+                            let result = if target(w, &action, cx) == *original {
+                                w.apply_saved_command(action, &name, &command, &value, win, cx)
                             } else {
                                 Err("snippet.cannot_run")
                             };
@@ -169,10 +197,30 @@ impl Workspace {
         Ok(())
     }
 
+    fn saved_targets(&self, action: &SavedAction, cx: &App) -> Vec<Recipient> {
+        if matches!(action, SavedAction::Run | SavedAction::Insert) {
+            return self
+                .visible_dispatch(cx)
+                .map(|form| form.read(cx).selected().cloned().collect())
+                .unwrap_or_default();
+        }
+        self.recipients(self.current_recipient(cx), cx)
+            .into_iter()
+            .filter(|r| match action {
+                SavedAction::Active => r.checked,
+                SavedAction::Visible => r.visible,
+                SavedAction::All => true,
+                SavedAction::Groups(groups) => groups.contains(&r.group),
+                _ => false,
+            })
+            .collect()
+    }
+
     fn run_saved_command(
         &mut self,
+        action: SavedAction,
         name: &str,
-        text: String,
+        payload: Payload,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
@@ -180,7 +228,13 @@ impl Workspace {
         if !self.settings.command || self.dispatch_blocked(cx) {
             return Err(UNAVAILABLE);
         }
-        let Some(form) = self.visible_dispatch(cx).cloned() else {
+        if self.sending_commands(cx) {
+            return Err(UNAVAILABLE);
+        }
+        if matches!(action, SavedAction::Run) && self.visible_dispatch(cx).is_none() {
+            let Payload::Command(text) = payload else {
+                return Err(UNAVAILABLE);
+            };
             let input = self.file_draft(cx).cloned().ok_or(UNAVAILABLE)?;
             if input.read(cx).is_composing() {
                 return Err(UNAVAILABLE);
@@ -196,27 +250,48 @@ impl Workspace {
             }
             return self.run_command(&text, cx).then_some(()).ok_or(UNAVAILABLE);
         };
-        let bar = form.read(cx);
-        if bar.active != self.active
-            || bar.sending()
-            || bar.selected().next().is_none()
-            || bar.selected().any(|r| r.live(self, cx).is_none())
-        {
+        let targets = self.saved_targets(&action, cx);
+        if targets.is_empty() || targets.iter().any(|r| r.live(self, cx).is_none()) {
             return Err(UNAVAILABLE);
         }
-        let confirm = self.settings.confirm_saved_broadcast && bar.selected().nth(1).is_some();
-        let names = bar.recipients();
+        if self.visible_dispatch(cx).is_none() {
+            if self.command_dispatch.is_none() {
+                self.command_dispatch = self.create_dispatch(true, win, cx);
+            }
+            if let Some(form) = &self.command_dispatch {
+                if form.read(cx).active != self.active {
+                    return Err(UNAVAILABLE);
+                }
+                form.update(cx, |bar, cx| {
+                    bar.manual = true;
+                    bar.picker = false;
+                    cx.notify();
+                });
+            }
+        }
+        let form = self.visible_dispatch(cx).cloned().ok_or(UNAVAILABLE)?;
+        let confirm = self.settings.confirm_saved_broadcast && targets.len() > 1;
+        let names = targets
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         let stagger = self.settings.stagger_commands;
         let active = self.active;
-        let recipients: Vec<_> = bar.selected().map(Recipient::identity).collect();
-        // Recheck the exact sessions approved by the user. Delivery also
-        // validates the owner, encodings and availability before any writes.
+        let owner = cx.weak_entity();
+        let payload = std::rc::Rc::new(payload);
+        // Recheck the approved sessions after the parameter prompt and confirmation.
         let send = move |cx: &mut App| {
+            let unchanged = owner.upgrade().is_some_and(|w| {
+                let w = w.read(cx);
+                w.active == active
+                    && w.visible_dispatch(cx) == Some(&form)
+                    && w.saved_targets(&action, cx)
+                        .iter()
+                        .map(Recipient::identity)
+                        .eq(targets.iter().map(Recipient::identity))
+            });
             form.update(cx, |bar, cx| {
-                let unchanged = bar
-                    .selected()
-                    .map(Recipient::identity)
-                    .eq(recipients.iter().copied());
                 if bar.active != active
                     || bar.sending()
                     || bar.stagger_commands(cx) != stagger
@@ -225,7 +300,14 @@ impl Workspace {
                     bar.error = Some(label(UNAVAILABLE));
                 } else {
                     bar.picker = false;
-                    bar.error = bar.deliver(Message::Command(&text), cx).err();
+                    let messages = match payload.as_ref() {
+                        Payload::Command(text) => vec![(Duration::ZERO, Message::Command(text))],
+                        Payload::String(steps) => steps
+                            .iter()
+                            .map(|(at, text)| (*at, Message::Raw(text)))
+                            .collect(),
+                    };
+                    bar.error = bar.deliver_to(&targets, &messages, stagger, cx).err();
                 }
                 cx.notify();
                 bar.error.is_none()
@@ -266,7 +348,7 @@ impl Workspace {
 }
 
 impl Recipient {
-    fn identity(&self) -> (PaneId, EntityId, u64) {
+    pub(super) fn identity(&self) -> (PaneId, EntityId, u64) {
         (self.id, self.shell.entity_id(), self.epoch)
     }
 }

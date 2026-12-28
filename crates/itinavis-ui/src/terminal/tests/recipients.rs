@@ -1524,3 +1524,90 @@ async fn tab_recipients_change_without_switching_or_recording_direct_input(
         });
     }
 }
+
+#[gpui_kit::test]
+async fn saved_command_scopes_keep_the_draft_targets_and_parse_only_send_strings(
+    cx: &mut TestAppContext,
+) {
+    use std::time::Duration;
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    crate::settings::write_json(
+        &path,
+        &serde_json::json!({
+            "Literal": r"echo C:\new\test",
+            "Keys": {"body": r"\e\t\b\r\n\p\\\v{{value}}", "options": {"send_string": true}},
+        }),
+    )
+    .unwrap();
+    let tabs = Terminals::open(cx).await;
+    tabs.split_right(cx, 2);
+    tabs.toggle_checks(cx, &[1]);
+    tabs.act(cx, |win, cx| {
+        tabs.workspace.update(cx, |w, cx| {
+            w.settings.confirm_saved_broadcast = false;
+            w.settings.stagger_commands = false;
+            w.server_view.commands_pinned = true;
+            w.toggle_library(win, cx);
+        });
+    });
+    let sent = |ids: &[usize]| {
+        for (i, rx) in tabs.receivers.iter().enumerate() {
+            if ids.contains(&i) {
+                assert_eq!(rx.try_recv().unwrap(), b"echo C:\\new\\test\r");
+            }
+            assert!(rx.is_empty());
+        }
+    };
+    tabs.act(cx, |win, cx| {
+        win.click("saved-command-Literal", cx);
+        win.press("enter", cx);
+    });
+    sent(&[0]);
+    tabs.act(cx, |win, cx| win.press("shift-enter", cx));
+    sent(&[0, 1, 2]);
+    tabs.assert_draft_targets(cx, &[1]);
+    let scope = |cx: &mut TestAppContext, title: &str| {
+        tabs.act(cx, |win, cx| win.right_click("saved-command-Literal", cx));
+        tabs.act(cx, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let item = menu.find_by_label(&itinavis::label("snippet.send_to"));
+            menu.hover(item.path().last().unwrap().clone(), cx);
+        });
+        cx.background_executor
+            .advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+        tabs.act(cx, |win, cx| {
+            let mut menu = win.within("submenu");
+            let item = menu.find_by_label(&itinavis::label(title));
+            menu.click(item.path().last().unwrap().clone(), cx);
+        });
+    };
+    scope(cx, "snippet.send_visible");
+    sent(&[0, 2]);
+    scope(cx, "snippet.send_groups");
+    tabs.act(cx, |win, cx| {
+        win.click(("snippet.group", 0usize), cx);
+        win.click("ok", cx);
+    });
+    sent(&[0, 1]);
+    tabs.assert_draft_targets(cx, &[1]);
+    tabs.act(cx, |win, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(r"x\n".into()));
+        win.click("saved-command-Keys", cx);
+        win.press("enter", cx);
+    });
+    tabs.act(cx, |win, cx| {
+        win.input(r"y\t", cx);
+        win.click("ok", cx);
+    });
+    assert_eq!(tabs.receivers[0].try_recv().unwrap(), b"\x1b\t\x08\r\n");
+    cx.background_executor
+        .advance_clock(Duration::from_millis(999));
+    cx.run_until_parked();
+    sent(&[]);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(tabs.receivers[0].try_recv().unwrap(), br"\x\ny\t");
+    sent(&[]);
+}

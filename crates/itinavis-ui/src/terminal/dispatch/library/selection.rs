@@ -71,12 +71,29 @@ impl Library {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.keystroke.key == "delete" && !self.marked.is_empty() && !win.has_active_dialog(cx)
-        {
-            win.prevent_default();
-            cx.stop_propagation();
-            self.delete_marked(win, cx);
+        if self.busy || win.has_active_dialog(cx) {
+            return;
         }
+        let key = &event.keystroke;
+        let mods = key.modifiers;
+        if mods.control || mods.platform {
+            return;
+        }
+        match (mods.alt, mods.shift, key.key.as_str()) {
+            (false, false, "delete") if !self.marked.is_empty() => self.delete_marked(win, cx),
+            (false, false, "enter") if self.list_focus.is_focused(win) => {
+                self.use_selected(SavedAction::Active, win, cx)
+            }
+            (false, true, "enter") if self.list_focus.is_focused(win) => {
+                self.use_selected(SavedAction::All, win, cx)
+            }
+            (true, false, "enter") if self.selection().is_some() => {
+                self.edit_command(self.selected.clone(), win, cx)
+            }
+            _ => return,
+        }
+        win.prevent_default();
+        cx.stop_propagation();
     }
 
     fn group_checkbox(

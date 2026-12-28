@@ -20,6 +20,8 @@ struct CommandEditor {
     description: Entity<InputState>,
     color: Entity<ColorPickerState>,
     hide_tooltip: bool,
+    send_string: bool,
+    show_help: bool,
     language: String,
     busy: bool,
     error: Option<&'static str>,
@@ -118,6 +120,8 @@ impl CommandEditor {
             description,
             color,
             hide_tooltip: options.hide_tooltip,
+            send_string: options.send_string,
+            show_help: false,
             language: language.to_owned(),
             busy: false,
             error: None,
@@ -133,6 +137,37 @@ impl CommandEditor {
         self.busy = busy;
         self.error = error;
         cx.notify();
+    }
+
+    fn function_picker(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let owner = cx.weak_entity();
+        let string = self.send_string;
+        Button::new("snippet.function")
+            .small()
+            .disabled(self.busy)
+            .dropdown_caret(true)
+            .label(label(if string {
+                "snippet.string"
+            } else {
+                "snippet.command"
+            }))
+            .accessibility_label(label("snippet.function"))
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+                for (send_string, key) in [(false, "snippet.command"), (true, "snippet.string")] {
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label(key))
+                            .checked(send_string == string)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |form, cx| {
+                                    form.send_string = send_string;
+                                    cx.notify();
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
     }
 
     fn language_picker(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -204,6 +239,18 @@ impl Render for CommandEditor {
                     .items_center()
                     .flex_wrap()
                     .gap_2()
+                    .child(hint("snippet.function"))
+                    .child(self.function_picker(cx))
+                    .child(div().flex_1())
+                    .child(hint("snippet.language"))
+                    .child(self.language_picker(cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
                     .child(hint("command.title"))
                     .child(
                         Button::new("snippet.insert-param")
@@ -221,10 +268,38 @@ impl Render for CommandEditor {
                                 cx.notify();
                             })),
                     )
-                    .child(div().flex_1())
-                    .child(hint("snippet.language"))
-                    .child(self.language_picker(cx)),
+                    .child(
+                        Button::new("snippet.clear-body")
+                            .small()
+                            .disabled(self.busy)
+                            .label(label("snippet.clear_body"))
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                s.text.update(cx, |input, cx| {
+                                    input.select_all(win, cx);
+                                    input.replace("", win, cx);
+                                    input.focus(win, cx);
+                                });
+                                cx.notify();
+                            })),
+                    )
+                    .when(self.send_string, |d| {
+                        d.child(
+                            Button::new("snippet.sequences")
+                                .small()
+                                .label(label("snippet.sequences"))
+                                .selected(self.show_help)
+                                .toggled(self.show_help)
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.show_help = !s.show_help;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             )
+            .when(self.send_string, |d| {
+                d.child(hint("snippet.string_hint"))
+                    .when(self.show_help, |d| d.child(hint("snippet.sequence_help")))
+            })
             .child(
                 div()
                     .id("snippet.body")
@@ -380,7 +455,7 @@ impl Library {
                 icon_color: form.color.read(cx).value().map(packed),
                 description: form.description.read(cx).value().trim().to_owned(),
                 hide_tooltip: form.hide_tooltip,
-                send_string: false,
+                send_string: form.send_string,
             },
         );
         if !command.valid(&name) {

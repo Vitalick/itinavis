@@ -3,6 +3,7 @@ use super::*;
 use gpui_kit::component::Selectable as _;
 use itinavis_ui_components::Textarea;
 mod editor;
+mod groups;
 #[cfg(test)]
 mod interaction_tests;
 mod menu;
@@ -10,6 +11,7 @@ mod pinned;
 mod preview;
 mod run;
 mod selection;
+mod sequence;
 use run::SavedAction;
 mod store;
 mod tree;

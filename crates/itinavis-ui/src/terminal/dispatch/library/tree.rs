@@ -183,6 +183,7 @@ impl Library {
                         if !key.imported {
                             s.range_start = Some(key.name.clone());
                         }
+                        win.focus(&s.list_focus, cx);
                         s.choose(key.clone(), win, cx);
                         if event.click_count() == 2 {
                             s.use_selected(SavedAction::Run, win, cx);
@@ -245,6 +246,7 @@ impl Library {
         let list = selection_tree::list(cx)
             .id("library-content")
             .test_support()
+            .key_context("CommandTree")
             .track_focus(&self.list_focus)
             .on_key_down(cx.listener(Self::selection_key))
             .relative()
