@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn inline_key_names_follow_the_platform_without_changing_english_verbs() {
         let enter = shortcut("Enter");
-        for language in ["en", "ru"] {
+        for language in ["en", "ru", "zh-CN"] {
             for key in [
                 "command.ssh_draft",
                 "command.dispatch.direct_hint",
