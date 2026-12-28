@@ -48,7 +48,7 @@ fn answer<T>(
     }
 }
 
-pub use wire::{AgentKey, KeyFile};
+pub use wire::{AgentKey, KeyFile, KeyType};
 
 pub fn write_key_file(
     operation: KeyFile,

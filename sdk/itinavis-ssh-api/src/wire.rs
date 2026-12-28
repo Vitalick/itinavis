@@ -70,6 +70,7 @@ mod io_error {
         ErrorKind::NotConnected,
         ErrorKind::UnexpectedEof,
         ErrorKind::Unsupported,
+        ErrorKind::AlreadyExists,
     ];
     pub fn serialize<S: Serializer>(error: &Error, out: S) -> Result<S::Ok, S::Error> {
         (
@@ -179,7 +180,14 @@ pub const KEY_FILE: u8 = 12;
 /// the source and writes files, returning a public fingerprint to the host.
 #[derive(Serialize, Deserialize)]
 pub enum KeyFile {
-    Create,
+    Create(KeyType),
     Convert(PathBuf),
     Certificate(PathBuf),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyType {
+    Ed25519,
+    EcdsaP256,
+    Rsa4096,
 }

@@ -5,8 +5,8 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
 };
-use itinavis_ssh_api::wire::KeyFile;
-use keys::ssh_key::{Algorithm, Certificate, LineEnding, PrivateKey, PublicKey};
+use itinavis_ssh_api::wire::{KeyFile, KeyType};
+use keys::ssh_key::{Algorithm, Certificate, EcdsaCurve, LineEnding, PrivateKey, PublicKey};
 use rustls_pki_types::{CertificateDer, pem::PemObject};
 use std::io::{Read, Write};
 use tempfile::NamedTempFile;
@@ -90,13 +90,24 @@ pub fn write_key_file(
         return Err(Error::UnlockKey);
     }
     let mut rng = rand::rng();
-    let private = if let KeyFile::Convert(path) = operation {
-        let input = source(&path)?;
-        let text = std::str::from_utf8(&input).map_err(|_| Error::KeyUnavailable)?;
-        keys::decode_secret_key(text, (!old.is_empty()).then_some(old))
-            .map_err(|_| Error::UnlockKey)?
-    } else {
-        PrivateKey::random(&mut rng, Algorithm::Ed25519).map_err(|_| Error::KeyUnavailable)?
+    let private = match operation {
+        KeyFile::Convert(path) => {
+            let input = source(&path)?;
+            let text = std::str::from_utf8(&input).map_err(|_| Error::KeyUnavailable)?;
+            keys::decode_secret_key(text, (!old.is_empty()).then_some(old))
+                .map_err(|_| Error::UnlockKey)?
+        }
+        KeyFile::Create(kind) => {
+            let algorithm = match kind {
+                KeyType::Ed25519 => Algorithm::Ed25519,
+                KeyType::EcdsaP256 => Algorithm::Ecdsa {
+                    curve: EcdsaCurve::NistP256,
+                },
+                KeyType::Rsa4096 => Algorithm::Rsa { hash: None },
+            };
+            PrivateKey::random(&mut rng, algorithm).map_err(|_| Error::KeyUnavailable)?
+        }
+        KeyFile::Certificate(_) => unreachable!("certificate export returned above"),
     };
     // Omit source comments, which can contain newlines or options.
     let public = PublicKey::new(private.public_key().key_data().clone(), "");
@@ -126,7 +137,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("id");
         let copy = dir.path().join("converted");
-        let fp = write_key_file(KeyFile::Create, &file, "", "test").unwrap();
+        let fp = write_key_file(KeyFile::Create(KeyType::Ed25519), &file, "", "test").unwrap();
         let original = fs::read_to_string(&file).unwrap();
         assert!(PrivateKey::from_openssh(&original).unwrap().is_encrypted());
         let convert = || KeyFile::Convert(file.clone());
@@ -146,7 +157,7 @@ mod tests {
             fp
         );
         assert_eq!(
-            PublicKey::read_openssh_file(&public_path(&copy))
+            PublicKey::read_openssh_file(public_path(&copy))
                 .unwrap()
                 .key_data(),
             converted.public_key().key_data()
@@ -157,11 +168,29 @@ mod tests {
     fn collisions_and_empty_passphrase_leave_files_untouched() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("id");
-        assert!(write_key_file(KeyFile::Create, &path, "", "").is_err());
+        assert!(write_key_file(KeyFile::Create(KeyType::Ed25519), &path, "", "").is_err());
         fs::write(public_path(&path), "existing").unwrap();
-        assert!(write_key_file(KeyFile::Create, &path, "", "test").is_err());
+        assert!(write_key_file(KeyFile::Create(KeyType::Ed25519), &path, "", "test").is_err());
         assert!(!path.exists());
         assert_eq!(fs::read_to_string(public_path(&path)).unwrap(), "existing");
+    }
+
+    #[test]
+    fn ssh_certificate_exports_the_subject_not_the_issuer() {
+        let mut rng = rand::rng();
+        let signing_key = PrivateKey::random(&mut rng, Algorithm::Ed25519).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("id_ecdsa");
+        let fp = write_key_file(KeyFile::Create(KeyType::EcdsaP256), &file, "", "test").unwrap();
+        let key = PublicKey::read_openssh_file(public_path(&file)).unwrap();
+        let mut builder =
+            keys::ssh_key::certificate::Builder::new_with_random_nonce(&mut rng, &key, 1, 2)
+                .unwrap();
+        builder.valid_principal("test").unwrap();
+        let certificate = builder.sign(&signing_key).unwrap().to_openssh().unwrap();
+        let (export, actual) = extract_certificate(certificate.as_bytes()).unwrap();
+        assert_eq!(fp, actual);
+        assert_eq!(key.to_openssh().unwrap(), export.trim());
     }
 
     #[test]
