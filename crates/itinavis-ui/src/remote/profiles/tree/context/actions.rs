@@ -125,59 +125,90 @@ impl Manager {
         }
     }
 
+    fn clipboard_items(&self, cut: bool, cx: &App) -> Vec<Clipboard> {
+        let store = self.store.read(cx);
+        if store.mark_count() == 0 {
+            return match self.visible_target(cx) {
+                Some(Target::Group(path)) => vec![Clipboard::folder(&store.data, &path, cut)],
+                Some(Target::Profile(id)) => store
+                    .data
+                    .profile(id)
+                    .map(|p| Clipboard {
+                        folder: None,
+                        profiles: vec![p.clone()],
+                        cut,
+                    })
+                    .into_iter()
+                    .collect(),
+                _ => Vec::new(),
+            };
+        }
+        // Snapshot each complete branch once, including empty descendants.
+        let roots: Vec<_> = store
+            .checked_groups
+            .iter()
+            .filter(|g| {
+                !store
+                    .checked_groups
+                    .iter()
+                    .any(|parent| parent != *g && group_contains(parent, g))
+            })
+            .collect();
+        let mut items: Vec<_> = roots
+            .iter()
+            .map(|g| Clipboard::folder(&store.data, g, cut))
+            .collect();
+        let profiles: Vec<_> = self
+            .launch_profiles(None, store)
+            .into_iter()
+            .filter(|p| !roots.iter().any(|g| group_contains(g, &p.group)))
+            .cloned()
+            .collect();
+        if !profiles.is_empty() {
+            items.push(Clipboard {
+                folder: None,
+                profiles,
+                cut,
+            });
+        }
+        items
+    }
+
     pub(in crate::remote::profiles::tree) fn copy_selection(
         &mut self,
         cut: bool,
         cx: &mut Context<Self>,
     ) {
-        let store = self.store.read(cx);
-        let target = self.visible_target(cx);
-        if store.mark_count() == 0
-            && let Some(Target::Group(path)) = target
-        {
-            self.copy_folder(&path, cut, cx);
-            return;
-        }
-        let single = if store.checked.is_empty() {
-            store.cursor
-        } else {
-            None
-        };
-        let profiles: Vec<_> = self
-            .launch_profiles(single, store)
-            .into_iter()
-            .cloned()
-            .collect();
-        if !profiles.is_empty() {
-            self.server_context.clipboard = Some(Clipboard {
-                folder: None,
-                profiles,
-                cut,
-            });
+        let items = self.clipboard_items(cut, cx);
+        if !items.is_empty() {
+            self.server_context.clipboard = Some(items);
             cx.notify();
         }
     }
 
     pub(super) fn copy_folder(&mut self, path: &str, cut: bool, cx: &mut Context<Self>) {
-        self.server_context.clipboard =
-            Some(Clipboard::folder(&self.store.read(cx).data, path, cut));
+        self.server_context.clipboard = Some(vec![Clipboard::folder(
+            &self.store.read(cx).data,
+            path,
+            cut,
+        )]);
         cx.notify();
     }
 
     pub(in crate::remote::profiles::tree) fn copy_path(&self, cx: &mut Context<Self>) {
-        let store = self.store.read(cx);
-        let path = if store.mark_count() == 0
-            && let Some(Target::Group(path)) = self.visible_target(cx)
-        {
-            path
-        } else {
-            let single = store.checked.is_empty().then_some(store.cursor).flatten();
-            self.launch_profiles(single, store)
-                .into_iter()
-                .map(|p| movement::join(&p.group, &p.name))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
+        let mut paths = Vec::new();
+        for item in self.clipboard_items(false, cx) {
+            if let Some((folder, _)) = item.folder {
+                paths.push(folder);
+            } else {
+                paths.extend(
+                    item.profiles
+                        .iter()
+                        .map(|p| movement::join(&p.group, &p.name)),
+                );
+            }
+        }
+        let path = paths.join("\n");
         if !path.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(path));
         }
@@ -196,9 +227,12 @@ impl Manager {
         if s.busy || s.path.is_none() {
             return;
         }
-        match clipboard.paste(&s.data, group) {
+        match clipboard
+            .iter()
+            .try_fold(s.data.clone(), |data, item| item.paste(&data, group))
+        {
             Ok(next) => {
-                if clipboard.cut {
+                if clipboard.iter().any(|item| item.cut) {
                     self.server_context.clipboard = None;
                 }
                 self.persist(next, None, win, cx);

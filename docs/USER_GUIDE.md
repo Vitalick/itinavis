@@ -1167,6 +1167,11 @@ The terminal tab shows the connection name, such as **develop**. File tabs inclu
 
 Click a folder arrow to expand or collapse its branch. The lines connect each server to its folder. Search opens matching branches. Collapse one to compare results in other folders, then clear the filter to restore the previous tree.
 
+1. Press **Ctrl+F** in the tree or choose **Find…** on the toolbar. Enter a query and select **Server name**, **Host**, **Description** or **Folder name**. Enable **Match case** if needed. Press **F3** for the next match. The tree opens the matching branch.
+2. Select a server and press **Ctrl+D** or choose **Duplicate…**. Review the proposed name. For SSH you can change the host and port. Confirm and check that the new profile appears beside the original. **Alt+Enter** opens properties and **Ctrl+Shift+C** copies the path.
+3. Press **F2** or make a separate single click on the selected name to rename a server or folder in place. **Enter** saves and **Esc** cancels.
+4. Drop a row in the middle of a folder to move it inside. A line at the edge marks the insertion point and switches to manual order. Modifiers always move the row. **Reset to alphabetical order** clears the manual order.
+
 Click a server to select it. Double-click its name or press **Enter** to open an SSH terminal by default. Choose **Manage > Double-click** to switch to SFTP files or both tabs. To override this for one server, right-click its name and choose **Double-click**. **Use defaults** restores the shared action.
 
 [↑ Tasks](#tasks)
@@ -1184,7 +1189,7 @@ Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift
 
 ### Adjust row height and selection checkboxes
 
-1. In **Server list**, expand a folder with saved servers. Rows are compact by default. Turn on **Manage > Show login and address** to see a second line below each server name. Folder rows grow to the same height. Turn the option off to return to compact rows. The setting persists after a restart.
+1. In **Server list**, expand a folder with saved servers. Rows are compact by default. Turn on **Manage > Show descriptions, login and address** to see a second line below each server name. Folder rows grow to the same height. Turn the option off to return to compact rows. The setting persists after a restart.
 2. Click **Show selection checkboxes** next to the sort menu. A checkbox appears above the selection column.
 3. Search for a name and tick the checkbox above the column. It applies to all matches, including those in collapsed folders. Clear the search with the cross and check the selection. Click **Clear all** to remove all marks.
 
@@ -1198,7 +1203,7 @@ In the **Server list** header, the arrow entering a file opens **Import** and th
 2. The count below the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
 3. To move or duplicate profiles, choose **Profiles and folders > Cut** or **Copy**. In the same list, right-click a folder or the empty area at the root and choose **Paste into this folder**. Check the destination. Copies get new IDs, and a number distinguishes duplicate names.
 4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
-5. Under **Search and tree view**, use **Find** to focus the search field. Enter a query and choose **Find next** to cycle through visible matches. **Expand all** and **Collapse all** apply to folders. **Refresh** reloads saved profiles. Choose **By name** or **Manual** and toggle **Show login and address** to check the list layout.
+5. Under **Search and tree view**, choose **Find…** or **Find next**. Use **Expand all** and **Collapse all** to change the tree view. **Ctrl+F5** reloads saved profiles. Under **Manage**, select **By name**, **Logical** or **Manual**. **Show file transfer sessions** controls the visibility of file sessions in the list.
 
 ![Compact rows with SSH, both tabs and SFTP buttons and the context menu for two selected servers](images/server-menu-en.png)
 

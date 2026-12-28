@@ -18,7 +18,7 @@ pub(in crate::remote::profiles) struct ServerContext {
     pub(super) drag: Option<(u64, u64)>,
     pub(super) popup: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     pub(super) scroll: ScrollHandle,
-    clipboard: Option<actions::Clipboard>,
+    clipboard: Option<Vec<actions::Clipboard>>,
 }
 
 pub(super) fn action(
@@ -84,9 +84,9 @@ impl Manager {
             return false;
         }
         let group = match self.visible_target(cx) {
+            _ if self.store.read(cx).mark_count() > 0 => None,
             Some(Target::Group(path)) => Some(path),
             Some(Target::Profile(_)) => None,
-            _ if !self.store.read(cx).checked.is_empty() => None,
             _ => return false,
         };
         let launch = match (mods.control || mods.platform, e.keystroke.key.as_str()) {
@@ -95,7 +95,9 @@ impl Manager {
             (true, "w") => Launch::Window,
             (true, "g") => Launch::Group,
             (false, "x") => Launch::Files,
-            (false, "b") if group.is_some() => Launch::Folder,
+            (false, "b") if group.is_some() || !self.store.read(cx).checked_groups.is_empty() => {
+                Launch::Folder
+            }
             (true, "e") if Self::desktop_shortcuts_supported() => {
                 self.create_shortcuts(group.as_deref(), win, cx);
                 return true;

@@ -3,6 +3,87 @@ use gpui_kit::{Modifiers, MouseButton, point, test::TestEventExt};
 use std::time::Duration;
 
 #[gpui_kit::test]
+async fn server_shortcuts_follow_marks_instead_of_the_previous_cursor(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut data = three_profiles();
+    data.ensure_group("Lab").unwrap();
+    data.profiles[0].group = "Lab".into();
+    catalog::save(&path, &Catalog::default(), data).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    owner.update(cx, |w, _| w.connecting = true);
+    let ctrl = Modifiers {
+        control: true,
+        ..Default::default()
+    };
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-group-Lab", cx);
+        win.click_with_modifiers(("server", 2usize), ctrl, cx);
+        win.press("ctrl-alt-s", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(
+            owner
+                .read(cx)
+                .server_queue
+                .iter()
+                .map(|r| r.original.id)
+                .collect::<Vec<_>>(),
+            [2]
+        )
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("server", 3usize), cx);
+        win.click_with_modifiers(("server", 2usize), ctrl, cx);
+        win.press("ctrl-d", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("duplicate-name").is_none());
+        win.click_with_modifiers(("server", 3usize), ctrl, cx);
+        win.press("ctrl-d", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("duplicate-name").value(), Some("Server 2 (1)"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn cutting_marked_folders_keeps_their_children_and_empty_folders(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut data = three_profiles();
+    for g in ["Lab/Team/Empty", "Blank", "Other"] {
+        data.ensure_group(g).unwrap();
+    }
+    data.profiles[0].group = "Lab/Team".into();
+    catalog::save(&path, &Catalog::default(), data).unwrap();
+    let (window, _panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        win.render_frame(cx);
+        win.click_with_modifiers("server-group-Lab", ctrl, cx);
+        win.click_with_modifiers("server-group-Blank", ctrl, cx);
+        win.press("ctrl-x", cx);
+        win.click("server-group-Other", cx);
+        win.press("ctrl-v", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let data = catalog::load(&path).unwrap();
+    assert!(data.groups.iter().any(|g| g == "Other/Lab/Team/Empty"));
+    assert!(data.groups.iter().any(|g| g == "Other/Blank"));
+    assert_eq!(data.profile(1).unwrap().group, "Other/Lab/Team");
+    assert_eq!(data.profile(2).unwrap().group, "");
+}
+
+#[gpui_kit::test]
 async fn folder_clipboard_preserves_empty_children_and_renames_only_the_copy(
     cx: &mut TestAppContext,
 ) {

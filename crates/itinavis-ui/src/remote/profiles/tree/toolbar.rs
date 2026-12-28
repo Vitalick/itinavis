@@ -26,7 +26,7 @@ impl Manager {
     }
 
     pub(super) fn properties(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        match self.visible_target(cx) {
+        match self.single_target(cx) {
             Some(Target::Group(path)) => self.group_dialog(Some(path), win, cx),
             Some(Target::Profile(id))
                 if self
@@ -53,7 +53,7 @@ impl Manager {
         };
         let store = self.store.read(cx);
         let readonly = store.busy || store.path.is_none();
-        let current = self.visible_target(cx);
+        let current = self.single_target(cx);
         let current_profile = match current {
             Some(Target::Profile(id)) => store.data.profile(id),
             _ => None,
@@ -129,7 +129,7 @@ impl Manager {
                             || readonly,
                     )
                     .on_click(cx.listener(|m, _, win, cx| {
-                        if let Some(Target::Profile(id)) = m.visible_target(cx) {
+                        if let Some(Target::Profile(id)) = m.single_target(cx) {
                             m.duplicate_profile(id, win, cx)
                         }
                     })),

@@ -47,7 +47,7 @@ impl Manager {
                     if group.map_or_else(
                         || {
                             store.checked.contains(&profile.id)
-                                || store.checked.is_empty() && store.cursor == Some(profile.id)
+                                || store.mark_count() == 0 && store.cursor == Some(profile.id)
                         },
                         |path| group_contains(path, &profile.group),
                     ) =>

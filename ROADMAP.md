@@ -54,7 +54,7 @@ Click an already selected name once or press F2 to rename it in place. Enter acc
 
 ### Duplicate, find and connect to saved servers
 
-**IN PROGRESS**
+**CHECKING**
 
 - Add **Duplicate…** to the server menu. Select the suggested unique name in a dialog with editable name, host and port. Keep the original unchanged and inherit other applicable settings.
 - Keep the live filter. Add a separate **Find…** dialog with independent options for server name, host, description, folder name and case sensitivity. **Find next** reveals each match in the tree.

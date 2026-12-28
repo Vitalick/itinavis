@@ -798,6 +798,29 @@ impl Manager {
         self.set_marks(marks, true, cx);
     }
 
+    // Ctrl-click may change the marks without moving the range anchor.
+    // A single-item action must never act on an unmarked anchor.
+    fn single_target(&self, cx: &App) -> Option<Target> {
+        let store = self.store.read(cx);
+        if store.mark_count() == 0 {
+            return self.visible_target(cx);
+        }
+        if let Some(first) = store.checked_groups.iter().next() {
+            return (store
+                .checked_groups
+                .iter()
+                .all(|g| group_contains(first, g))
+                && store.checked.iter().all(|&id| {
+                    store
+                        .data
+                        .profile(id)
+                        .is_some_and(|p| group_contains(first, &p.group))
+                }))
+            .then(|| Target::Group(first.clone()));
+        }
+        (store.checked.len() == 1).then(|| Target::Profile(*store.checked.first().unwrap()))
+    }
+
     pub(super) fn visible_target(&self, cx: &App) -> Option<selection::Target> {
         let store = self.store.read(cx);
         if store.cursor.is_none() && store.group_cursor.is_none() {
@@ -1130,7 +1153,7 @@ impl Manager {
                         m.remove_current(win, cx)
                     }
                     "f2" if mods == Modifiers::default() => {
-                        if let Some(target) = m.visible_target(cx) {
+                        if let Some(target) = m.single_target(cx) {
                             m.rename_row(target, win, cx)
                         }
                     }
@@ -1150,7 +1173,7 @@ impl Manager {
                     }
                     _ if m.connection_key(e, win, cx) => {}
                     "d" if primary && !mods.shift && !mods.alt => {
-                        if let Some(Target::Profile(id)) = m.visible_target(cx) {
+                        if let Some(Target::Profile(id)) = m.single_target(cx) {
                             m.duplicate_profile(id, win, cx)
                         }
                     }
