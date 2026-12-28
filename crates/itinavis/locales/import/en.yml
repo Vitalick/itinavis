@@ -51,6 +51,13 @@ legacy:
   tree: "Folders and sessions to import"
   unsupported: "Unsupported protocol"
 
+  text:
+    address: "Invalid SSH or SFTP address"
+    hint: "Use one address per line, such as user@host:2222 or sftp://host. The default is SSH on port 22. Omit passwords and private keys."
+    invalid: "Choose a UTF-8 file up to 4 MiB with 1 to 4096 SSH or SFTP addresses, one per line."
+    line: "Line"
+    title: "Import settings from a text file…"
+
   fields:
     ansi: "ANSI palette"
     appearance: "All terminal appearance settings"

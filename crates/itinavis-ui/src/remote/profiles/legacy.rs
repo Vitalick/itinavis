@@ -9,6 +9,7 @@ mod options;
 mod review;
 #[cfg(test)]
 mod tests;
+mod text;
 mod tree;
 mod xml;
 use entries::{CommandChoice, Entry, Section};
@@ -16,6 +17,7 @@ use entries::{CommandChoice, Entry, Section};
 #[derive(Clone, Copy)]
 pub(super) enum Source {
     Toml,
+    Text,
     Xml,
     Undo,
 }
@@ -24,6 +26,7 @@ impl Source {
     fn title(self) -> &'static str {
         match self {
             Self::Toml => "legacy.pick",
+            Self::Text => "legacy.text.title",
             Self::Xml => "legacy.xml.title",
             Self::Undo => "legacy.undo.action",
         }
@@ -91,6 +94,23 @@ fn check_format() -> Result<(), &'static str> {
     } else {
         Err("plugins.unavailable")
     }
+}
+
+fn read_utf8(
+    path: &Path,
+    invalid: &'static str,
+) -> Result<zeroize::Zeroizing<String>, &'static str> {
+    check_format()?;
+    let mut text = zeroize::Zeroizing::new(String::new());
+    std::fs::File::open(path)
+        .map_err(|_| invalid)?
+        .take(4 * 1024 * 1024 + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| invalid)?;
+    if text.len() > 4 * 1024 * 1024 {
+        return Err(invalid);
+    }
+    Ok(text)
 }
 
 fn classify(protocol: &str) -> u64 {
@@ -332,16 +352,7 @@ impl Plan {
     }
 
     fn read(path: &Path, base: &Catalog) -> Result<Self, &'static str> {
-        check_format()?;
-        let mut text = zeroize::Zeroizing::new(String::new());
-        std::fs::File::open(path)
-            .map_err(|_| "legacy.invalid")?
-            .take(4 * 1024 * 1024 + 1)
-            .read_to_string(&mut text)
-            .map_err(|_| "legacy.invalid")?;
-        if text.len() > 4 * 1024 * 1024 {
-            return Err("legacy.invalid");
-        }
+        let text = read_utf8(path, "legacy.invalid")?;
         let folder: Folder = toml::from_str(&text).map_err(|_| "legacy.invalid")?;
         let mut plan = Plan::default();
         plan.walk(folder, "", &mut base.clone())?;
@@ -513,6 +524,7 @@ impl Plan {
 }
 
 struct LegacyImportPreview {
+    source: Source,
     owner: WeakEntity<Manager>,
     before: Catalog,
     plan: Plan,
@@ -591,6 +603,10 @@ s3={bucket="archive",region="us-east-1",use_env_credentials=true}
 }
 
 impl crate::Workspace {
+    pub(crate) fn import_server_text(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.import_sessions(Source::Text, win, cx);
+    }
+
     pub(crate) fn import_server_xml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.import_sessions(Source::Xml, win, cx);
     }
@@ -676,11 +692,13 @@ impl Manager {
             if matches!(source, Source::Undo) {
                 menu = menu.separator();
             }
-            menu = menu.item(PopupMenuItem::new(label(source.title())).on_click(
-                move |_, win, cx| {
-                    let _ = owner.update(cx, |m, cx| m.open_legacy(source, win, cx));
-                },
-            ));
+            let item = crate::menus::action_icon(
+                source.title(),
+                PopupMenuItem::new(label(source.title())),
+            );
+            menu = menu.item(item.on_click(move |_, win, cx| {
+                let _ = owner.update(cx, |m, cx| m.open_legacy(source, win, cx));
+            }));
         }
         menu
     }
@@ -738,6 +756,8 @@ impl Manager {
                                     plan
                                 })
                                 .map(Ok)
+                        } else if matches!(source, Source::Text) {
+                            Plan::read_text(&input, &base).map(Ok)
                         } else {
                             Plan::read(&input, &base).map(Ok)
                         }
@@ -874,6 +894,7 @@ impl LegacyImportPreview {
         cx: &mut Context<Manager>,
     ) -> Entity<Self> {
         let view = cx.new(|_| Self {
+            source,
             owner,
             before,
             tree: tree::Tree::new(plan.rows.iter().map(|r| r.group.as_str())),
@@ -1067,12 +1088,11 @@ impl Render for LegacyImportPreview {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label(if !self.plan.xml {
-                        "legacy.explain"
-                    } else if servers {
-                        "legacy.xml.hint"
-                    } else {
-                        "legacy.xml.commands_hint"
+                    .child(label(match self.source {
+                        Source::Text => "legacy.text.hint",
+                        Source::Xml if servers => "legacy.xml.hint",
+                        Source::Xml => "legacy.xml.commands_hint",
+                        _ => "legacy.explain",
                     })),
             )
             .child(
@@ -1113,7 +1133,14 @@ impl Render for LegacyImportPreview {
                     .items_center()
                     .gap_2()
                     .text_xs()
-                    .when(!self.plan.xml, |d| {
+                    .when(matches!(self.source, Source::Text), |d| {
+                        d.child(format!(
+                            "{} {count}/{}",
+                            label("legacy.selected"),
+                            self.plan.rows.len()
+                        ))
+                    })
+                    .when(matches!(self.source, Source::Toml), |d| {
                         d.child(format!(
                             "{} {count}/{} · {} {}",
                             label("legacy.selected"),

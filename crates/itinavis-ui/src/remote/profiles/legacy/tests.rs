@@ -206,6 +206,61 @@ async fn xml_menu_waits_for_the_catalog_without_opening_a_tab(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+async fn import_text_previews_before_saving_only_selected_servers(cx: &mut TestAppContext) {
+    if !enabled(Plugin::Import) {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let input = temp.path().join("addresses.txt");
+    std::fs::write(
+        &input,
+        "first.test\nuser@second.test:2200\nuser:SECRET@third.test\n",
+    )
+    .unwrap();
+    let (window, manager) = open_manager(cx, &path).await;
+    for confirm in [false, true] {
+        cx.update_window(window, |_, win, cx| {
+            manager.update(cx, |m, cx| m.request_import(Source::Text, win, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|_| Some(vec![input.clone()]));
+        cx.run_until_parked();
+        assert!(!path.exists());
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find(("legacy", 0usize)).checked(), Some(true));
+            assert_eq!(win.find(("legacy", 1usize)).checked(), Some(true));
+            assert_eq!(win.find(("legacy", 2usize)).disabled(), Some(true));
+            assert!(
+                !win.find(("legacy", 2usize))
+                    .label()
+                    .unwrap()
+                    .contains("SECRET")
+            );
+            if confirm {
+                win.click(("legacy", 0usize), cx);
+                win.render_frame(cx);
+                win.click("legacy-apply", cx);
+            } else {
+                win.press("escape", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let saved = catalog::load(&path).unwrap();
+    assert_eq!(saved.profiles.len(), 1);
+    assert_eq!(saved.profiles[0].name, "user@second.test:2200");
+    assert_eq!(
+        catalog::before_import(&path, &saved).unwrap(),
+        Catalog::default()
+    );
+}
+
+#[gpui_kit::test]
 async fn inspect_xml_before_choosing_an_identity_and_saving(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
