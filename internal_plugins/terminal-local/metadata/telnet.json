@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Telnet",
-    "ru": "Telnet"
+    "ru": "Telnet",
+    "zh": "Telnet"
   },
   "description": {
     "en": "Connect to text terminals using Telnet.",
-    "ru": "Подключение к текстовым терминалам по Telnet."
+    "ru": "Подключение к текстовым терминалам по Telnet.",
+    "zh": "使用 Telnet 连接到文本终端。"
   },
   "kinds": [
     "terminal"

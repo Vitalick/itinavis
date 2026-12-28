@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Terminal",
-    "ru": "Терминал"
+    "ru": "Терминал",
+    "zh": "终端"
   },
   "description": {
     "en": "Render terminal sessions and handle keyboard input.",
-    "ru": "Вывод терминальных сеансов и ввод с клавиатуры."
+    "ru": "Вывод терминальных сеансов и ввод с клавиатуры.",
+    "zh": "显示终端会话并处理键盘输入。"
   },
   "kinds": [
     "terminal"

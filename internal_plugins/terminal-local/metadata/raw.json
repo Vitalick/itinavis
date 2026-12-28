@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Raw TCP",
-    "ru": "TCP без обработки"
+    "ru": "TCP без обработки",
+    "zh": "原始 TCP"
   },
   "description": {
     "en": "Exchange plain terminal data over a TCP connection.",
-    "ru": "Передача терминальных данных по TCP без обработки протокола."
+    "ru": "Передача терминальных данных по TCP без обработки протокола.",
+    "zh": "通过 TCP 连接收发原始终端数据。"
   },
   "kinds": [
     "terminal"

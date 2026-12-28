@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "File search",
-    "ru": "Поиск файлов"
+    "ru": "Поиск файлов",
+    "zh": "文件搜索"
   },
   "description": {
     "en": "Find files by name, content and properties.",
-    "ru": "Поиск файлов по имени, содержимому и свойствам."
+    "ru": "Поиск файлов по имени, содержимому и свойствам.",
+    "zh": "按名称、内容和属性查找文件。"
   },
   "kinds": [
     "interface"

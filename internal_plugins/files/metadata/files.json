@@ -1,11 +1,13 @@
 {
   "name": {
     "en": "Local files",
-    "ru": "Локальные файлы"
+    "ru": "Локальные файлы",
+    "zh": "本地文件"
   },
   "description": {
     "en": "Browse drives and folders on this computer.",
-    "ru": "Просмотр дисков и папок на этом компьютере."
+    "ru": "Просмотр дисков и папок на этом компьютере.",
+    "zh": "浏览本机的驱动器和文件夹。"
   },
   "kinds": [
     "filesystem"
