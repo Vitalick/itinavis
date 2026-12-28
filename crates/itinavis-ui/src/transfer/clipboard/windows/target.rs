@@ -1,16 +1,14 @@
 //! GPUI's Windows target unconditionally advertises COPY, even on a return to
 //! the source. Keep its file events, but report the pane's actual decision to OLE.
+use super::super::target::{FileTarget as NativeTarget, Selection};
 use super::{
     DropFiles,
     drag::{enable_shell_caption, file_format, registered_format, set_data},
 };
 use crate::Workspace;
-use gpui_kit::{
-    AsyncWindowContext, Context, ExternalPaths, FileDropEvent, PlatformInput, WeakEntity, Window,
-    component::WindowExt, point, px,
-};
+use gpui_kit::{AsyncWindowContext, Context, ExternalPaths, WeakEntity, Window, point, px};
 use itinavis_files::{LocalFiles, Location};
-use itinavis_files_ui::{ExternalHover, FileDropAction};
+use itinavis_files_ui::FileDropAction;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     cell::{Cell, RefCell},
@@ -66,8 +64,7 @@ pub(super) fn install(win: &Window, cx: &Context<Workspace>) -> Result<Option<HW
 #[implement(IDropTarget)]
 struct FileTarget {
     hwnd: HWND,
-    window: AsyncWindowContext,
-    owner: WeakEntity<Workspace>,
+    target: NativeTarget,
     helper: Option<IDropTargetHelper>,
     data: RefCell<Option<Rc<DragData>>>,
     feedback: Cell<Option<DROPEFFECT>>,
@@ -75,14 +72,12 @@ struct FileTarget {
 
 struct DragData {
     object: IDataObject,
-    paths: ExternalPaths,
+    files: Selection,
     allowed: DROPEFFECT,
-    last_point: Cell<Option<POINT>>,
 }
 
 #[derive(PartialEq)]
 enum Phase {
-    Enter,
     Over,
     Drop,
 }
@@ -126,14 +121,7 @@ fn drop_action(
         false,
         default,
     );
-    if !mask.contains(effect_for(action))
-        || (action == FileDropAction::Link && !local)
-        || (action == FileDropAction::Move && same_folder)
-        || (local && paths.iter().any(|p| target.path.starts_with(p)))
-    {
-        return None;
-    }
-    Some(action)
+    mask.contains(effect_for(action)).then_some(action)
 }
 
 #[test]
@@ -270,8 +258,7 @@ impl FileTarget {
         };
         Self {
             hwnd,
-            window,
-            owner,
+            target: NativeTarget::new(window, owner),
             helper,
             data: RefCell::default(),
             feedback: Cell::default(),
@@ -290,55 +277,17 @@ impl FileTarget {
         if !self.hwnd.is_invalid() && !unsafe { ScreenToClient(self.hwnd, &mut pt) }.as_bool() {
             return DROPEFFECT_NONE;
         }
-        self.window
-            .clone()
-            .update(|win, cx| {
-                let scale = win.scale_factor();
-                let position = point(px(pt.x as f32 / scale), px(pt.y as f32 / scale));
-                // OLE may deliver the final point only on Drop. A stationary
-                // cursor must never retarget a tab that closed underneath it.
-                if data.last_point.replace(Some(pt)) != Some(pt) {
-                    if cx.has_global::<ExternalHover>() {
-                        cx.remove_global::<ExternalHover>();
-                    }
-                    let event = match phase {
-                        Phase::Enter => FileDropEvent::Entered {
-                            position,
-                            paths: data.paths.clone(),
-                        },
-                        _ => FileDropEvent::Pending { position },
-                    };
-                    win.dispatch_event(PlatformInput::FileDrop(event), cx);
-                }
-                let action = self.owner.upgrade().and_then(|owner| {
-                    if win.has_active_dialog(cx) {
-                        return None;
-                    }
-                    let (_, target) = ExternalHover::destination(cx)?;
-                    let action =
-                        drop_action(data.paths.paths(), &target, keys, mask & data.allowed)?;
-                    owner
-                        .read(cx)
-                        .accepts_native_hover(owner.entity_id(), action, cx)
-                        .then_some(action)
-                });
-                // Retain the target identity even for a rejected modifier.
-                // The user may release that key without moving the pointer.
-                if ExternalHover::action(cx) != action {
-                    ExternalHover::set_action(action, cx);
-                    win.refresh();
-                }
-                if phase == Phase::Drop {
-                    let event = if action.is_some() {
-                        FileDropEvent::Submit { position }
-                    } else {
-                        FileDropEvent::Exited
-                    };
-                    win.dispatch_event(PlatformInput::FileDrop(event), cx);
-                }
-                action.map_or(DROPEFFECT_NONE, effect_for)
-            })
-            .unwrap_or(DROPEFFECT_NONE)
+        self.target
+            .dispatch(
+                &data.files,
+                |win| {
+                    let scale = win.scale_factor();
+                    point(px(pt.x as f32 / scale), px(pt.y as f32 / scale))
+                },
+                phase == Phase::Drop,
+                |paths, target| drop_action(paths, target, keys, mask & data.allowed),
+            )
+            .map_or(DROPEFFECT_NONE, effect_for)
     }
 
     fn update_feedback(&self, data: &IDataObject, effect: DROPEFFECT) {
@@ -517,12 +466,11 @@ impl IDropTarget_Impl for FileTarget_Impl {
         if let Some(paths) = paths {
             let drag = Rc::new(DragData {
                 object: data.clone(),
-                paths,
+                files: Selection::new(paths),
                 allowed: mask,
-                last_point: Cell::default(),
             });
             self.data.replace(Some(drag.clone()));
-            *effect = self.dispatch(screen(pt), &drag, Phase::Enter, keys, mask);
+            *effect = self.dispatch(screen(pt), &drag, Phase::Over, keys, mask);
             self.update_feedback(data, *effect);
         }
         if let Some(helper) = &self.helper {
@@ -570,13 +518,9 @@ impl IDropTarget_Impl for FileTarget_Impl {
         }
         if let Some(data) = data {
             describe(&data.object, None);
-            let outgoing = self.window.clone().update(|win, cx| {
-                win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
-                Workspace::workspaces(cx).any(|w| w.read(cx).drag_origin.is_some())
-            });
             // DragLeave clears IsShowingText on the shared data object.
             // A drag from Itinavis may pass through another workspace.
-            if matches!(outgoing, Ok(true)) {
+            if self.target.leave() {
                 enable_shell_caption(&data.object);
             }
         }

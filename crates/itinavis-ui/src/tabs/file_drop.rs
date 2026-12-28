@@ -26,16 +26,17 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The native target captured the operation at button release. A
+        // folder's deferred pane event can arrive after the keys change.
+        let Some(action) = ExternalHover::action(cx) else {
+            return;
+        };
         if let Some(files) = self.native_drag(cx.entity_id(), cx) {
-            if let Some(action) = Self::native_file_drop_action(win, cx)
-                && self.accepts_native_hover(cx.entity_id(), action, cx)
-            {
+            if self.accepts_native_hover(cx.entity_id(), action, cx) {
                 files.submitted.set(Some(action));
                 self.drop_internal(id, directory, &files, win, cx);
             }
-            return;
-        }
-        if let Some(action) = ExternalHover::action(cx) {
+        } else {
             self.transfer_external(action, id, directory, paths, win, cx);
         }
     }

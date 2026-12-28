@@ -6,7 +6,7 @@ use super::DropFiles;
 use crate::Workspace;
 use gpui_kit::{Context, FileDragPaths, Window};
 use itinavis::label;
-use itinavis_files_ui::{DraggedFiles, ExternalHover, FileDragMode, FileDropAction};
+use itinavis_files_ui::{DraggedFiles, FileDragMode};
 use std::{io, rc::Rc};
 use windows::Win32::{
     Foundation::{HGLOBAL, HWND},
@@ -23,10 +23,6 @@ use windows::Win32::{
 impl super::super::FileDragPlatform for Workspace {
     type Target = HWND;
     const DRAG_MODE: FileDragMode = FileDragMode::NativeWithFallback;
-
-    fn native_action(_: &Window, cx: &gpui_kit::App) -> Option<FileDropAction> {
-        ExternalHover::action(cx)
-    }
 
     fn create_link(source: &std::path::Path, destination: &std::path::Path) -> io::Result<()> {
         use windows::{

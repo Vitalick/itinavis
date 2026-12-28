@@ -53,7 +53,7 @@ fn sounds_distinguish_sync_from_transfer_and_ignore_skips_and_cancellation() {
     assert!(!op.completion_sound(&options));
 }
 
-async fn workspace(
+pub(super) async fn workspace(
     cx: &mut TestAppContext,
     folder: &Location,
 ) -> (AnyWindowHandle, Entity<Workspace>) {
@@ -503,7 +503,7 @@ async fn moves_and_deletions_share_the_log_without_erasing_command_output(cx: &m
     })
     .unwrap();
 }
-fn wait_for(
+pub(super) fn wait_for(
     cx: &mut TestAppContext,
     workspace: &Entity<Workspace>,
     ready: impl Fn(&Workspace) -> bool,

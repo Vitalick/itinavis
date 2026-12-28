@@ -6,6 +6,9 @@ use ring::rand::{SecureRandom, SystemRandom};
 use std::path::Path;
 use std::rc::Rc;
 mod links;
+#[cfg(target_os = "linux")]
+mod linux;
+mod target;
 
 #[cfg(any(test, not(any(windows, target_os = "macos"))))]
 mod gpui;
@@ -38,10 +41,6 @@ trait FileDragPlatform: Sized + 'static {
     type Target: Copy;
     const DRAG_MODE: FileDragMode;
     fn create_link(source: &Path, destination: &Path) -> io::Result<()>;
-
-    fn native_action(win: &Window, cx: &App) -> Option<FileDropAction> {
-        Some(FileDropAction::from_window(win, cx))
-    }
 
     fn install(_: &Window, _: &Context<Self>) -> io::Result<Option<Self::Target>> {
         Ok(None)
@@ -89,10 +88,6 @@ fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>>
 }
 
 impl Workspace {
-    pub(crate) fn native_file_drop_action(win: &Window, cx: &App) -> Option<FileDropAction> {
-        Self::native_action(win, cx)
-    }
-
     pub(crate) fn install_file_target(
         win: &Window,
         cx: &Context<Self>,

@@ -3,7 +3,7 @@
 use crate::Workspace;
 use block2::RcBlock;
 use gpui_kit::{Context, FileDragPaths, Window};
-use itinavis_files_ui::{DraggedFiles, FileDragMode, FileDropAction};
+use itinavis_files_ui::{DraggedFiles, FileDragMode};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained, runtime::ProtocolObject,
@@ -20,7 +20,8 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 
 fn operations(_: NSDraggingContext) -> NSDragOperation {
-    NSDragOperation::Copy | NSDragOperation::Move | NSDragOperation::Link
+    // AppKit filters the source mask to Generic while Command is held.
+    NSDragOperation::Copy | NSDragOperation::Move | NSDragOperation::Generic | NSDragOperation::Link
 }
 
 define_class!(
@@ -96,16 +97,8 @@ impl super::super::FileDragPlatform for Workspace {
         std::os::unix::fs::symlink(source, destination)
     }
 
-    fn native_action(_: &Window, _: &gpui_kit::App) -> Option<FileDropAction> {
-        use objc2_app_kit::{NSEvent, NSEventModifierFlags as Flags};
-        let flags = NSEvent::modifierFlags_class();
-        let keys = gpui_kit::Modifiers {
-            alt: flags.contains(Flags::Option),
-            platform: flags.contains(Flags::Command),
-            shift: flags.contains(Flags::Shift),
-            ..Default::default()
-        };
-        Some(FileDropAction::requested(keys, true, FileDropAction::Copy))
+    fn install(win: &Window, cx: &Context<Self>) -> std::io::Result<Option<Self::Target>> {
+        Ok(super::target::install(win, cx))
     }
 
     fn start_native_drag(

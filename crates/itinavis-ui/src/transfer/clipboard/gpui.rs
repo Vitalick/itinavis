@@ -16,6 +16,11 @@ impl FileDragPlatform for Workspace {
     type Target = ();
     const DRAG_MODE: FileDragMode = FileDragMode::Gpui;
 
+    #[cfg(target_os = "linux")]
+    fn install(win: &Window, cx: &Context<Self>) -> io::Result<Option<Self::Target>> {
+        super::linux::install(win, cx)
+    }
+
     fn create_link(source: &Path, destination: &Path) -> io::Result<()> {
         std::os::unix::fs::symlink(source, destination)
     }
