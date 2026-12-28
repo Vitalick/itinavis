@@ -450,18 +450,9 @@ impl Workspace {
             }
         }
         self.activities.adopt_pane(&slot.pane, win, cx);
-        // An in-flight launch remains bound to its original window.
-        slot.resume_state.set(None);
-        slot._events = Self::subscribe_pane(id, &slot.pane, win, cx);
-        slot.command = slot
-            .command
-            .map(|command| command.rebind(id, &slot.pane, win, cx));
-        if let Some(shell) = &slot.shell {
-            let owner = cx.weak_entity();
-            shell.update(cx, |s, cx| s.rebind(owner, win, cx));
-            if !slot.terminal_tab {
-                self.mode = view::WorkMode::Both;
-            }
+        slot.rebind(id, win, cx);
+        if slot.shell.is_some() && !slot.terminal_tab {
+            self.mode = view::WorkMode::Both;
         }
         self.files.insert(id, slot);
         self.refresh_tab_columns(id, cx);

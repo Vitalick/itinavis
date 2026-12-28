@@ -1,7 +1,8 @@
 //! macOS owns a single menu bar shared by all windows. Keep commands free
 //! of window handles so GPUI dispatches them to the currently focused window.
 use super::{Bars, Item, MENUS, MenuRow};
-use crate::{MinimizeWindow, QuitItinavis, Workspace, label, tabs::Content};
+use crate::actions::{MinimizeWindow, QuitItinavis};
+use crate::{Workspace, label, tabs::Content};
 use gpui_kit::{component::WindowExt, *};
 use itinavis_files_ui::FileDesign;
 

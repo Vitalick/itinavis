@@ -6,6 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
+| 0.6.x | File list navigation | [0.6.6](#066---keyboard-navigation-in-the-file-list) **IN PROGRESS** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -14,6 +15,22 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Settings and updates | [0.12.0](#0120---protecting-settings) · [0.12.1](#0121---workspace-settings-in-git) · [0.12.2](#0122---update-channels-after-the-website-launch) |
 
 [Possible issues](#possible-issues)
+
+## 0.6.6 - Keyboard navigation in the file list
+
+**IN PROGRESS**
+
+### Separate workspace and keyboard handling from application startup
+
+**DONE**
+
+Move `Workspace`, `QuickView` and `FileSlot` into separate modules in `itinavis-ui`. Keep application startup in `main.rs`, actions and key bindings in `actions.rs` and file list handlers in `workspace/file_area.rs`. Preserve existing shortcuts, keyboard focus, quick view and tab transfers between windows.
+
+### Jump to a file by the first letter of its name
+
+With the file list focused, press a letter to move the cursor to the first visible name starting with that letter. If the current name already starts with the letter, move to the next match in the displayed order. Wrap to the first match after the last one. Leave the cursor in place if nothing matches.
+
+Handle each press independently so repeated presses cycle through matches. Keep marked items intact and let text fields, the terminal and existing shortcuts handle their own input.
 
 ## 0.7.0 - Docker in the file manager
 

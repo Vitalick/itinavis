@@ -1,5 +1,6 @@
 //! One set of commands drives the menu, keyboard and customizable bars.
 use super::*;
+use crate::actions::ToggleMenuWithAlt;
 use gpui_kit::component::{
     Theme,
     menu::{PopupMenu, PopupMenuItem},

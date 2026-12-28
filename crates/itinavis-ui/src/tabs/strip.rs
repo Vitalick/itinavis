@@ -1,4 +1,5 @@
 use super::*;
+use crate::actions::{SEARCH_CONTEXT, WORKSPACE_CONTEXT};
 use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::base::{ElementExt, Transition, TransitionState, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
