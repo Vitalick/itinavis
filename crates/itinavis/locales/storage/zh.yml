@@ -1,0 +1,66 @@
+ftp:
+  hint: "只读。显式 TLS 使用 ftps://，隐式 TLS 使用 ftpsi://。普通 ftp:// 会以明文发送密码和数据。请单独输入凭据。"
+  url: "FTP 或 FTPS 地址"
+
+rclone:
+  all: "所有存储类型"
+  empty: "没有可用的远程端。请在 rclone 中配置一个有名称的远程端。"
+  find: "按名称或类型搜索"
+  hint: "通过已配置的 rclone 远程端读取文件。请输入远程端名称，不含冒号。"
+  remote: "远程端名称"
+  remotes: "选择 rclone 远程端"
+
+s3:
+  bucket: "存储桶或 S3 URI"
+  endpoint: "端点"
+  endpoint_hint: "使用 AWS 时留空"
+  endpoint_warning: "发送签名请求前请检查服务地址。"
+  invalid: "请检查存储桶、区域和端点。"
+  path: "在 URL 路径中包含存储桶名称（路径式访问）"
+  preset: "服务提供商"
+  r2_account: "Cloudflare 账户 ID"
+  r2_invalid: "输入 32 位十六进制数字"
+  region: "区域"
+
+  buckets_list:
+    buckets: "存储桶"
+    confirm_list: "发送签名请求前请检查端点和凭据来源。"
+    empty: "此列表为空。可手动输入值。"
+    list_denied: "无权列出存储桶。请手动输入已知的存储桶名称。"
+    load: "请求存储桶列表"
+    load_next: "加载更多"
+    match: "按名称或区域搜索"
+    no_matches: "已加载的结果中没有匹配项"
+    profiles: "AWS 配置"
+    regions: "区域"
+
+  credentials:
+    access: "访问密钥 ID"
+    auth: "凭据"
+    env: "AWS 环境变量"
+    keys_needed: "请输入所选配置的名称或凭据。"
+    manual: "为本次会话输入密钥"
+    profile: "AWS 配置"
+    public: "匿名读取"
+    secret: "秘密访问密钥"
+    token: "会话令牌"
+
+storage:
+  check: "测试连接"
+  dav: "WebDAV"
+  ftp: "FTP / FTPS"
+  http: "HTTP 文件"
+  invalid_path: "请检查远程端名称和根路径。"
+  ok: "可访问此文件夹。"
+  rclone: "通过 rclone 访问其他存储"
+  ro: "只读"
+  root: "根前缀"
+  s3: "Amazon S3 / 兼容服务"
+  ssh: "SSH / SFTP"
+  type: "连接类型"
+  unknown: "此连接器不可用。已保存的配置仍然保留。"
+
+web:
+  hint: "WebDAV 请使用集合 URL，HTTP 请使用直接链接。如需公开访问，请将两个登录字段都留空。"
+  invalid: "请使用不含凭据、查询参数或片段的 HTTPS 地址。仅 localhost 允许使用 HTTP。"
+  url: "HTTPS 地址"
