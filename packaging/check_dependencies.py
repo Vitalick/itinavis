@@ -14,8 +14,21 @@ def dependencies(package, *extra):
     return {line.split()[0] for line in graph.splitlines() if line.strip()}
 
 
+def consumers(package, dependency):
+    return dependencies(package, "--invert", dependency, "--depth", "1") - {dependency}
+
+
 def check(package, blocked, required, *args):
     names = dependencies(package, *args)
+    if package == "itinavis-ui" and "ssh-key" in names:
+        # The public key assistant reads .pub files locally. The SSH engine stays in its plugin.
+        features = output("cargo", "tree", "--locked", "-p", package, "--edges", "normal",
+                          "--invert", "ssh-key", "--depth", "0", "--prefix", "none", "--format", "{f}")
+        if features.strip() == "alloc,ecdsa" and consumers(package, "ssh-key") == {package}:
+            blocked = blocked - {"ssh-key"}
+    # Workspace protection uses ring independently of the shared TLS service.
+    if "ring" in blocked and "ring" in names and consumers(package, "ring") == {"itinavis-config"}:
+        blocked = blocked - {"ring"}
     invalid = {name for name in names if name in blocked or
                (name != package and re.fullmatch("itinavis-.*-plugin", name))}
     missing = (required | {package}) - names

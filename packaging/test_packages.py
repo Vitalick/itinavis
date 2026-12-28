@@ -19,6 +19,7 @@ import zipfile
 from unittest.mock import MagicMock, patch
 
 import build
+import check_dependencies
 import install
 import legacy
 import native
@@ -62,6 +63,29 @@ class PackageTests(unittest.TestCase):
         notices = build.notices([{"name": "vt100", "version": "0.16.2", "license": "MIT",
                                   "manifest_path": str(manifest), "source": None}])
         self.assertIn(manifest.with_name("LICENSE").read_text("utf-8"), notices)
+
+    def test_public_key_reader_stays_in_ui(self):
+        graph = "itinavis-ui v1\nssh-key v1\n"
+        with patch.object(check_dependencies, "output", side_effect=[graph, "alloc,ecdsa", graph]):
+            check_dependencies.check("itinavis-ui", {"ssh-key"}, set())
+        for features, consumers in [("alloc,ecdsa,ed25519", graph), ("alloc,ecdsa", graph + "engine v1\n")]:
+            with patch.object(check_dependencies, "output", side_effect=[graph, features, consumers]):
+                with self.assertRaisesRegex(ValueError, "ssh-key"):
+                    check_dependencies.check("itinavis-ui", {"ssh-key"}, set())
+        with patch.object(check_dependencies, "output", return_value="itinavis-cli v1\nssh-key v1\n"):
+            with self.assertRaisesRegex(ValueError, "ssh-key"):
+                check_dependencies.check("itinavis-cli", {"ssh-key"}, set())
+
+    def test_network_provider_only_uses_ring_for_settings(self):
+        consumers = "ring v1\nitinavis-config v1\n"
+        graph = "itinavis-s3-plugin v1\n" + consumers
+        blocked = {"ring", "rustls"}
+        with patch.object(check_dependencies, "output", side_effect=[graph, consumers]):
+            check_dependencies.check("itinavis-s3-plugin", blocked, set())
+        for tree, users in [(graph, consumers + "itinavis-s3-plugin v1\n"), (graph + "rustls v1\n", consumers)]:
+            with patch.object(check_dependencies, "output", side_effect=[tree, users]):
+                with self.assertRaises(ValueError):
+                    check_dependencies.check("itinavis-s3-plugin", blocked, set())
 
     def test_native_catalog_and_dependency_order(self):
         for ext, count in (("dll", 20), ("so", 18), ("dylib", 18)):
