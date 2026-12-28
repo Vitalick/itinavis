@@ -1,13 +1,11 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 
 const LEGACY: &str = "itinavis-preferences-v1";
 const FORMAT: &str = "itinavis-preferences-v2";
-// The keyring can hold 64 encrypted identities of up to 64 KiB each as JSON byte arrays.
-const MAX_SIZE: u64 = 28 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -142,26 +140,25 @@ impl Backup {
     }
 
     pub(super) fn write(&self, path: &Path) -> io::Result<()> {
+        self.export(path, None)
+    }
+
+    pub(super) fn export(&self, path: &Path, password: Option<&str>) -> io::Result<()> {
         let data = if self.keys.is_some() {
             serde_json::to_vec(self)?
         } else {
             serde_json::to_vec_pretty(self)?
         };
-        if data.len() as u64 > MAX_SIZE {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        itinavis_config::write_config(path, &data)
+        SettingsFile::write(path, Zeroizing::new(data), password)
     }
 
+    #[cfg(test)]
     pub(super) fn load(path: &Path) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(MAX_SIZE + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_SIZE {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        let mut data: Self = serde_json::from_slice(&bytes)?;
+        SettingsFile::read(path)?.open("")
+    }
+
+    pub(super) fn parse(bytes: &[u8]) -> io::Result<Self> {
+        let mut data: Self = serde_json::from_slice(bytes)?;
         match data.format.as_str() {
             LEGACY if data.keys.is_none() && data.servers.is_none() && data.plugins.is_some() => {
                 // v1 always contained the complete settings object, including local-only fields.

@@ -69,6 +69,26 @@ settings:
     import_hint: "Choose what to load from an Itinavis JSON file."
     imported: "Review the selection and click Apply or OK to save it."
 
+    password:
+      changed: "The file has changed. Select it again to review the latest version."
+      current: "Current password"
+      failed: "Check that this is an Itinavis settings file and that you can access it."
+      hint: "This password protects only the exported file. If you lose it, you cannot recover the contents."
+      invalid: "The password is incorrect or the file is damaged."
+      mismatch: "The passwords do not match."
+      new: "New password (at least 8 characters)"
+      protect: "Protect file with a password"
+      remove: "Remove password from file"
+      removed: "File password removed."
+      repeat: "Confirm password"
+      save: "Save"
+      saved: "File password saved."
+      short: "Enter at least 8 characters."
+      title: "Change settings file password"
+      unlock: "Open protected settings file"
+      warning: "Anyone with access to this file will be able to read the settings."
+      working: "Processing settings file…"
+
     sections:
       all: "Select all"
       empty: "Select at least one section."

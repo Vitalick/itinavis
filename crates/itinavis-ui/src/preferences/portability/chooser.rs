@@ -42,10 +42,11 @@ impl Part {
     }
 }
 
-struct Chooser {
+pub(super) struct Chooser {
     backup: Option<Backup>,
     available: BTreeSet<Part>,
     selected: BTreeSet<Part>,
+    password: Option<NewPassword>,
 }
 
 impl Render for Chooser {
@@ -102,10 +103,30 @@ impl Render for Chooser {
                     })),
             );
         }
+        if self.backup.is_none() {
+            list = list.child(
+                Checkbox::new("protect-settings")
+                    .label(label("settings.backup.password.protect"))
+                    .checked(self.password.is_some())
+                    .on_change(cx.listener(|form, checked: &bool, win, cx| {
+                        form.password = checked.then(|| {
+                            let fields = NewPassword::new(win, cx);
+                            fields.focus(win);
+                            fields
+                        });
+                        cx.notify();
+                    })),
+            );
+            if let Some(fields) = &self.password {
+                list = list.child(fields.controls(false, cx));
+            }
+        }
         let hint = if self.selected.is_empty() {
             "settings.backup.sections.empty"
         } else if self.backup.is_some() {
             "settings.backup.sections.merge"
+        } else if self.password.is_some() {
+            "settings.backup.password.hint"
         } else {
             "settings.backup.sections.privacy"
         };
@@ -131,12 +152,14 @@ impl Render for Chooser {
     }
 }
 
-impl Preferences {
-    pub(super) fn choose_parts(
-        &self,
+impl Chooser {
+    pub(super) fn open(
         backup: Option<Backup>,
+        plugins_ready: bool,
         win: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut App,
+        submit: impl Fn(Option<Backup>, &BTreeSet<Part>, Option<Password>, &mut Window, &mut App)
+        + 'static,
     ) {
         let importing = backup.is_some();
         let available: BTreeSet<_> = Part::ALL
@@ -145,14 +168,14 @@ impl Preferences {
                 Some(data) => data.contains(part),
                 None => match part {
                     Part::Keys => remote::KeyBackup::available(),
-                    Part::Plugins => self.plugins.ready(),
+                    Part::Plugins => plugins_ready,
                     _ => true,
                 },
             })
             .collect();
         // Including encrypted key material always requires an explicit selection.
         let mut selected = available.clone();
-        if !self.plugins.ready() {
+        if !plugins_ready {
             selected.remove(&Part::Plugins);
         }
         selected.remove(&Part::Keys);
@@ -160,11 +183,12 @@ impl Preferences {
             backup,
             available,
             selected,
+            password: None,
         });
-        let owner = cx.weak_entity();
+        let submit = std::rc::Rc::new(submit);
         win.open_alert_dialog(cx, move |d, win, _| {
             let form = form.clone();
-            let owner = owner.clone();
+            let submit = submit.clone();
             d.confirm()
                 .title(label(if importing {
                     "settings.backup.sections.import"
@@ -182,16 +206,19 @@ impl Preferences {
                     if form.read(cx).selected.is_empty() {
                         return false;
                     }
-                    let (data, parts) =
-                        form.update(cx, |s, _| (s.backup.take(), s.selected.clone()));
-                    let _ = owner.update(cx, |s, cx| {
-                        if let Some(data) = data {
-                            let result = s.stage_backup(data, &parts, win, cx);
-                            s.finish_file(result, cx);
-                        } else if !importing {
-                            s.export_file(&parts, win, cx);
-                        }
-                    });
+                    let Some((data, parts, password)) = form.update(cx, |s, cx| {
+                        let password = match &mut s.password {
+                            Some(fields) => {
+                                cx.notify();
+                                Some(fields.validate(cx)?)
+                            }
+                            None => None,
+                        };
+                        Some((s.backup.take(), s.selected.clone(), password))
+                    }) else {
+                        return false;
+                    };
+                    submit(data, &parts, password, win, cx);
                     true
                 })
         });

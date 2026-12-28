@@ -375,8 +375,32 @@ fn key(master: &str, salt: &[u8]) -> io::Result<aead::LessSafeKey> {
         .map_err(|_| denied())
 }
 
-pub(super) fn encrypt(id: &str, master: &str, mut bytes: Secret) -> io::Result<Vec<u8>> {
-    if bytes.len() > MAX {
+// A settings export can contain many separately protected keys. Use the same
+// vault envelope but bind it to a distinct purpose and keep per-key limits.
+pub(crate) struct SettingsFileProtection;
+
+impl SettingsFileProtection {
+    pub(crate) const FORMAT: &'static str = "itinavis-protected-settings-v1";
+    pub(crate) const MAX_SIZE: usize = 28 * 1024 * 1024;
+
+    pub(crate) fn encrypt(password: &str, data: Secret) -> io::Result<Vec<u8>> {
+        if password.chars().count() < 8 {
+            return Err(denied());
+        }
+        seal(Self::FORMAT, password, data, Self::MAX_SIZE)
+    }
+
+    pub(crate) fn decrypt(password: &str, data: Secret) -> io::Result<Secret> {
+        unseal(Self::FORMAT, password, data, Self::MAX_SIZE)
+    }
+}
+
+pub(super) fn encrypt(id: &str, master: &str, bytes: Secret) -> io::Result<Vec<u8>> {
+    seal(id, master, bytes, MAX)
+}
+
+fn seal(id: &str, master: &str, mut bytes: Secret, limit: usize) -> io::Result<Vec<u8>> {
+    if bytes.len() > limit {
         return Err(denied());
     }
     let random = SystemRandom::new();
@@ -395,11 +419,19 @@ pub(super) fn encrypt(id: &str, master: &str, mut bytes: Secret) -> io::Result<V
 }
 
 pub(super) fn is_sealed(data: &[u8]) -> bool {
-    data.starts_with(MAGIC) && (48..=MAX + 48).contains(&data.len())
+    valid_envelope(data, MAX)
 }
 
-pub(super) fn decrypt(id: &str, master: &str, mut data: Secret) -> io::Result<Secret> {
-    if !is_sealed(&data) {
+fn valid_envelope(data: &[u8], limit: usize) -> bool {
+    data.starts_with(MAGIC) && (48..=limit + 48).contains(&data.len())
+}
+
+pub(super) fn decrypt(id: &str, master: &str, data: Secret) -> io::Result<Secret> {
+    unseal(id, master, data, MAX)
+}
+
+fn unseal(id: &str, master: &str, mut data: Secret, limit: usize) -> io::Result<Secret> {
+    if !valid_envelope(&data, limit) {
         return Err(denied());
     }
     let key = key(master, &data[4..20])?;

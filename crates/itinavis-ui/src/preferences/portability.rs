@@ -2,13 +2,156 @@
 //! Managed identities can travel separately, still sealed with their own passwords.
 mod backup;
 mod chooser;
+mod password;
+mod settings_file;
+#[cfg(test)]
+mod tests;
 
 use super::*;
 use crate::plugin_settings::State;
 use backup::Backup;
-use chooser::Part;
+use chooser::{Chooser, Part};
+use gpui_kit::component::notification::Notification;
+use password::{NewPassword, Password, PasswordDialog};
+use settings_file::SettingsFile;
 use std::collections::BTreeSet;
 use std::io;
+use zeroize::Zeroizing;
+
+impl Workspace {
+    pub(crate) fn export_settings(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        Chooser::open(None, true, win, cx, move |_, parts, password, win, cx| {
+            let Some(workspace) = owner.upgrade() else {
+                return;
+            };
+            let settings = workspace.read(cx).settings.clone();
+            let parts = parts.clone();
+            let snapshot = cx.background_spawn(async move {
+                let plugins = parts
+                    .contains(&Part::Plugins)
+                    .then(crate::plugin_settings::Draft::read)
+                    .transpose()?
+                    .map(|draft| draft.snapshot());
+                Backup::new(&settings, &parts, plugins)
+            });
+            win.spawn(cx, async move |cx| {
+                let result = snapshot.await;
+                let _ = cx.update(|win, cx| match result {
+                    Ok(backup) => export_to_path(backup, password, None, win, cx),
+                    Err(error) => win.push_notification(Notification::error(error.to_string()), cx),
+                });
+            })
+            .detach();
+        });
+    }
+
+    pub(crate) fn configuration_passphrase(&self, win: &mut Window, cx: &mut Context<Self>) {
+        select_file(None, win, cx);
+    }
+}
+
+fn export_to_path(
+    backup: Backup,
+    password: Option<Password>,
+    owner: Option<WeakEntity<Preferences>>,
+    win: &mut Window,
+    cx: &mut App,
+) {
+    let dir = std::env::home_dir().unwrap_or_default();
+    let picker = cx.prompt_for_new_path(&dir, Some("itinavis-settings.json"));
+    win.spawn(cx, async move |cx| {
+        let result = match picker.await {
+            Ok(Ok(Some(path))) => {
+                let write = cx.background_spawn(async move {
+                    backup.export(&path, password.as_ref().map(|value| value.as_str()))
+                });
+                write
+                    .await
+                    .map(|_| label("settings.backup.exported"))
+                    .map_err(|e| e.to_string())
+            }
+            Ok(Err(e)) => Err(e.to_string()),
+            _ => return,
+        };
+        let _ = cx.update(|win, cx| {
+            if let Some(owner) = owner {
+                let _ = owner.update(cx, |s, cx| s.finish_file(result, cx));
+            } else {
+                win.push_notification(
+                    match result {
+                        Ok(message) => Notification::success(message),
+                        Err(message) => Notification::error(message),
+                    },
+                    cx,
+                );
+            }
+        });
+    })
+    .detach();
+}
+
+enum SelectedFile {
+    Import(Box<Backup>),
+    Password(std::path::PathBuf, SettingsFile),
+}
+
+fn select_file(owner: Option<WeakEntity<Preferences>>, win: &mut Window, cx: &mut App) {
+    let picker = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(
+            label(if owner.is_some() {
+                "settings.backup.import"
+            } else {
+                "settings.backup.password.title"
+            })
+            .into(),
+        ),
+    });
+    win.spawn(cx, async move |cx| {
+        let result = match picker.await {
+            Ok(Ok(Some(paths))) => {
+                let Some(path) = paths.into_iter().next() else {
+                    return;
+                };
+                let importing = owner.is_some();
+                cx.background_spawn(async move {
+                    let file = SettingsFile::read(&path)?;
+                    if importing && !file.protected {
+                        file.open("")
+                            .map(|data| SelectedFile::Import(Box::new(data)))
+                    } else {
+                        Ok(SelectedFile::Password(path, file))
+                    }
+                })
+                .await
+                .map_err(|e| format!("{} · {e}", label("settings.backup.import_error")))
+            }
+            Ok(Err(e)) => Err(e.to_string()),
+            _ => return,
+        };
+        let _ = cx.update(|win, cx| match result {
+            Ok(SelectedFile::Import(backup)) => {
+                if let Some(owner) = owner {
+                    let _ = owner.update(cx, |s, cx| s.choose_parts(Some(*backup), win, cx));
+                }
+            }
+            Ok(SelectedFile::Password(path, file)) => {
+                PasswordDialog::open(path, file, owner, win, cx)
+            }
+            Err(error) => {
+                if let Some(owner) = owner {
+                    let _ = owner.update(cx, |s, cx| s.finish_file(Err(error), cx));
+                } else {
+                    win.push_notification(Notification::error(error), cx);
+                }
+            }
+        });
+    })
+    .detach();
+}
 
 pub(crate) fn write_server_backup(
     servers: remote::ServerBackup,
@@ -55,7 +198,9 @@ impl Preferences {
                     .ghost()
                     .label(label("settings.backup.import"))
                     .tooltip(label("settings.backup.import_hint"))
-                    .on_click(cx.listener(|form, _, win, cx| form.import_file(win, cx))),
+                    .on_click(
+                        cx.listener(|_, _, win, cx| select_file(Some(cx.weak_entity()), win, cx)),
+                    ),
             )
     }
 
@@ -81,7 +226,33 @@ impl Preferences {
         cx.notify();
     }
 
-    fn export_file(&mut self, parts: &BTreeSet<Part>, win: &mut Window, cx: &mut Context<Self>) {
+    fn choose_parts(&self, backup: Option<Backup>, win: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        Chooser::open(
+            backup,
+            self.plugins.ready(),
+            win,
+            cx,
+            move |data, parts, password, win, cx| {
+                let _ = owner.update(cx, |s, cx| {
+                    if let Some(data) = data {
+                        let result = s.stage_backup(data, parts, win, cx);
+                        s.finish_file(result, cx);
+                    } else {
+                        s.export_file(parts, password, win, cx);
+                    }
+                });
+            },
+        );
+    }
+
+    fn export_file(
+        &mut self,
+        parts: &BTreeSet<Part>,
+        password: Option<Password>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.collect_terminal_design(cx);
         if parts.contains(&Part::Startup) && !self.save_startup_paths(cx) {
             return;
@@ -101,52 +272,7 @@ impl Preferences {
             Ok(backup) => backup,
             Err(e) => return self.finish_file(Err(e.to_string()), cx),
         };
-        let dir = std::env::home_dir().unwrap_or_default();
-        let picker = cx.prompt_for_new_path(&dir, Some("itinavis-settings.json"));
-        cx.spawn_in(win, async move |owner, cx| {
-            let result = match picker.await {
-                Ok(Ok(Some(path))) => {
-                    let write = cx.background_spawn(async move { backup.write(&path) });
-                    write
-                        .await
-                        .map(|_| label("settings.backup.exported"))
-                        .map_err(|e| e.to_string())
-                }
-                Ok(Ok(None)) => return,
-                Ok(Err(e)) => Err(e.to_string()),
-                Err(_) => return,
-            };
-            let _ = owner.update(cx, |s, cx| s.finish_file(result, cx));
-        })
-        .detach();
-    }
-
-    fn import_file(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(label("settings.backup.import").into()),
-        });
-        cx.spawn_in(win, async move |owner, cx| {
-            let result = match picker.await {
-                Ok(Ok(Some(paths))) => {
-                    let Some(path) = paths.into_iter().next() else {
-                        return;
-                    };
-                    cx.background_spawn(async move { Backup::load(&path) })
-                        .await
-                        .map_err(|e| format!("{} · {e}", label("settings.backup.import_error")))
-                }
-                Ok(Err(e)) => Err(e.to_string()),
-                _ => return,
-            };
-            let _ = owner.update_in(cx, |s, win, cx| match result {
-                Ok(backup) => s.choose_parts(Some(backup), win, cx),
-                Err(error) => s.finish_file(Err(error), cx),
-            });
-        })
-        .detach();
+        export_to_path(backup, password, Some(cx.weak_entity()), win, cx);
     }
 
     fn stage_backup(
