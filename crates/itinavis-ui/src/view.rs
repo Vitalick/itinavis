@@ -137,13 +137,15 @@ impl Workspace {
             self.open_saved_profile(id, win, cx);
             return;
         }
-        if startup::explicit_folder() || self.files.is_empty() {
+        if startup::explicit_folder() {
             return;
         }
-        if self.settings.ask_at_start {
+        if self.settings.ask_at_start && !self.files.is_empty() {
             self.environment_dialog(Purpose::FirstRun, win, cx);
         } else if Self::quick_at_startup() && menus::Item::QuickConnect.available() {
             self.quick_connect(win, cx);
+        } else if self.files.is_empty() {
+            return;
         } else if !self.restored
             && let Some(id) = self.settings.startup_profile
         {

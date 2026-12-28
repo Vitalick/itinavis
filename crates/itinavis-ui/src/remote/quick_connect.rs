@@ -265,7 +265,6 @@ impl Workspace {
             accounts: accounts.unwrap_or_default(),
         });
         let owner = cx.weak_entity();
-        host.update(cx, |f, cx| f.focus(win, cx));
         win.open_alert_dialog(cx, move |d, _, _| {
             let (owner, form) = (owner.clone(), form.clone());
             d.confirm()
@@ -286,6 +285,8 @@ impl Workspace {
                     })
                 })
         });
+        // Let the dialog remember the workspace focus before moving it to the host.
+        host.update(cx, |f, cx| f.focus(win, cx));
     }
 }
 

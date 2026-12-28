@@ -40,6 +40,62 @@ fn local(path: &Path) -> Location {
 }
 
 #[gpui_kit::test]
+async fn quick_connect_works_on_startup_and_from_empty_windows(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let mut settings = Settings::read();
+    settings.select_opening(Some(FolderMode::Home));
+    settings.save().unwrap();
+    crate::settings::write_json(&config_file("quick-connect.json").unwrap(), &true).unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        crate::bind_keys(cx);
+    });
+    for secondary in [false, true] {
+        let base = local(temp.path());
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::init_workspace(base, secondary, secondary, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        for action in [None, Some("alt-r"), Some("alt-q")] {
+            if secondary && action.is_none() {
+                continue;
+            }
+            cx.update_window(window, |_, win, cx| {
+                win.activate_window();
+                win.render_frame(cx);
+                assert!(workspace.read(cx).files.is_empty());
+                assert_eq!(workspace.read(cx).start_page.is_some(), !secondary);
+                assert!(win.try_find("ssh.host").is_none());
+                if let Some(key) = action {
+                    win.press(key, cx);
+                } else {
+                    workspace.update(cx, |w, cx| w.startup(win, cx));
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(
+                    win.try_find("ssh.host")
+                        .is_some_and(|field| field.visible()),
+                    "{secondary} {action:?}"
+                );
+                win.click("cancel", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn home_opens_a_favorite_and_configures_both_start_folders(cx: &mut TestAppContext) {
     use itinavis_config::bookmarks::{Owner, save};
     let temp = tempfile::tempdir().unwrap();

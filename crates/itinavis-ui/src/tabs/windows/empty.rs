@@ -135,9 +135,9 @@ impl Workspace {
                 ),
                 Start::Ssh => (
                     "empty-ssh",
-                    assets::IconName::Terminal,
+                    assets::IconName::Zap,
                     "ssh.sidebar.quick_connect",
-                    "",
+                    "Alt+Q",
                 ),
                 Start::Servers => (
                     "empty-servers",
@@ -223,6 +223,9 @@ impl Workspace {
                         w.toggle_transfers(cx)
                     }
                     (",", true, false, false, false) => w.preferences(win, cx),
+                    ("r" | "q", false, false, true, false) if Start::Ssh.available() => {
+                        w.start_tab(Start::Ssh, win, cx)
+                    }
                     ("o", true, false, false, false) if Start::Files.available() => {
                         w.pick_start_folder(win, cx)
                     }
