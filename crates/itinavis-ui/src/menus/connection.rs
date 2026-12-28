@@ -18,6 +18,10 @@ impl ConnectionButton {
         win: &mut Window,
         cx: &mut App,
     ) {
+        // The server dialog can be open with only a storage provider such as FTP.
+        if !item.available() {
+            return;
+        }
         if matches!(self, Self::ServerDialog) {
             win.close_dialog(cx);
         }

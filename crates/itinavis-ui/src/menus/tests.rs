@@ -46,10 +46,12 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
         let only = |p| p == plugin || p == Plugin::Terminal;
         assert!(Item::Servers.available_with(only));
         assert!(Item::New.available_with(only));
-        assert_eq!(
-            Item::QuickConnect.available_with(only),
-            matches!(plugin, Plugin::Ssh | Plugin::Sftp)
-        );
+        for item in [Item::QuickConnect, Item::EnterHost] {
+            assert_eq!(
+                item.available_with(only),
+                matches!(plugin, Plugin::Ssh | Plugin::Sftp)
+            );
+        }
         assert!(!Item::LocalShell.available_with(only));
     }
     for plugin in [Plugin::Serial, Plugin::Telnet, Plugin::Raw] {
