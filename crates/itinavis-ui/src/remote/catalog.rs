@@ -33,6 +33,8 @@ pub(super) enum FileView {
 #[derive(Clone, Default, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub mode: Option<Mode>,
     /// The server list has its own action, independent of imported connection modes.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,6 +139,7 @@ impl Preferences {
         // Choosing a built-in scheme also replaces the defaults' custom palette.
         let inherited = self.terminal_scheme.is_none().then_some(defaults);
         Self {
+            description: self.description.clone(),
             font_family: self
                 .font_family
                 .clone()

@@ -4,6 +4,9 @@ use super::*;
 pub(super) enum Launch {
     Tabs,
     Sftp,
+    Files,
+    Both,
+    Folder,
     Window,
     Group,
 }
@@ -14,29 +17,57 @@ impl Launch {
             return None;
         }
         if profile.storage.is_some() {
-            return matches!(self, Self::Window | Self::Group).then_some(Mode::Files);
+            return matches!(
+                self,
+                Self::Window | Self::Group | Self::Folder | Self::Files
+            )
+            .then_some(Mode::Files);
         }
         let requested = match self {
             Self::Tabs => Mode::Terminal,
-            Self::Sftp => Mode::Files,
-            Self::Window | Self::Group => profile.list_action(&data.defaults),
+            Self::Sftp | Self::Files => Mode::Files,
+            Self::Both => return SshChannels::current().both().then_some(Mode::Both),
+            Self::Window | Self::Group | Self::Folder => profile.list_action(&data.defaults),
         };
         SshChannels::current().resolve(Some(requested))
     }
 }
 
 impl Manager {
-    fn context_requests(&self, launch: Launch, anchor: tabs::TabId, store: &Store) -> Vec<Request> {
+    pub(super) fn action_profiles<'a>(
+        &self,
+        group: Option<&str>,
+        store: &'a Store,
+    ) -> Vec<&'a Profile> {
         let mut rows = Vec::new();
         self.branches("", 0, "", true, &mut rows, store);
+        rows.into_iter()
+            .filter_map(|row| match row {
+                Row::Server(profile, _)
+                    if group.map_or_else(
+                        || {
+                            store.checked.contains(&profile.id)
+                                || store.checked.is_empty() && store.cursor == Some(profile.id)
+                        },
+                        |path| group_contains(path, &profile.group),
+                    ) =>
+                {
+                    Some(profile)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn context_requests(
+        &self,
+        launch: Launch,
+        group: Option<&str>,
+        anchor: tabs::TabId,
+        store: &Store,
+    ) -> Vec<Request> {
         let mut requests = Vec::new();
-        for row in rows {
-            let Row::Server(profile, _) = row else {
-                continue;
-            };
-            if !store.checked.contains(&profile.id) {
-                continue;
-            }
+        for profile in self.action_profiles(group, store) {
             let Some(mode) = launch.mode(profile, &store.data) else {
                 continue;
             };
@@ -56,6 +87,7 @@ impl Manager {
     pub(super) fn launch_selection(
         &mut self,
         launch: Launch,
+        group: Option<&str>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -71,7 +103,7 @@ impl Manager {
         } else {
             self.anchor
         };
-        let requests = self.context_requests(launch, anchor, store.read(cx));
+        let requests = self.context_requests(launch, group, anchor, store.read(cx));
         if requests.is_empty() {
             return;
         }

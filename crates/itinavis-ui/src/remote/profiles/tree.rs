@@ -5,8 +5,14 @@ use gpui_kit::component::{
     menu::{ContextMenuExt, PopupMenuItem},
     tooltip::Tooltip,
 };
+use selection::Target;
 mod context;
+mod duplicate;
+mod find;
+mod movement;
 mod panel;
+mod rename;
+mod toolbar;
 pub(super) use context::ServerContext;
 
 enum Row<'a> {
@@ -15,6 +21,29 @@ enum Row<'a> {
 }
 
 impl Store {
+    pub(super) fn set_manual_order(&mut self, manual: Vec<Target>) {
+        self.manual = manual
+            .into_iter()
+            .enumerate()
+            .map(|(i, target)| (target, i))
+            .collect();
+    }
+
+    pub(super) fn finish_move(
+        &mut self,
+        manual: Vec<Target>,
+        group: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_manual_order(manual);
+        self.order = TreeOrder::Manual;
+        if !group.is_empty() {
+            self.expanded.insert(group);
+        }
+        self.save_tree(cx);
+        cx.notify();
+    }
+
     fn server_row_height(&self) -> Rems {
         rems(if self.show_details { 2.75 } else { 1.5 })
     }
@@ -25,6 +54,7 @@ fn matches_query(profile: &Profile, query: &str) -> bool {
         || [
             &profile.name,
             &profile.host,
+            profile.prefs.description.as_deref().unwrap_or_default(),
             &profile.user,
             &profile.group,
             &profile.caption(),
@@ -74,8 +104,26 @@ impl Manager {
     }
 
     fn group_dialog(&mut self, group: Option<String>, win: &mut Window, cx: &mut Context<Self>) {
-        let field =
-            cx.new(|cx| InputState::new(win, cx).default_value(group.clone().unwrap_or_default()));
+        let value = group.clone().unwrap_or_default();
+        self.edit_group_path(group, value, win, cx);
+    }
+
+    fn new_group_in(&mut self, parent: &str, win: &mut Window, cx: &mut Context<Self>) {
+        self.edit_group_path(None, movement::join(parent, ""), win, cx);
+    }
+
+    fn edit_group_path(
+        &mut self,
+        group: Option<String>,
+        value: String,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let field = cx.new(|cx| {
+            let mut field = InputState::new(win, cx);
+            field.set_value(value, win, cx);
+            field
+        });
         let owner = cx.weak_entity();
         let title = if group.is_some() {
             "server.groups.rename"
@@ -118,31 +166,22 @@ impl Manager {
         });
     }
 
-    fn reorder(&mut self, id: u64, up: bool, win: &mut Window, cx: &mut Context<Self>) {
-        let mut next = self.store.read(cx).data.clone();
-        let Some(ix) = next.profiles.iter().position(|p| p.id == id) else {
-            return;
-        };
-        let group = &next.profiles[ix].group;
-        let other = if up {
-            (0..ix).rev().find(|&i| &next.profiles[i].group == group)
-        } else {
-            (ix + 1..next.profiles.len()).find(|&i| &next.profiles[i].group == group)
-        };
-        if let Some(other) = other {
-            next.profiles.swap(ix, other);
-            self.persist(next, Some(id), win, cx);
-        }
-    }
-
     fn profile_row(&self, profile: &Profile, branch: Branch, cx: &Context<Self>) -> AnyElement {
         let id = profile.id;
-        let caption = profile.caption();
+        let caption = if let Some(description) = &profile.prefs.description {
+            format!("{description} · {}", profile.caption())
+        } else {
+            profile.caption()
+        };
+        let show_transfers = self.store.read(cx).show_transfers;
         let progress = self.owner.upgrade().and_then(|owner| {
             let w = owner.read(cx);
             // A disconnected tab can coexist with a newer working connection.
             let mut disconnected = None;
             for s in w.files.values() {
+                if !show_transfers && !s.terminal_tab {
+                    continue;
+                }
                 if let Some(attempt) = &s.attempt {
                     let a = attempt.read(cx);
                     if a.profile() == Some(id) {
@@ -210,8 +249,27 @@ impl Manager {
                     });
                 }))
         });
+        let edit = self.rename_input(&Target::Profile(id), cx);
+        let editing = edit.is_some();
+        let name_field = edit.unwrap_or_else(|| {
+            div()
+                .id(("server-name", id as usize))
+                .test_support()
+                .min_w_0()
+                .truncate()
+                .child(name)
+                .when(selected, |d| {
+                    d.on_click(cx.listener(move |m, e, win, cx| {
+                        m.schedule_rename(Target::Profile(id), e, win, cx)
+                    }))
+                })
+                .into_any_element()
+        });
         selection_tree::row(selected || checked, checkbox, cx)
             .id(("server-row", id as usize))
+            .when(!editing, |row| {
+                self.draggable(row, Target::Profile(id), profile.name.clone(), cx)
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |m, _, _, cx| {
@@ -234,7 +292,7 @@ impl Manager {
             )
             .test_support()
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
-                if event.keystroke.key == "delete" {
+                if m.server_context.rename.is_none() && event.keystroke.key == "delete" {
                     m.remove_current(win, cx);
                     cx.stop_propagation();
                 }
@@ -257,14 +315,7 @@ impl Manager {
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(
-                                        div()
-                                            .id(("server-name", id as usize))
-                                            .test_support()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(name),
-                                    )
+                                    .child(name_field)
                                     .when_some(progress, |d, status| {
                                         d.child(
                                             div()
@@ -307,11 +358,14 @@ impl Manager {
                         cx.listener(move |m, event, win, cx| m.select_server(id, event, win, cx)),
                     )
                     .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
+                        if m.server_context.rename.is_some() {
+                            return;
+                        }
                         match event.keystroke.key.as_str() {
-                            "enter" => {
+                            "enter" if !event.keystroke.modifiers.alt => {
                                 m.open_row(id, win, cx);
                             }
-                            "f2" if !unavailable => m.open_profile(Some(id), win, cx),
+                            "f2" => m.rename_row(Target::Profile(id), win, cx),
                             "space" if !unavailable => {
                                 m.check(cx, |marked| {
                                     if !marked.remove(&id) {
@@ -394,8 +448,34 @@ impl Manager {
                 .mixed(marked > 0 && !checked)
                 .on_change(cx.listener(move |m, v, _, cx| m.set_group_marks(&tick, *v, cx)))
         });
+        let edit = self.rename_input(&Target::Group(group.to_owned()), cx);
+        let editing = edit.is_some();
+        let label_field = edit.unwrap_or_else(|| {
+            let path = path.clone();
+            div()
+                .flex()
+                .child(
+                    div()
+                        .id(SharedString::from(format!("server-group-name-{group}")))
+                        .test_support()
+                        .truncate()
+                        .child(name.to_owned())
+                        .when(selected, |d| {
+                            d.on_click(cx.listener(move |m, e: &ClickEvent, win, cx| {
+                                if e.modifiers() == Modifiers::default() && e.click_count() == 1 {
+                                    m.schedule_rename(Target::Group(path.to_string()), e, win, cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                        }),
+                )
+                .into_any_element()
+        });
         selection_tree::row(selected || checked, checkbox, cx)
             .id(SharedString::from(format!("server-group-row-{group}")))
+            .when(!editing, |row| {
+                self.draggable(row, Target::Group(group.to_owned()), name.to_owned(), cx)
+            })
             .map(|d| {
                 itinavis_ui_components::motion::hover_fill(
                     d,
@@ -403,9 +483,12 @@ impl Manager {
                 )
             })
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
+                if m.server_context.rename.is_some() {
+                    return;
+                }
                 match event.keystroke.key.as_str() {
                     "delete" => m.remove_current(win, cx),
-                    "f2" => m.group_dialog(Some(key.to_string()), win, cx),
+                    "f2" => m.rename_row(Target::Group(key.to_string()), win, cx),
                     "a" if event.keystroke.modifiers.control
                         || event.keystroke.modifiers.platform =>
                     {
@@ -417,7 +500,7 @@ impl Manager {
             }))
             .child(
                 branch
-                    .item(TreeItem::Folder { expanded: !closed }, name.to_owned(), cx)
+                    .item(TreeItem::Folder { expanded: !closed }, label_field, cx)
                     .id(SharedString::from(format!("server-group-{group}")))
                     .h(store.server_row_height())
                     .test_support()
@@ -431,8 +514,13 @@ impl Manager {
                     .on_key_down(cx.listener({
                         let key = path.clone();
                         move |m, event: &KeyDownEvent, _, cx| {
+                            if m.server_context.rename.is_some() {
+                                return;
+                            }
                             match event.keystroke.key.as_str() {
-                                "enter" => m.access_group(&key, cx),
+                                "enter" if !event.keystroke.modifiers.alt => {
+                                    m.access_group(&key, cx)
+                                }
                                 "space" => m.set_group_marks(&key, !checked, cx),
                                 _ => return,
                             }
@@ -470,7 +558,15 @@ impl Manager {
                         .groups
                         .iter()
                         .any(|g| g != path.as_ref() && group_contains(&path, g));
-                let menu = Self::creation_items(menu, &owner, &path, busy, cx).separator();
+                let menu = Self::folder_actions(
+                    menu.scrollable(true)
+                        .max_h(win.viewport_size().height * 0.9),
+                    &owner,
+                    &path,
+                    busy,
+                    cx,
+                )
+                .separator();
                 let menu = Self::tree_menu(menu, &owner, win, cx);
                 let rename = owner.clone();
                 let group = path.clone();
@@ -536,15 +632,12 @@ impl Manager {
         store: &'a Store,
     ) {
         let data = &store.data;
-        let mut groups = data
+        let mut children = Vec::new();
+        for path in data
             .groups
             .iter()
-            .filter(|g| g.rsplit_once('/').map_or("", |(parent, _)| parent) == group)
-            .collect::<Vec<_>>();
-        if store.alphabetic {
-            groups.sort_by_cached_key(|g| g.to_lowercase());
-        }
-        for path in groups {
+            .filter(|path| movement::parent(path) == group)
+        {
             if !query.is_empty()
                 && !data
                     .groups
@@ -557,20 +650,27 @@ impl Manager {
             {
                 continue;
             }
-            rows.push(Row::Group(path, depth));
-            if expand_all || !self.group_closed(path, query, store) {
+            children.push(Row::Group(path, depth));
+        }
+        children.extend(
+            data.profiles
+                .iter()
+                .filter(|p| p.group == group && matches_query(p, query))
+                .map(|p| Row::Server(p, depth)),
+        );
+        store.sort_children(&mut children);
+        for child in children {
+            let open = match child {
+                Row::Group(path, _) if expand_all || !self.group_closed(path, query, store) => {
+                    Some(path)
+                }
+                _ => None,
+            };
+            rows.push(child);
+            if let Some(path) = open {
                 self.branches(path, depth + 1, query, expand_all, rows, store);
             }
         }
-        let mut profiles = data
-            .profiles
-            .iter()
-            .filter(|p| p.group == group && matches_query(p, query))
-            .collect::<Vec<_>>();
-        if store.alphabetic {
-            profiles.sort_by_cached_key(|p| p.name.to_lowercase());
-        }
-        rows.extend(profiles.into_iter().map(|p| Row::Server(p, depth)));
     }
 
     fn catalog_rows<'a>(&self, query: &str, store: &'a Store) -> Vec<Row<'a>> {
@@ -584,8 +684,16 @@ impl Manager {
                     .iter()
                     .filter(|p| p.favorite && matches_query(p, query))
                     .collect::<Vec<_>>();
-                if store.alphabetic {
-                    favorites.sort_by_cached_key(|p| p.name.to_lowercase());
+                if store.order != TreeOrder::Manual {
+                    favorites.sort_by(|a, b| store.order.compare(&a.name, &b.name));
+                } else {
+                    favorites.sort_by_cached_key(|p| {
+                        store
+                            .manual
+                            .get(&Target::Profile(p.id))
+                            .copied()
+                            .unwrap_or(usize::MAX)
+                    });
                 }
                 rows.extend(favorites.into_iter().map(|p| Row::Server(p, 0)));
             }
@@ -817,7 +925,11 @@ impl Manager {
                 };
                 let w = owner.read(cx);
                 let mut seen = BTreeSet::new();
+                let show_transfers = self.store.read(cx).show_transfers;
                 for (&id, slot) in &w.files {
+                    if !show_transfers && !slot.terminal_tab {
+                        continue;
+                    }
                     if let Some(attempt) = &slot.attempt {
                         let title = attempt.read(cx).title();
                         if title.to_lowercase().contains(&query) {
@@ -911,9 +1023,9 @@ impl Manager {
                                 })
                                 .into_any_element(),
                         );
-                        for (&tab, other) in
-                            w.files.iter().filter(|(_, slot)| slot.belongs_to(session))
-                        {
+                        for (&tab, other) in w.files.iter().filter(|(_, slot)| {
+                            (show_transfers || slot.terminal_tab) && slot.belongs_to(session)
+                        }) {
                             let name = if other.terminal_tab {
                                 label("server.layout.terminal")
                             } else {
@@ -979,7 +1091,75 @@ impl Manager {
             .flex_col()
             .gap_1()
             .text_xs()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|m, _, _, _| m.server_context.pending_rename = None),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|m, _, _, _| m.server_context.pending_rename = None),
+            )
+            .track_focus(&self.tree_focus)
+            .capture_action(
+                cx.listener(|m, _: &gpui_kit::component::input::Search, win, cx| {
+                    if m.search.focus_handle(cx).is_focused(win) {
+                        m.find_dialog(win, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_key_down(cx.listener(|m, e: &KeyDownEvent, win, cx| {
+                let mods = e.keystroke.modifiers;
+                let primary = mods.control || mods.platform;
+                match e.keystroke.key.as_str() {
+                    _ if m.server_context.rename.is_some() => return,
+                    "f" if primary && !mods.shift && !mods.alt => m.find_dialog(win, cx),
+                    "f3" if mods == Modifiers::default() => m.find_next(win, cx),
+                    "f5" if primary && !mods.shift && !mods.alt => m.refresh_profiles(win, cx),
+                    _ if m.search.focus_handle(cx).is_focused(win) => {
+                        return;
+                    }
+                    "enter" if mods == Modifiers::default() && m.tree_focus.is_focused(win) => {
+                        match m.visible_target(cx) {
+                            Some(Target::Profile(id)) => m.open_row(id, win, cx),
+                            Some(Target::Group(path)) => m.access_group(&path, cx),
+                            _ => return,
+                        }
+                    }
+                    "delete" if mods == Modifiers::default() && m.tree_focus.is_focused(win) => {
+                        m.remove_current(win, cx)
+                    }
+                    "f2" if mods == Modifiers::default() => {
+                        if let Some(target) = m.visible_target(cx) {
+                            m.rename_row(target, win, cx)
+                        }
+                    }
+                    "c" if primary && mods.shift && !mods.alt => m.copy_path(cx),
+                    "c" | "x" if primary && !mods.shift && !mods.alt => {
+                        m.copy_selection(e.keystroke.key == "x", cx)
+                    }
+                    "v" if primary && !mods.shift && !mods.alt => {
+                        m.paste(&m.current_group(cx), win, cx)
+                    }
+                    "enter" if mods.alt && !primary && !mods.shift => m.properties(win, cx),
+                    "q" if mods.alt && !primary && !mods.shift => m.quick_connect(win, cx),
+                    "a" if mods.alt && !primary && !mods.shift => m.order(TreeOrder::Manual, cx),
+                    "n" if mods.alt && !primary && !mods.shift => m.open_profile(None, win, cx),
+                    "f" if mods.alt && primary && !mods.shift => {
+                        m.new_group_in(&m.current_group(cx), win, cx)
+                    }
+                    _ if m.connection_key(e, win, cx) => {}
+                    "d" if primary && !mods.shift && !mods.alt => {
+                        if let Some(Target::Profile(id)) = m.visible_target(cx) {
+                            m.duplicate_profile(id, win, cx)
+                        }
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
             .child(self.heading(cx))
+            .when(!live, |d| d.child(self.toolbar(narrow, cx)))
             .child(
                 Input::new(&self.search)
                     .id("server-search")

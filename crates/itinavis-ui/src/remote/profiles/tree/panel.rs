@@ -69,9 +69,20 @@ impl Manager {
         cx: &App,
     ) -> PopupMenu {
         let menu = Self::paste_item(menu, owner, group, disabled, cx);
+        let quick = owner.clone();
+        let menu = menu.when(SshChannels::current().any(), |menu| {
+            menu.item(
+                PopupMenuItem::new(label("ssh.sidebar.quick_connect"))
+                    .icon(assets::IconName::Link)
+                    .on_click(move |_, win, cx| {
+                        let _ = quick.update(cx, |m, cx| m.quick_connect(win, cx));
+                    }),
+            )
+        });
         let add = owner.clone();
         let create = owner.clone();
         let group = group.to_owned();
+        let parent = group.clone();
         menu.when(storage_form::available_kinds().next().is_some(), |menu| {
             menu.item(
                 PopupMenuItem::new(label("ssh.profile.new"))
@@ -87,7 +98,7 @@ impl Manager {
                 .icon(assets::IconName::FolderPlus)
                 .disabled(disabled)
                 .on_click(move |_, win, cx| {
-                    let _ = create.update(cx, |m, cx| m.group_dialog(None, win, cx));
+                    let _ = create.update(cx, |m, cx| m.new_group_in(&parent, win, cx));
                 }),
         )
     }
@@ -116,14 +127,72 @@ impl Manager {
                     })
             };
         let side = m.sidebar;
-        let show_tree = include_import && m.filter != Filter::Live;
+        let show_tree = m.filter != Filter::Live;
         let right = m
             .owner
             .upgrade()
             .is_some_and(|w| w.read(cx).server_view.right);
         let can_undo = store.can_undo_import;
         let details = store.show_details;
-        menu = Self::creation_items(menu, owner, "", disabled, cx);
+        let transfers = store.show_transfers;
+        let folder = if include_import {
+            String::new()
+        } else {
+            m.current_group(cx)
+        };
+        menu = Self::creation_items(
+            menu.scrollable(true)
+                .max_h(win.viewport_size().height * 0.9),
+            owner,
+            &folder,
+            disabled,
+            cx,
+        );
+        if !include_import
+            && show_tree
+            && let Some(target) = m.visible_target(cx)
+        {
+            menu = menu.submenu(label("server.actions.profiles"), win, cx, {
+                let owner = owner.clone();
+                move |menu, _, _| {
+                    let mut menu = menu
+                        .item(
+                            super::context::action(&owner, "server.actions.cut", |m, _, cx| {
+                                m.copy_selection(true, cx)
+                            })
+                            .disabled(disabled),
+                        )
+                        .item(super::context::action(
+                            &owner,
+                            "server.actions.copy",
+                            |m, _, cx| m.copy_selection(false, cx),
+                        ))
+                        .item(super::context::action(
+                            &owner,
+                            "server.actions.copy_path",
+                            |m, _, cx| m.copy_path(cx),
+                        ));
+                    if let Target::Profile(id) = target {
+                        menu = menu.item(
+                            super::context::action(
+                                &owner,
+                                "server.actions.duplicate",
+                                move |m, w, cx| m.duplicate_profile(id, w, cx),
+                            )
+                            .disabled(disabled),
+                        );
+                    }
+                    menu.item(
+                        super::context::action(
+                            &owner,
+                            "server.actions.properties",
+                            Self::properties,
+                        )
+                        .disabled(disabled),
+                    )
+                }
+            });
+        }
         if include_import && !disabled && enabled(Plugin::Import) {
             let weak = owner.clone();
             menu = menu.submenu(label("legacy.menu"), win, cx, move |menu, _, _| {
@@ -141,6 +210,12 @@ impl Manager {
                     });
                 })
                 .checked(details),
+            )
+            .item(
+                action("server.show_transfers", true, |m, _, cx| {
+                    m.toggle_transfers(cx)
+                })
+                .checked(transfers),
             )
             .when(!disabled && SshChannels::current().any(), |menu| {
                 Self::launch_menu(menu, owner, None, win, cx)
@@ -247,7 +322,9 @@ impl Manager {
                             "server.groups.new",
                         )
                         .disabled(disabled)
-                        .on_click(cx.listener(|m, _, win, cx| m.group_dialog(None, win, cx))),
+                        .on_click(cx.listener(|m, _, win, cx| {
+                            m.new_group_in(&m.current_group(cx), win, cx)
+                        })),
                     )
                     .when(enabled(Plugin::Import), |d| d.child(self.legacy_menu(cx)))
                     .child(
@@ -289,12 +366,12 @@ impl Manager {
         cx.notify();
     }
 
-    pub(super) fn order(&self, alphabetic: bool, cx: &mut Context<Self>) {
+    pub(super) fn order(&self, order: TreeOrder, cx: &mut Context<Self>) {
         self.store.update(cx, |s, cx| {
-            if s.alphabetic == alphabetic || s.path.is_none() {
+            if s.order == order || s.path.is_none() {
                 return;
             }
-            s.alphabetic = alphabetic;
+            s.order = order;
             s.save_tree(cx);
             cx.notify();
         });
@@ -305,13 +382,11 @@ impl Manager {
         let owner = cx.weak_entity();
         let order = cx.weak_entity();
         let store = self.store.read(cx);
-        let alphabetical = store.alphabetic;
-        let order_label = |sorted| {
-            if sorted {
-                "server.catalog.by_name"
-            } else {
-                "server.catalog.manual"
-            }
+        let selected_order = store.order;
+        let order_label = |sorted| match sorted {
+            TreeOrder::Alphabetic => "server.catalog.by_name",
+            TreeOrder::Logical => "server.catalog.logical",
+            TreeOrder::Manual => "server.catalog.manual",
         };
         div()
             .flex()
@@ -349,34 +424,43 @@ impl Manager {
                         .ghost()
                         .map(|button| {
                             if narrow {
-                                button.icon(if alphabetical {
+                                button.icon(if selected_order == TreeOrder::Alphabetic {
                                     assets::IconName::ArrowDownAZ
                                 } else {
                                     assets::IconName::ListOrdered
                                 })
                             } else {
-                                button.label(label(order_label(alphabetical)))
+                                button.label(label(order_label(selected_order)))
                             }
                         })
                         .dropdown_caret(!narrow)
                         .tooltip(format!(
                             "{} · {}",
                             label("server.catalog.sort"),
-                            label(order_label(alphabetical))
+                            label(order_label(selected_order))
                         ))
                         .accessibility_label(label("server.catalog.sort"))
                         .dropdown_menu(move |mut menu, _, _| {
-                            for sorted in [true, false] {
+                            for sorted in
+                                [TreeOrder::Alphabetic, TreeOrder::Logical, TreeOrder::Manual]
+                            {
                                 let weak = order.clone();
                                 menu = menu.item(
                                     PopupMenuItem::new(label(order_label(sorted)))
-                                        .checked(alphabetical == sorted)
+                                        .checked(selected_order == sorted)
                                         .on_click(move |_, _, cx| {
                                             let _ = weak.update(cx, |m, cx| m.order(sorted, cx));
                                         }),
                                 );
                             }
-                            menu
+                            let order = order.clone();
+                            menu.separator().item(
+                                PopupMenuItem::new(label("server.catalog.reset_order")).on_click(
+                                    move |_, _, cx| {
+                                        let _ = order.update(cx, |m, cx| m.reset_order(cx));
+                                    },
+                                ),
+                            )
                         }),
                 )
             })

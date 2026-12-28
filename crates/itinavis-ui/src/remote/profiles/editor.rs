@@ -17,7 +17,11 @@ impl Manager {
             .iter()
             .map(|f| network::Forward::load(f, win, cx))
             .collect();
-        for (f, s) in [(&self.local, &p.local_dir), (&self.remote, &p.remote_dir)] {
+        for (f, s) in [
+            (&self.description, &p.description),
+            (&self.local, &p.local_dir),
+            (&self.remote, &p.remote_dir),
+        ] {
             f.update(cx, |f, cx| {
                 f.set_value(s.clone().unwrap_or_default(), win, cx)
             });
@@ -64,6 +68,7 @@ impl Manager {
         // profile validation instead of silently resetting a saved override.
         let number = |f| optional(f, cx).map(|v| v.parse().unwrap_or(u32::MAX));
         Preferences {
+            description: optional(&self.description, cx),
             local_dir: optional(&self.local, cx),
             remote_dir: optional(&self.remote, cx),
             cols: number(&self.cols),
@@ -494,6 +499,10 @@ impl Manager {
                 .child(row(
                     "ssh.profile.name",
                     input("ssh.profile.name", &self.name),
+                ))
+                .child(row(
+                    "server.description",
+                    input("server.description", &self.description),
                 ))
                 .child(row(
                     "server.groups.title",

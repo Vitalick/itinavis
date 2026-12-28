@@ -3,6 +3,7 @@ use crate::{Workspace, bind_keys, remote::Live};
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
+mod manager;
 
 fn three_profiles() -> Catalog {
     let mut data = Catalog::default();
@@ -729,15 +730,17 @@ async fn server_menu_navigates_search_and_refreshes_the_tree(cx: &mut TestAppCon
     choose(cx, "server.show_details");
     cx.update(|cx| {
         let store = panel.read(cx).store.read(cx);
-        assert!(store.alphabetic && store.show_details);
+        assert!(store.order == crate::sidebar_tree::TreeOrder::Alphabetic && store.show_details);
     });
     choose(cx, "server.actions.find");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.input("Server", cx);
+        win.press("enter", cx);
     })
     .unwrap();
     cx.run_until_parked();
+    cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(2)));
     choose(cx, "server.actions.next");
     cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(2)));
     let mut edited = saved.clone();
@@ -1424,7 +1427,11 @@ async fn double_click_opens_the_whole_selection_with_each_servers_own_mode(
     for checks in [false, true] {
         panel.update(cx, |m, cx| {
             m.store.update(cx, |store, cx| {
-                store.alphabetic = checks;
+                store.order = if checks {
+                    crate::sidebar_tree::TreeOrder::Alphabetic
+                } else {
+                    crate::sidebar_tree::TreeOrder::Manual
+                };
                 cx.notify();
             })
         });
@@ -1611,7 +1618,10 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     cx.run_until_parked();
     cx.update(|cx| {
         let store = legacy.read(cx);
-        assert!(store.alphabetic && store.expanded.contains("Team"));
+        assert!(
+            store.order == crate::sidebar_tree::TreeOrder::Alphabetic
+                && store.expanded.contains("Team")
+        );
         assert!(!store.show_details);
     });
 }

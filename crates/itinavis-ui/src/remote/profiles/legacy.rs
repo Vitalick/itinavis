@@ -685,7 +685,7 @@ impl Manager {
         menu
     }
 
-    fn open_legacy(&mut self, source: Source, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_legacy(&mut self, source: Source, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::Import) {
             self.import_error("plugins.unavailable", cx);
             return;

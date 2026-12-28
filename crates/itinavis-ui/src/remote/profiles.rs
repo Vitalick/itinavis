@@ -1,5 +1,6 @@
 use super::*;
 use crate::controls::Checkbox;
+use crate::sidebar_tree::TreeOrder;
 use catalog::{Catalog, Profile};
 use gpui_kit::component::{
     IndexPath,
@@ -54,6 +55,12 @@ struct TreeState {
     show_details: bool,
     expanded: BTreeSet<String>,
     alphabetic: bool,
+    #[serde(default)]
+    order: Option<TreeOrder>,
+    #[serde(default)]
+    manual: Vec<selection::Target>,
+    #[serde(default)]
+    hide_transfers: bool,
 }
 
 // Previous releases stored only the list of open folders.
@@ -69,7 +76,9 @@ enum StoredTree {
 pub(super) struct Store {
     show_details: bool,
     show_checks: bool,
-    alphabetic: bool,
+    order: TreeOrder,
+    manual: BTreeMap<selection::Target, usize>,
+    show_transfers: bool,
     can_undo_import: bool,
     // The tree cursor anchors range selections. It never supplies an editor's save target.
     cursor: Option<u64>,
@@ -90,25 +99,41 @@ impl Store {
         let valid: BTreeSet<_> = data.profiles.iter().map(|p| p.id).collect();
         self.cursor = self.cursor.filter(|id| valid.contains(id));
         self.checked.retain(|id| valid.contains(id));
-        self.group_cursor = self.group_cursor.take().filter(|g| data.groups.contains(g));
         let previous = self.expanded.clone();
+        let manual_len = self.manual.len();
+        let mut renamed = false;
         // Renaming a folder keeps its catalogue slot. A deletion never transfers
         // an expansion to the unrelated folder which slides into that slot.
         if data.groups.len() >= self.data.groups.len() {
             for (old, new) in self.data.groups.iter().zip(&data.groups) {
-                if old != new
-                    && previous.contains(old)
-                    && !data.groups.contains(old)
-                    && !self.data.groups.contains(new)
-                {
-                    self.expanded.insert(new.clone());
+                if old != new && !data.groups.contains(old) && !self.data.groups.contains(new) {
+                    if previous.contains(old) {
+                        self.expanded.insert(new.clone());
+                    }
+                    if self.checked_groups.remove(old) {
+                        self.checked_groups.insert(new.clone());
+                    }
+                    if self.group_cursor.as_ref() == Some(old) {
+                        self.group_cursor = Some(new.clone());
+                    }
+                    if let Some(ix) = self.manual.remove(&selection::Target::Group(old.clone())) {
+                        self.manual
+                            .insert(selection::Target::Group(new.clone()), ix);
+                        renamed = true;
+                    }
                 }
             }
         }
+        self.group_cursor = self.group_cursor.take().filter(|g| data.groups.contains(g));
+        self.manual.retain(|key, _| match key {
+            selection::Target::Profile(id) => valid.contains(id),
+            selection::Target::Group(path) => data.groups.contains(path),
+            _ => false,
+        });
         self.expanded.retain(|path| data.groups.contains(path));
         self.data = data;
         self.prune_marks();
-        if previous != self.expanded {
+        if previous != self.expanded || manual_len != self.manual.len() || renamed {
             self.save_tree(cx);
         }
     }
@@ -120,10 +145,15 @@ impl Store {
         self.sequence += 1;
         let sequence = self.sequence;
         let revision = self.revision.clone();
+        let mut manual: Vec<_> = self.manual.keys().cloned().collect();
+        manual.sort_by_key(|t| self.manual[t]);
         let view = TreeState {
             show_details: self.show_details,
             expanded: self.expanded.clone(),
-            alphabetic: self.alphabetic,
+            alphabetic: self.order == TreeOrder::Alphabetic,
+            order: Some(self.order),
+            manual,
+            hide_transfers: !self.show_transfers,
         };
         let write = cx.background_spawn(async move {
             let mut last = revision.lock().unwrap_or_else(|e| e.into_inner());
@@ -160,6 +190,7 @@ impl Store {
                                 _ => BTreeSet::new(),
                             },
                             alphabetic: data.alphabetic,
+                            ..Default::default()
                         },
                     };
                     view.expanded.retain(|group| data.groups.contains(group));
@@ -175,7 +206,13 @@ impl Store {
                         Ok((path, data, view, can_undo)) => {
                             store.can_undo_import = can_undo;
                             store.expanded = view.expanded;
-                            store.alphabetic = view.alphabetic;
+                            store.order = view.order.unwrap_or(if view.alphabetic {
+                                TreeOrder::Alphabetic
+                            } else {
+                                TreeOrder::Manual
+                            });
+                            store.set_manual_order(view.manual);
+                            store.show_transfers = !view.hide_transfers;
                             store.show_details = view.show_details;
                             store.path = Some(path);
                             store.data = data;
@@ -192,7 +229,9 @@ impl Store {
                 checked: BTreeSet::new(),
                 checked_groups: BTreeSet::new(),
                 expanded: BTreeSet::new(),
-                alphabetic: false,
+                order: TreeOrder::Manual,
+                manual: BTreeMap::new(),
+                show_transfers: true,
                 show_details: false,
                 show_checks: false,
                 can_undo_import: false,
@@ -217,6 +256,7 @@ enum Filter {
 
 enum CatalogChange {
     Save,
+    Move(Vec<selection::Target>, String),
     Import,
     Batch(BTreeSet<u64>),
     Palette,
@@ -293,8 +333,10 @@ pub(crate) struct Manager {
     search: Field,
     collapsed_search_groups: BTreeSet<String>,
     server_context: tree::ServerContext,
+    tree_focus: FocusHandle,
     selected: Option<u64>,
     name: Field,
+    description: Field,
     host: Field,
     user: Field,
     port: Field,
@@ -619,10 +661,12 @@ impl Manager {
             },
             collapsed_search_groups: BTreeSet::new(),
             server_context: Default::default(),
+            tree_focus: cx.focus_handle(),
             search: cx
                 .new(|cx| InputState::new(win, cx).placeholder(label("server.catalog.search"))),
             selected,
             name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.profile.quick"))),
+            description: field(cx, win),
             host: field(cx, win),
             user: cx.new(|cx| InputState::new(win, cx).placeholder(system_user())),
             key: cx.new(|cx| {
@@ -1132,6 +1176,9 @@ impl Manager {
                         s.can_undo_import = importing;
                         data.publish_terminal_appearance(&s.data, cx);
                         s.replace_data(data, cx);
+                        if let CatalogChange::Move(manual, group) = change {
+                            s.finish_move(manual, group, cx);
+                        }
                     }
                     Err(error) => s.error = Some(error),
                 }

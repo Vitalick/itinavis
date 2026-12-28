@@ -17,7 +17,7 @@ impl Store {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Target {
     Profile(u64),
     Group(String),

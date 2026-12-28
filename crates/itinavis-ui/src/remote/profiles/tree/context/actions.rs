@@ -1,13 +1,70 @@
 use super::*;
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Clipboard {
+    folder: Option<(String, Vec<String>)>,
     profiles: Vec<Profile>,
     cut: bool,
 }
 
 impl Clipboard {
+    fn folder(data: &Catalog, path: &str, cut: bool) -> Self {
+        let groups = data
+            .groups
+            .iter()
+            .filter(|g| group_contains(path, g))
+            .cloned()
+            .collect();
+        let profiles = data
+            .profiles
+            .iter()
+            .filter(|p| group_contains(path, &p.group))
+            .cloned()
+            .collect();
+        Self {
+            folder: Some((path.to_owned(), groups)),
+            profiles,
+            cut,
+        }
+    }
+
     fn paste(&self, before: &Catalog, group: &str) -> Result<Catalog, &'static str> {
         let mut next = before.clone();
+        if let Some((old, groups)) = &self.folder {
+            if group_contains(old, group) {
+                return Err("server.groups.error");
+            }
+            if self.cut && *self != Self::folder(before, old, true) {
+                return Err("ssh.profile.conflict");
+            }
+            let name = old.rsplit('/').next().unwrap_or(old);
+            let base = movement::join(group, name);
+            if self.cut && &base == old {
+                return Ok(next);
+            }
+            let mut path = base.clone();
+            let mut suffix = 1;
+            while before.groups.contains(&path) {
+                path = format!("{base} ({suffix})");
+                suffix += 1;
+            }
+            if self.cut {
+                next.rename_group(old, &path)?;
+            } else {
+                for child in groups {
+                    next.ensure_group(&format!("{path}{}", &child[old.len()..]))?;
+                }
+                for original in &self.profiles {
+                    let mut p = original.clone();
+                    p.id = next.new_id();
+                    p.prefs.last_identity = None;
+                    p.group.replace_range(..old.len(), &path);
+                    next.profiles.push(p);
+                }
+            }
+            next.validate()?;
+            return Ok(next);
+        }
         let mut names: BTreeSet<_> = before
             .profiles
             .iter()
@@ -47,6 +104,14 @@ impl Clipboard {
 }
 
 impl Manager {
+    pub(in crate::remote::profiles::tree) fn toggle_transfers(&self, cx: &mut Context<Self>) {
+        self.store.update(cx, |s, cx| {
+            s.show_transfers = !s.show_transfers;
+            s.save_tree(cx);
+            cx.notify();
+        });
+    }
+
     pub(super) fn reset_selected_appearance(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let s = self.store.read(cx);
         let mut next = s.data.clone();
@@ -60,14 +125,89 @@ impl Manager {
         }
     }
 
-    pub(super) fn copy_selection(&mut self, cut: bool, cx: &mut Context<Self>) {
-        let profiles = self
-            .launch_profiles(None, self.store.read(cx))
+    pub(in crate::remote::profiles::tree) fn copy_selection(
+        &mut self,
+        cut: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let store = self.store.read(cx);
+        let target = self.visible_target(cx);
+        if store.mark_count() == 0
+            && let Some(Target::Group(path)) = target
+        {
+            self.copy_folder(&path, cut, cx);
+            return;
+        }
+        let single = if store.checked.is_empty() {
+            store.cursor
+        } else {
+            None
+        };
+        let profiles: Vec<_> = self
+            .launch_profiles(single, store)
             .into_iter()
             .cloned()
             .collect();
-        self.server_context.clipboard = Some(Clipboard { profiles, cut });
+        if !profiles.is_empty() {
+            self.server_context.clipboard = Some(Clipboard {
+                folder: None,
+                profiles,
+                cut,
+            });
+            cx.notify();
+        }
+    }
+
+    pub(super) fn copy_folder(&mut self, path: &str, cut: bool, cx: &mut Context<Self>) {
+        self.server_context.clipboard =
+            Some(Clipboard::folder(&self.store.read(cx).data, path, cut));
         cx.notify();
+    }
+
+    pub(in crate::remote::profiles::tree) fn copy_path(&self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let path = if store.mark_count() == 0
+            && let Some(Target::Group(path)) = self.visible_target(cx)
+        {
+            path
+        } else {
+            let single = store.checked.is_empty().then_some(store.cursor).flatten();
+            self.launch_profiles(single, store)
+                .into_iter()
+                .map(|p| movement::join(&p.group, &p.name))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        if !path.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(path));
+        }
+    }
+
+    pub(in crate::remote::profiles::tree) fn paste(
+        &mut self,
+        group: &str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(clipboard) = &self.server_context.clipboard else {
+            return;
+        };
+        let s = self.store.read(cx);
+        if s.busy || s.path.is_none() {
+            return;
+        }
+        match clipboard.paste(&s.data, group) {
+            Ok(next) => {
+                if clipboard.cut {
+                    self.server_context.clipboard = None;
+                }
+                self.persist(next, None, win, cx);
+            }
+            Err(key) => {
+                self.error = Some(key);
+                cx.notify();
+            }
+        }
     }
 
     pub(in crate::remote::profiles::tree) fn paste_item(
@@ -84,29 +224,25 @@ impl Manager {
         {
             let group = group.to_owned();
             menu = menu.item(action(owner, "server.actions.paste", move |m, win, cx| {
-                let Some(clipboard) = &m.server_context.clipboard else {
-                    return;
-                };
-                match clipboard.paste(&m.store.read(cx).data, &group) {
-                    Ok(next) => {
-                        if clipboard.cut {
-                            m.server_context.clipboard = None;
-                        }
-                        m.persist(next, None, win, cx);
-                    }
-                    Err(key) => {
-                        m.error = Some(key);
-                        cx.notify();
-                    }
-                }
+                m.paste(&group, win, cx);
             }));
         }
         menu
     }
 
-    pub(super) fn export_selection(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn export_selection(
+        &mut self,
+        group: Option<&str>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let store = self.store.read(cx);
-        let backup = ServerBackup::selected(&store.data, &store.checked);
+        let ids = self
+            .action_profiles(group, store)
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        let backup = ServerBackup::selected(&store.data, &ids);
         if backup.len() == 0 {
             return;
         }
@@ -151,34 +287,11 @@ impl Manager {
         cx.notify();
     }
 
-    fn find_next(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        let query = text(&self.search, cx).to_lowercase();
-        let rows = self.catalog_rows(&query, self.store.read(cx));
-        let current = self.tree_cursor(cx);
-        let matches = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| match row {
-                Row::Server(p, _) => Some((i, p.id)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        if matches.is_empty() {
-            self.focus_search(win, cx);
-            return;
-        }
-        let index = matches
-            .iter()
-            .position(|(_, id)| Some(*id) == current)
-            .map_or(0, |i| (i + 1) % matches.len());
-        let (row, id) = matches[index];
-        self.clear_marks(cx);
-        self.point_to(id, cx);
-        self.server_context.scroll.scroll_to_item(row);
-        cx.notify();
-    }
-
-    fn refresh_profiles(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::remote::profiles::tree) fn refresh_profiles(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let s = self.store.read(cx);
         let Some(path) = s.path.clone().filter(|_| !s.busy) else {
             return;
@@ -231,12 +344,9 @@ impl Manager {
                 };
                 let m = manager.read(cx);
                 let store = m.store.read(cx);
-                menu = menu.item(action(&owner, "server.actions.find", |m, w, cx| {
-                    m.focus_search(w, cx)
-                }));
-                if !text(&m.search, cx).is_empty() {
-                    menu = menu.item(action(&owner, "server.actions.next", Self::find_next));
-                }
+                menu = menu
+                    .item(action(&owner, "server.actions.find", Self::find_dialog))
+                    .item(action(&owner, "server.actions.next", Self::find_next));
                 if m.filter == Filter::All && !store.data.groups.is_empty() {
                     menu = menu
                         .item(action(&owner, "server.actions.expand", |m, _, cx| {
@@ -253,17 +363,27 @@ impl Manager {
                     )
                     .separator();
                 if matches!(m.filter, Filter::All | Filter::Favorites) {
-                    for (alpha, key) in [
-                        (true, "server.catalog.by_name"),
-                        (false, "server.catalog.manual"),
+                    for (order, key) in [
+                        (TreeOrder::Alphabetic, "server.catalog.by_name"),
+                        (TreeOrder::Logical, "server.catalog.logical"),
+                        (TreeOrder::Manual, "server.catalog.manual"),
                     ] {
                         menu = menu.item(
-                            action(&owner, key, move |m, _, cx| m.order(alpha, cx))
-                                .checked(store.alphabetic == alpha),
+                            action(&owner, key, move |m, _, cx| m.order(order, cx))
+                                .checked(store.order == order),
                         );
                     }
+                    menu = menu.item(action(&owner, "server.catalog.reset_order", |m, _, cx| {
+                        m.reset_order(cx)
+                    }));
                 }
                 menu.item(
+                    action(&owner, "server.show_transfers", |m, _, cx| {
+                        m.toggle_transfers(cx)
+                    })
+                    .checked(store.show_transfers),
+                )
+                .item(
                     action(&owner, "server.show_details", |m, _, cx| {
                         m.store.update(cx, |s, cx| {
                             s.show_details = !s.show_details;

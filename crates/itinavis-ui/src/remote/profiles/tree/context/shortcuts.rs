@@ -86,9 +86,14 @@ impl Manager {
         desktop().is_some()
     }
 
-    pub(super) fn create_shortcuts(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn create_shortcuts(
+        &mut self,
+        group: Option<&str>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let selected = self
-            .launch_profiles(None, self.store.read(cx))
+            .action_profiles(group, self.store.read(cx))
             .into_iter()
             .filter(|p| !p.unavailable())
             .map(|p| (p.id, p.name.clone()))

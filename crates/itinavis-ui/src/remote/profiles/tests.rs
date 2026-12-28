@@ -688,7 +688,9 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
         win.render_frame(cx);
         let m = panel.read(cx);
         let s = m.store.read(cx);
-        assert!(s.alphabetic && !s.busy && s.can_undo_import);
+        assert!(
+            s.order == crate::sidebar_tree::TreeOrder::Alphabetic && !s.busy && s.can_undo_import
+        );
         assert_eq!(m.visible_servers(cx), [id, before.profiles[0].id]);
         assert!(s.checked.contains(&id));
         assert_eq!(s.data, imported);

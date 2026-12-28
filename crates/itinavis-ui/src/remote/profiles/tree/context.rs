@@ -5,29 +5,111 @@ use gpui_kit::component::menu::PopupMenu;
 
 mod actions;
 mod connections;
+mod folders;
 mod shortcuts;
 use connections::Launch;
 
 #[derive(Default)]
 pub(in crate::remote::profiles) struct ServerContext {
+    pub(super) insertion: Option<(Target, sidebar_tree::DropPosition)>,
+    pub(super) pending_rename: Option<Task<()>>,
+    pub(super) rename: Option<rename::Rename>,
+    pub(super) find: Option<(String, find::Fields)>,
     pub(super) drag: Option<(u64, u64)>,
     pub(super) popup: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     pub(super) scroll: ScrollHandle,
     clipboard: Option<actions::Clipboard>,
 }
 
-fn action(
+pub(super) fn action(
     owner: &WeakEntity<Manager>,
     key: &'static str,
     run: impl Fn(&mut Manager, &mut Window, &mut Context<Manager>) + 'static,
 ) -> PopupMenuItem {
     let owner = owner.clone();
-    PopupMenuItem::new(label(key)).on_click(move |_, win, cx| {
+    let shortcut = match key {
+        "server.actions.cut" => "Ctrl+X",
+        "server.actions.copy" => "Ctrl+C",
+        "server.actions.paste" => "Ctrl+V",
+        "server.actions.copy_path" => "Ctrl+Shift+C",
+        "server.actions.duplicate" => "Ctrl+D",
+        "server.actions.find" => "Ctrl+F",
+        "server.actions.next" => "F3",
+        "common.rename" => "F2",
+        "common.refresh" => "Ctrl+F5",
+        "server.actions.properties" | "ssh.prompt.edit" => "Alt+Enter",
+        "server.open.ssh" => "Ctrl+Alt+T",
+        "server.actions.sftp" => "Ctrl+Alt+S",
+        "server.actions.transfer" => "Alt+X",
+        "server.actions.window" => "Ctrl+Alt+W",
+        "server.actions.group" => "Ctrl+Alt+G",
+        "server.actions.shortcuts" => "Ctrl+Alt+E",
+        "server.catalog.manual" => "Alt+A",
+        _ => "",
+    };
+    let item = if shortcut.is_empty() {
+        PopupMenuItem::new(label(key))
+    } else {
+        PopupMenuItem::element(move |_, cx| {
+            div()
+                .flex()
+                .flex_1()
+                .gap_3()
+                .items_center()
+                .justify_between()
+                .child(label(key))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(itinavis::shortcut(shortcut)),
+                )
+        })
+        .accessibility_label(label(key))
+    };
+    item.on_click(move |_, win, cx| {
         let _ = owner.update(cx, |m, cx| run(m, win, cx));
     })
 }
 
 impl Manager {
+    pub(super) fn connection_key(
+        &mut self,
+        e: &KeyDownEvent,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mods = e.keystroke.modifiers;
+        if !mods.alt || mods.shift {
+            return false;
+        }
+        let group = match self.visible_target(cx) {
+            Some(Target::Group(path)) => Some(path),
+            Some(Target::Profile(_)) => None,
+            _ if !self.store.read(cx).checked.is_empty() => None,
+            _ => return false,
+        };
+        let launch = match (mods.control || mods.platform, e.keystroke.key.as_str()) {
+            (true, "t") => Launch::Tabs,
+            (true, "s") => Launch::Sftp,
+            (true, "w") => Launch::Window,
+            (true, "g") => Launch::Group,
+            (false, "x") => Launch::Files,
+            (false, "b") if group.is_some() => Launch::Folder,
+            (true, "e") if Self::desktop_shortcuts_supported() => {
+                self.create_shortcuts(group.as_deref(), win, cx);
+                return true;
+            }
+            _ => return false,
+        };
+        self.launch_selection(launch, group.as_deref(), win, cx);
+        true
+    }
+
+    pub(super) fn can_paste(&self) -> bool {
+        self.server_context.clipboard.is_some()
+    }
+
     fn select_context_target(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.store.read(cx).checked.contains(&id) {
             self.store.update(cx, |store, cx| {
@@ -133,7 +215,7 @@ impl Manager {
         let group = profile.group.clone();
         let edit = !profile.unavailable();
         let ssh = profile.storage.is_none();
-        let reorder = single && m.filter == Filter::All && !store.alphabetic;
+        let reorder = single && m.filter == Filter::All && store.order == TreeOrder::Manual;
         let has_appearance = profiles.iter().any(|p| {
             if p.storage.is_some() {
                 return false;
@@ -145,11 +227,23 @@ impl Manager {
         let portable = profiles
             .iter()
             .any(|p| !matches!(p.storage, Some(Storage::Unavailable(_))));
-        menu = menu.label(format!("{} ({count})", label("server.actions.selected")));
+        menu = menu
+            .scrollable(true)
+            .max_h(win.viewport_size().height * 0.9)
+            .label(format!("{} ({count})", label("server.actions.selected")));
         if !busy {
             for (launch, key) in [
-                (Launch::Tabs, "server.actions.tabs"),
+                (
+                    Launch::Tabs,
+                    if single {
+                        "server.open.ssh"
+                    } else {
+                        "server.actions.tabs"
+                    },
+                ),
                 (Launch::Sftp, "server.actions.sftp"),
+                (Launch::Files, "server.actions.transfer"),
+                (Launch::Both, "server.open.pair"),
                 (Launch::Window, "server.actions.window"),
                 (Launch::Group, "server.actions.group"),
             ] {
@@ -158,12 +252,30 @@ impl Manager {
                     .any(|p| launch.mode(p, &store.data).is_some())
                 {
                     menu = menu.item(action(owner, key, move |m, win, cx| {
-                        m.launch_selection(launch, win, cx)
+                        m.launch_selection(launch, None, win, cx)
                     }));
                 }
             }
         }
         menu = menu.separator();
+        menu = menu.item(action(owner, "server.actions.copy_path", |m, _, cx| {
+            m.copy_path(cx)
+        }));
+        if single && portable {
+            menu = menu
+                .item(
+                    action(owner, "server.actions.duplicate", move |m, w, cx| {
+                        m.duplicate_profile(id, w, cx)
+                    })
+                    .disabled(busy),
+                )
+                .item(
+                    action(owner, "common.rename", move |m, w, cx| {
+                        m.rename_row(Target::Profile(id), w, cx)
+                    })
+                    .disabled(busy),
+                );
+        }
         if edit {
             menu = menu.item(action(owner, "ssh.prompt.edit", move |m, w, cx| {
                 m.open_profile(Some(id), w, cx)
@@ -187,18 +299,15 @@ impl Manager {
                             m.copy_selection(false, cx)
                         }));
                     if portable {
-                        menu = menu.item(action(
-                            &nested,
-                            "server.actions.export",
-                            Self::export_selection,
-                        ));
+                        menu = menu.item(action(&nested, "server.actions.export", |m, win, cx| {
+                            m.export_selection(None, win, cx)
+                        }));
                     }
                     if edit && Self::desktop_shortcuts_supported() {
-                        menu = menu.item(action(
-                            &nested,
-                            "server.actions.shortcuts",
-                            Self::create_shortcuts,
-                        ));
+                        menu =
+                            menu.item(action(&nested, "server.actions.shortcuts", |m, win, cx| {
+                                m.create_shortcuts(None, win, cx)
+                            }));
                     }
                     if reorder {
                         for (up, key) in [(true, "bookmarks.up"), (false, "bookmarks.down")] {
