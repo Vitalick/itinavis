@@ -1084,13 +1084,13 @@ Close **Operations** with **×**. Check that the right pane contains `website.zi
 3. Check the action shown over the destination. Windows and macOS show one system preview from the start, including when you return to Itinavis. File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, look for the file icons and the count for a group. Hold **Option** over a writable folder in Finder to copy.
 4. Release to apply the displayed action or press **Esc** to cancel. Check the destination and the originals. A move removes the originals from their previous folder. A copy or shortcut leaves them in place.
 
-Releasing over the original tab cancels the gesture. A drag from File Explorer or Finder into Itinavis opens the copy review.
+Release over the same folder to cancel. From File Explorer or Finder, drop onto a writable folder in Itinavis to review the requested action before applying it.
 
 [↑ Tasks](#tasks)
 
 ### Other transfer options
 
-1. Open two different folders. Drag a row to the other pane, a folder or a background tab. Dragging a marked row includes the marked set. Dragging any other row includes just that item.
+1. Open two different folders. Drag a row onto another pane, a folder, a background tab or a second Itinavis window. Dragging a marked row includes the marked set. Dragging any other row includes just that item.
 2. Choose the action before releasing. Windows defaults to a move on the same drive and a copy between drives. Use **Ctrl** to copy, **Shift** to move and **Alt** or **Ctrl+Shift** for a shortcut. On Linux use **Ctrl**, **Shift** or **Ctrl+Shift** respectively. On macOS use **Option**, **Command** or **Command+Option**. Shortcuts and symbolic links require local folders at both ends.
 3. Check the operation and destination. Press **Enter** to confirm or **Esc** to cancel. Resolve copy and move conflicts separately. A move removes the original from the source folder. A shortcut leaves the original in place.
 
@@ -1174,6 +1174,10 @@ Enable the plugin for the protocol you need and get the address and sign-in deta
 
    ![Quick connect dialog opened with Alt+Q](images/enter-host-en.png)
 
+   If the address or port is invalid, the field keeps the original text. Correct it and press `Enter` again.
+
+   ![Port error with the full address still in the field](images/quick-error-en.png)
+
 3. Verify the host fingerprint before accepting it and complete sign-in. Check the address in the opened terminal or file pane.
 
 **Connect with additional settings**
@@ -1190,6 +1194,14 @@ Enable the plugin for the protocol you need and get the address and sign-in deta
 
 ![SSH connection form](images/quick-connect-en.png)
 
+**Connect to a different type of terminal**
+
+1. Enable the plugin for the protocol you need and open **Connect…** (`Alt+Shift+Q`). In **Protocol**, choose **Telnet/TLS**, **Telnet**, **Raw TCP**, **Serial**, **Named pipe** (Windows) or **Unix socket** (Linux and macOS).
+2. Enter the endpoint. Check the port or device settings, **Emulation** and **Line ending**. For a network connection you can also enter `telnets://host.example`, `telnet://host.example` or `tcp://host.example:8080` in Quick connect.
+3. Choose **Connect** and check the new tab for the device response or a connection error.
+
+![Telnet over TLS in Connect](images/quick-stream-en.png)
+
 [↑ Tasks](#tasks)
 
 ### Manage SSH keys and credentials
@@ -1199,6 +1211,24 @@ Enable the plugin for the protocol you need and get the address and sign-in deta
 3. Select an entry to **Edit** it or use **Change password…** to replace the saved password after changing it on the server. **Remove** asks for confirmation. Verify that the entry no longer appears when you reopen the connection dialog.
 
 ![Build credential using the OpenSSH agent](images/saved-credentials-en.png)
+
+**Change a stored password**
+
+1. After changing the password on the server, open **Tools > Change saved password** and select the password account by title. If there are no password accounts yet, the credentials manager opens.
+2. Enter the new password, save it and check it on the next sign-in. This changes only the local copy.
+
+**Prepare SSH keys**
+
+1. Enable the SSH plugin. Open **Tools > Create SSH key pair…**. Under **Key type**, choose **Ed25519**, **ECDSA (P-256)** or **RSA (4096)**. To convert an existing key instead, open **Tools > Convert private key to OpenSSH…**, choose the source and enter its passphrase if encrypted.
+2. Enter and repeat the new passphrase. Click **Choose destination…** and choose an unused file name. Check the fingerprint and the two files. Keep the encrypted private key private. The companion file ending in `.pub` contains the public key.
+3. Open **Tools > Public-Key Assistant** and click **Choose public key…**. Compare the SHA256 fingerprint, then choose **Copy public key**. If your server uses the standard OpenSSH location, add this line to your account’s `~/.ssh/authorized_keys` using your usual administration process. Keep the current session open until a new login succeeds.
+
+![Create an encrypted SSH key pair](images/create-ssh-key-en.png)
+
+**Extract a certificate key**
+
+1. Open **Tools > Export public key from certificate…** and click **Choose certificate…**. Select an OpenSSH certificate or an X.509 certificate in PEM or DER.
+2. Click **Choose destination…**. Verify the fingerprint and the resulting OpenSSH or PEM public key. The source certificate stays unchanged.
 
 [↑ Tasks](#tasks)
 
@@ -1400,7 +1430,7 @@ Itinavis requests a bind address of `127.0.0.1`. All imported rules start disabl
 
 ## Transfer settings
 
-1. Open **Settings > Export JSON** and choose what to save. You can select the interface, startup, file panes, viewers, transfers, terminal, plugins, servers and encrypted SSH keys separately.
+1. Open **Tools > Export settings…** or **Settings > Export JSON** and choose what to save. You can select the interface, startup, file panes, viewers, transfers, terminal, plugins, servers and encrypted SSH keys separately.
 2. On the other computer, choose **Settings > Import JSON** and open the file. Only sections present in the file appear. Older settings files still work.
 3. Choose the sections, click **Load selection**, then **Apply** or **OK**. **Cancel** discards the pending import. Restart Itinavis if you changed which plugins are enabled.
 
@@ -1408,7 +1438,17 @@ Itinavis requests a bind address of `127.0.0.1`. All imported rules start disabl
 
 **Encrypted SSH keys** is off by default. Select it on both computers to transfer copies stored in Itinavis. Each key keeps its original master password. Existing keys with the same name or fingerprint stay unchanged. Choose external key files again on the destination computer.
 
-The JSON file itself is unencrypted and may show folder paths, server addresses and usernames. It excludes saved passwords, file associations and open tabs.
+**Protect a settings file**
+
+1. During export, check **Protect file with a password**, enter at least eight characters and confirm. Store the password separately. A plain export may expose folder paths, server addresses and usernames. Both formats exclude saved passwords, file associations and open tabs.
+2. To protect an existing export or replace its password, choose **Tools > Change settings file password…**. Select the JSON file, enter the current password if protected, then enter and confirm the new password or choose **Remove password from file**. Click **Save**.
+3. Reopen the file using **Settings > Import JSON**. Check that the new password opens the section list. A wrong password leaves the file and current settings intact. The password applies to the exported file only.
+
+**Import server addresses**
+
+1. Prepare a UTF-8 text file of up to 4 MiB, with up to 4096 SSH or SFTP addresses, one per line. Examples include `dev@host.example:2222` and `sftp://dev@host.example`. Omit passwords. Blank lines and lines starting with `#` are ignored. For a table, use the header `hostname,session_name,folder,username,port,protocol,description`. Only `hostname` is required. Separate fields with commas, semicolons or tabs.
+2. Choose **Tools > Import settings from a text file…**. For an XML file choose **Tools > Import servers from XML…**.
+3. Check the preview and duplicates, mark the desired rows and click **Import selected**. Verify the new profiles in **Server list**. Import does not start connections.
 
 [↑ Tasks](#tasks)
 

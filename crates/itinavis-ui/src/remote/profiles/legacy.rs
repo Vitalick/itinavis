@@ -684,7 +684,7 @@ impl Manager {
         weak: &WeakEntity<Self>,
         can_undo: bool,
     ) -> PopupMenu {
-        for source in [Source::Xml]
+        for source in [Source::Xml, Source::Text]
             .into_iter()
             .chain(can_undo.then_some(Source::Undo))
         {

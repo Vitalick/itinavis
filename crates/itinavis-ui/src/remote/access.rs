@@ -3,7 +3,7 @@ mod credentials;
 mod editor;
 use super::*;
 pub(super) use credentials::{Account, Method, accounts};
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use itinavis_ssh::AgentKey;
 use itinavis_ui_components::DropdownMenu;
 use zeroize::Zeroizing;
@@ -20,7 +20,72 @@ struct AccessManager {
     error: Option<&'static str>,
 }
 
+/// Menu actions hold a metadata snapshot, never the saved password itself.
+#[derive(Clone, PartialEq)]
+pub(crate) struct PasswordEntry(Account);
+
+impl std::fmt::Debug for PasswordEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PasswordEntry")
+    }
+}
+
+#[derive(Default)]
+struct AccountRevision(u64);
+impl Global for AccountRevision {}
+
+impl PasswordEntry {
+    pub(crate) fn revision(cx: &App) -> u64 {
+        cx.try_global::<AccountRevision>().map_or(0, |r| r.0)
+    }
+    pub(crate) fn list() -> Vec<Self> {
+        accounts()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|a| a.method == Method::Password)
+            .map(Self)
+            .collect()
+    }
+    pub(crate) fn title(&self) -> String {
+        self.0.title.clone()
+    }
+    pub(crate) fn edit(&self, win: &mut Window, cx: &mut App) {
+        // Save checks that the account is unchanged, even after reordering.
+        let manager = cx.new(|_| AccessManager {
+            entries: Entries::Accounts(vec![self.0.clone()]),
+            selected: Some(0),
+            busy: false,
+            error: None,
+        });
+        manager.update(cx, |m, cx| m.change_password(win, cx));
+    }
+}
+
 impl Workspace {
+    pub(crate) fn password_choices(
+        &self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<PopupMenu>> {
+        let entries = PasswordEntry::list();
+        if entries.is_empty() {
+            return None;
+        }
+        Some(PopupMenu::build(win, cx, move |mut menu, _, _| {
+            menu = menu.scrollable(true);
+            for account in entries {
+                menu = menu.item(
+                    PopupMenuItem::new(account.title())
+                        .icon(assets::IconName::KeyRound)
+                        .on_click(move |_, win, cx| {
+                            account.edit(win, cx);
+                        }),
+                );
+            }
+            menu
+        }))
+    }
+
     pub(crate) fn manage_agent_keys(&self, win: &mut Window, cx: &mut Context<Self>) {
         AccessManager::open(Entries::Agent(vec![]), win, cx);
     }
@@ -63,6 +128,8 @@ impl AccessManager {
         match r {
             Ok(accounts) => {
                 self.entries = Entries::Accounts(accounts);
+                let revision = PasswordEntry::revision(cx);
+                cx.set_global(AccountRevision(revision.wrapping_add(1)));
                 self.selected = None;
                 self.error = None;
             }

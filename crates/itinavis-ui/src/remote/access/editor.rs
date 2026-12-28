@@ -1,7 +1,9 @@
 use super::*;
 
 struct Editor {
-    owner: WeakEntity<AccessManager>,
+    // A Tools submenu can open the editor without a manager window. Keep
+    // its owner alive until a successful change has refreshed native menus.
+    owner: Entity<AccessManager>,
     previous: Option<Account>,
     title: Entity<InputState>,
     user: Entity<InputState>,
@@ -30,7 +32,7 @@ impl AccessManager {
             return;
         };
         let previous = index.map(|i| accounts[i].clone());
-        let owner = cx.weak_entity();
+        let owner = cx.entity();
         let editor = cx.new(|cx| {
             let mut field =
                 |value: String| cx.new(|cx| InputState::new(win, cx).default_value(value));
@@ -91,8 +93,7 @@ impl Editor {
             Ok(rows) => {
                 self.password
                     .update(cx, |field, cx| field.set_value("", win, cx));
-                let _ = self
-                    .owner
+                self.owner
                     .update(cx, |v, cx| v.accounts_result(Ok(rows), cx));
                 win.close_dialog(cx);
             }

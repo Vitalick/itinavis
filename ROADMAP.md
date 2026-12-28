@@ -7,7 +7,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | Series | Focus | Releases |
 | --- | --- | --- |
 | 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **CHECKING** |
-| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **IN PROGRESS** |
+| 0.7.x | Connections and file transfers | [0.7.0](#070---connections-and-file-transfers) **CHECKING** |
 | 0.8.x | Docker and container terminals | [0.8.0](#080---docker-in-the-file-manager) · [0.8.1](#081---container-terminals) |
 | 0.9.x | AI agents and plugins | [0.9.0](#090---ai-agent-integration) · [0.9.1](#091---mcp-tools-for-file-operations) · [0.9.2](#092---mcp-tools-for-terminals) |
 | 0.10.x | Network shares, storage and transfers | [0.10.0](#0100---local-network-and-smb-shares) · [0.10.1](#0101---remote-file-operations) · [0.10.2](#0102---cloud-storage) · [0.10.3](#0103---resuming-remote-transfers) · [0.10.4](#0104---scheduled-folder-synchronization) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 | 0.12.x | Remote sessions and automation | [0.12.0](#0120---ssh-routes-and-tunnels) · [0.12.1](#0121---sftp-command-tab) · [0.12.2](#0122---session-automation) · [0.12.3](#0123---remote-desktops-on-windows) |
 | 0.13.x | Settings and updates | [0.13.0](#0130---protecting-settings) · [0.13.1](#0131---workspace-settings-in-git) · [0.13.2](#0132---update-channels-after-the-website-launch) |
 
-[Possible issues](#possible-issues)
+[Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
 ## 0.6.6 - Navigation and actions in lists
 
@@ -134,23 +134,26 @@ In both list headers place new item, new folder, import and refresh to the left 
 
 ## 0.7.0 - Connections and file transfers
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Choose file operations inside and outside the app
 
-**IN PROGRESS**
+**CHECKING**
 
 Honor the system modifier keys when dragging local files between panes, folders, tabs and windows, including drops from the desktop file manager. Show the pending action. Keep confirmation and cancellation, prevent duplicate deletion by the source and reject unsupported links or moves.
 
+- [x] Windows - 0.7.0, tested Explorer drops and transfers across panes, folders, tabs and windows, including modifier changes with a stationary pointer and cancellation before confirmation.
+- [ ] macOS - on 0.7.0, drag a local file between two Itinavis windows and from Finder. Check the AppKit operation at release for Option, Command and Command+Option. Cancel and verify the source is unchanged.
+
 ### Keep the address when Quick connect fails
 
-**IN PROGRESS**
+**DONE**
 
 On the start page and in Quick connect (Alt+Q), keep an invalid address, explain the error beside it and let the user correct it. Preserve direct submission by Enter or lightning bolt and reuse the address in Connect… (Alt+Shift+Q).
 
 ### Choose the session type in Connect
 
-**IN PROGRESS**
+**DONE**
 
 Offer all enabled connection types from the same Connect… dialog, including Telnet, Telnet over TLS, TCP, serial ports and pipes. Remove the separate stream launcher from the start page. Keep existing session options and the chosen pane.
 
@@ -162,7 +165,7 @@ Give a folder its own properties with its location, contents and access to setti
 
 ### Use existing icons in context menus
 
-**IN PROGRESS**
+**DONE**
 
 Reuse existing button icons for matching menu items, including operations on folders and selections. Preserve check marks, keyboard hints and disabled states.
 
@@ -172,27 +175,30 @@ Reuse existing button icons for matching menu items, including operations on fol
 
 Support named logins and saved connection passwords with Secret Service on Linux and Keychain on macOS alongside Windows Credential Manager. Allow changing and forgetting a password. If the store is unavailable, report it and never fall back to plaintext.
 
-- [x] Windows - 0.7.0, reused a key passphrase across two profiles and checked the system store option in the login dialog.
+- [x] Windows - 0.7.0, verified passphrase reuse across profiles and the write, read, change and delete operations on test records in Credential Manager.
 - [x] Linux - 0.7.0, wrote, replaced, read and removed test secrets in an isolated Secret Service collection in Docker.
 - [ ] macOS - run the same store tests with a login Keychain, verify changing and forgetting a named password and handling denied access. The Keychain service requires macOS.
 
-### Create, convert and publish SSH keys
+### Create and convert SSH keys
 
-**IN PROGRESS**
+**DONE**
 
-Add key pair creation, private key conversion to OpenSSH, public key extraction from a certificate and a public key assistant to Tools. Keep originals intact. Review the destination before writing, and require explicit confirmation before publishing a public key.
+Use Tools to generate Ed25519, ECDSA P-256 or RSA 4096 key pairs, convert private keys to OpenSSH or extract public keys from OpenSSH and X.509 certificates. Select a new file and preserve originals. In the assistant, verify the SHA256 fingerprint and copy the public key for manual installation.
 
-### Edit key bindings and manage credentials from Tools
+### Change saved passwords from Tools
 
-**IN PROGRESS**
+**CHECKING**
 
-Open the keymap editor from Tools. Choose a saved login by name to change its stored password. Keep the existing agent and account managers and the shortcut reference.
+Choose a saved password account by title in Tools and change its stored password. Keep the existing agent and account managers, profile-specific terminal key bindings and shortcut reference.
 
-### Manage configuration passphrases and transfer settings
+- [x] Windows - 0.7.0, verified the registered Tools actions and replacement of a password using a temporary account.
+- [ ] macOS - in the native application menu, open Tools > Change saved password after adding a test password account. Verify the title, cancel editing, remove the test account and check the AppKit submenu refreshes.
 
-**IN PROGRESS**
+### Protect and transfer settings files
 
-Add the configuration passphrase action, settings export and import from XML and text to Tools. Keep existing imports and preserve the original configuration when cancelling or entering an incorrect passphrase.
+**DONE**
+
+Export selected settings as JSON from Tools and set, change or remove the file password. Keep plain and protected imports, XML and legacy settings imports. Preserve the original data on cancellation or incorrect password. Import SSH and SFTP addresses from text lists and tables with headers and review the profiles and duplicates before applying.
 
 ## 0.8.0 - Docker in the file manager
 
@@ -428,7 +434,7 @@ On Windows, open each RDP connection in a separate tab. Let users switch between
 
 ### Master password for settings
 
-A master password can already protect stored credentials and SSH keys. The exported JSON file itself is unencrypted. Let users protect application settings with a master password and choose to encrypt the entire export, including server profiles and plugin preferences. Require the password to import a protected file and continue to accept plain JSON without one.
+Exported settings can already be protected with a password. Add a master password for active application settings. Coordinate unlocking across the interface, command line and plugins. Continue to accept both protected and plain JSON imports.
 
 ## 0.13.1 - Workspace settings in Git
 
@@ -482,3 +488,9 @@ On X11, **System** uses the distance reported by the input library. In a test wi
 The Linux tests used simulated input. Scroll distance and momentum on a physical trackpad remain unverified.
 
 **Verification.** Match the line height in Itinavis and the desktop terminal. Run `seq 1 200` locally and over SSH. Compare slow and fast gestures in both directions, including when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
+
+## Plans without a target version
+
+### Terminal - standalone keymap editor
+
+SSH profiles already support key bindings. Consider a separate Tools editor for changing default terminal bindings while preserving individual profile overrides.

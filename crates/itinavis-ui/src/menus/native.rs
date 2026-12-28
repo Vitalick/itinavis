@@ -2,7 +2,7 @@
 //! of window handles so GPUI dispatches them to the currently focused window.
 use super::{Bars, Item, MENUS, MenuRow};
 use crate::actions::{MinimizeWindow, QuitItinavis};
-use crate::{Workspace, label, tabs::Content};
+use crate::{Workspace, label, remote::PasswordEntry, tabs::Content};
 use gpui_kit::{component::WindowExt, *};
 use itinavis_files_ui::FileDesign;
 
@@ -24,6 +24,7 @@ trait MenuItems {
 #[action(namespace = itinavis, no_json)]
 pub(super) enum NativeCommand {
     Builtin(Item),
+    Password(PasswordEntry),
     Launcher(MenuRow),
     Addon(&'static str),
     Design(Option<FileDesign>),
@@ -34,6 +35,7 @@ impl NativeCommand {
     fn enabled(&self, w: &Workspace, cx: &App) -> bool {
         match self {
             Self::Builtin(item) => w.reason(*item, cx).is_none(),
+            Self::Password(_) => w.reason(Item::ChangePassword, cx).is_none(),
             Self::Design(_) => w.reason(Item::Design, cx).is_none(),
             Self::Tab(_) => w.reason(Item::New, cx).is_none(),
             Self::Launcher(row) => {
@@ -74,6 +76,7 @@ struct InstalledMenu {
     bars: Bars,
     legacy: bool,
     tabs: Vec<Content>,
+    account_revision: u64,
     items: Items,
 }
 impl Global for InstalledMenu {}
@@ -112,6 +115,7 @@ impl Workspace {
         }
         match command {
             NativeCommand::Builtin(item) => self.perform(*item, win, cx),
+            NativeCommand::Password(entry) => entry.edit(win, cx),
             NativeCommand::Design(design) => {
                 self.update_pane(cx, |p, cx| p.set_design(*design, cx))
             }
@@ -137,6 +141,17 @@ impl Workspace {
     fn native_row(&self, row: MenuRow, cx: &App) -> MenuItem {
         let title = row.title();
         match row.item() {
+            Some(Item::ChangePassword) => {
+                let accounts = PasswordEntry::list();
+                if accounts.is_empty() {
+                    return NativeCommand::Builtin(Item::ChangePassword).entry(title, self, cx);
+                }
+                let choices = accounts.into_iter().map(|account| {
+                    let name = account.title();
+                    NativeCommand::Password(account).entry(name, self, cx)
+                });
+                MenuItem::submenu(Menu::new(title).items(choices))
+            }
             Some(Item::New) => {
                 let choices = self
                     .tab_contents(self.active, cx)
@@ -287,6 +302,7 @@ impl Workspace {
                 || menu.bars != self.settings.bars
                 || menu.legacy != legacy
                 || menu.tabs != tabs
+                || menu.account_revision != PasswordEntry::revision(cx)
         }) {
             cx.set_menus(self.native_menus(cx));
             cx.set_global(InstalledMenu {
@@ -294,6 +310,7 @@ impl Workspace {
                 bars: self.settings.bars.clone(),
                 legacy,
                 tabs,
+                account_revision: PasswordEntry::revision(cx),
                 items: Items::collect(cx, legacy),
             });
         }

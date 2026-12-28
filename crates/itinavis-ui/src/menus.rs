@@ -99,6 +99,14 @@ items! {
     EnterHost => ("ssh.sidebar.quick_connect", "Alt+Q"),
     #[serde(alias = "quick_connect")]
     Connect => ("ssh.quick.connect", "Alt+Shift+Q"),
+    CreateSshKey => ("key_tools.create", ""),
+    ConvertSshKey => ("key_tools.convert", ""),
+    CertificateKey => ("key_tools.certificate", ""),
+    PublicKeyAssistant => ("ssh.public_key.title", ""),
+    ChangePassword => ("key_tools.password", ""),
+    ConfigurationPassphrase => ("key_tools.configuration", ""),
+    ExportSettings => ("key_tools.export", ""),
+    ImportText => ("legacy.text.title", ""),
     AgentKeys => ("ssh.access.keys", ""),
     SavedCredentials => ("ssh.access.accounts", ""),
     Computer => ("drives.all", ""),
@@ -191,13 +199,15 @@ impl Item {
                     .into_iter()
                     .any(has)
             }
+            Connect if has(Plugin::Serial) => true,
             Connect | EnterHost => {
                 remote::ssh_terminal_available(has)
                     || has(Plugin::Sftp)
                     || has(Plugin::Telnet)
                     || has(Plugin::Raw)
             }
-            AgentKeys | SavedCredentials => has(Plugin::Ssh),
+            AgentKeys | SavedCredentials | CreateSshKey | ConvertSshKey | CertificateKey
+            | PublicKeyAssistant | ChangePassword => has(Plugin::Ssh),
             Stream => [Plugin::Telnet, Plugin::Raw, Plugin::Serial]
                 .into_iter()
                 .any(has),
@@ -222,7 +232,8 @@ impl Item {
             View | Quick | Gallery => has(Plugin::Viewer),
             Edit | NewFile => has(Plugin::Editor),
             Sqlite => has(Plugin::Sql),
-            Import | ImportXml | Undo => has(Plugin::Import),
+            Import | ImportXml | ImportText | Undo => has(Plugin::Import),
+            ConfigurationPassphrase | ExportSettings => true,
             Copy | CopyTo | Move | MoveTo | Delete | DeletePermanently | Synchronize
             | Transfers => has(Plugin::Transfers),
             Versions => has(Plugin::S3),
@@ -494,6 +505,14 @@ impl Workspace {
                     | Import
                     | ImportXml
                     | Servers
+                    | CreateSshKey
+                    | ConvertSshKey
+                    | CertificateKey
+                    | PublicKeyAssistant
+                    | ChangePassword
+                    | ConfigurationPassphrase
+                    | ExportSettings
+                    | ImportText
                     | AgentKeys
                     | SavedCredentials
                     | Connect
@@ -733,6 +752,14 @@ impl Workspace {
             Connect if self.files.is_empty() => self.connect_from_home(win, cx),
             Connect => self.open_connection_form(win, cx),
             EnterHost => self.enter_host_dialog(win, cx),
+            CreateSshKey => self.key_tool(remote::KeyTool::Create, win, cx),
+            ConvertSshKey => self.key_tool(remote::KeyTool::Convert, win, cx),
+            CertificateKey => self.key_tool(remote::KeyTool::Certificate, win, cx),
+            PublicKeyAssistant => self.public_key_assistant(win, cx),
+            ChangePassword => self.manage_credentials(win, cx),
+            ConfigurationPassphrase => self.configuration_passphrase(win, cx),
+            ExportSettings => self.export_settings(win, cx),
+            ImportText => self.import_server_text(win, cx),
             AgentKeys => self.manage_agent_keys(win, cx),
             SavedCredentials => self.manage_credentials(win, cx),
             Session => self.connect_dialog(win, cx),
@@ -919,6 +946,7 @@ impl Workspace {
         for cmd in items.iter().filter_map(MenuRow::item) {
             let available = self.reason(cmd, cx).is_none();
             let submenu = match cmd {
+                Item::ChangePassword if available => self.password_choices(win, cx),
                 Item::New => self.tab_choices(self.active, None, previous.clone(), win, cx),
                 Item::Design if available => {
                     let choices = self.design_choices(previous.clone(), cx);

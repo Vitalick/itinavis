@@ -52,7 +52,15 @@ pub(in crate::menus) fn toolbar_icon(item: Item) -> assets::IconName {
         Item::Servers => IconName::Network,
         Item::EnterHost => IconName::Zap,
         Item::Connect => IconName::Link,
-        Item::AgentKeys | Item::SavedCredentials => IconName::KeyRound,
+        Item::AgentKeys
+        | Item::SavedCredentials
+        | Item::CreateSshKey
+        | Item::ConvertSshKey
+        | Item::CertificateKey
+        | Item::PublicKeyAssistant => IconName::KeyRound,
+        Item::ChangePassword | Item::ConfigurationPassphrase => IconName::Lock,
+        Item::ImportText => IconName::FileInput,
+        Item::ExportSettings => IconName::SaveAll,
         Item::Computer => IconName::Monitor,
         Item::Sidebar => IconName::PanelLeft,
         Item::Session => IconName::Server,

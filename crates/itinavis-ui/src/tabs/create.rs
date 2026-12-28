@@ -252,6 +252,8 @@ impl Workspace {
                 "ssh.sidebar.quick_connect",
                 Icon::Zap,
             )));
+        }
+        if menus::Item::Connect.available() {
             choices.push(Some((Content::Connect, "ssh.quick.connect", Icon::Link)));
         }
         if servers {

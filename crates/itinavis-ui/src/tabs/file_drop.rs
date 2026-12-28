@@ -27,10 +27,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(files) = self.native_drag(cx.entity_id(), cx) {
-            if let Some((pane, folder)) = ExternalHover::destination(cx)
-                && let Some(action) = Self::native_file_drop_action(win, cx)
+            if let Some(action) = Self::native_file_drop_action(win, cx)
+                && self.accepts_native_hover(cx.entity_id(), action, cx)
             {
-                files.hover(pane, &folder);
                 files.submitted.set(Some(action));
                 self.drop_internal(id, directory, &files, win, cx);
             }
@@ -41,7 +40,6 @@ impl Workspace {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn accepts_native_hover(
         &self,
         receiver: EntityId,

@@ -770,6 +770,7 @@ async fn server_snapshots(
         .map_err(|e| e.to_string())??;
         for (item, name, control) in [
             (Item::SavedCredentials, "saved-credentials", "access-add"),
+            (Item::CreateSshKey, "create-ssh-key", "key-file-save"),
             (Item::Connect, "quick-connect", "quick-protocol"),
             (Item::Connect, "quick-stream", "stream.ending"),
             (Item::EnterHost, "enter-host", "enter-host-dialog"),

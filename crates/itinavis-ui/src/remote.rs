@@ -1,8 +1,12 @@
 mod access;
+pub(crate) use access::PasswordEntry;
 mod attempt;
 mod availability;
 mod catalog;
 mod key_picker;
+mod key_tools;
+pub(crate) use key_tools::KeyTool;
+mod public_key_assistant;
 mod quick_connect;
 pub(crate) use key_picker::pick_for_input as pick_ssh_key;
 
@@ -26,6 +30,7 @@ pub(crate) use sidebar::ServerView;
 pub(crate) use sidebar::plugins::PluginSection;
 pub(super) mod channels;
 mod profiles;
+pub(crate) use profiles::vault::SettingsFileProtection;
 mod storage;
 use storage::{Login, Storage};
 

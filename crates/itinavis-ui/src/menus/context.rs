@@ -48,6 +48,10 @@ pub(crate) fn action_icon(
         "server.actions.window" => Icon::AppWindow,
         "server.actions.group" => Icon::Columns2,
         "legacy.xml.title" => Icon::FileCode,
+        "legacy.text.title" | "legacy.pick" => Icon::FileInput,
+        "legacy.undo.action" => Icon::Undo,
+        "server.catalog.default_settings" => Icon::Settings,
+        "ssh.sidebar.window" => Icon::AppWindow,
         "server.actions.expand" | "snippet.expand_all" => Icon::ChevronDown,
         "server.actions.collapse" | "snippet.collapse_all" => Icon::ChevronRight,
         "snippet.send_active"

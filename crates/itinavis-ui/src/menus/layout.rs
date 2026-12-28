@@ -117,8 +117,26 @@ pub(crate) const MENUS: &[Menu] = &[
                 &[LocalShell, Focus, SendCommand, Colors],
             ),
             Section(None, &[TerminalLock, LockAll]),
-            Section(None, &[AgentKeys, SavedCredentials]),
-            Section(None, &[Shortcuts, Import, ImportXml]),
+            Section(None, &[Shortcuts]),
+            Section(
+                None,
+                &[
+                    CreateSshKey,
+                    ConvertSshKey,
+                    CertificateKey,
+                    PublicKeyAssistant,
+                ],
+            ),
+            Section(
+                None,
+                &[
+                    AgentKeys,
+                    SavedCredentials,
+                    ChangePassword,
+                    ConfigurationPassphrase,
+                ],
+            ),
+            Section(None, &[ExportSettings, Import, ImportXml, ImportText]),
             Section(Some("menu.commands.launch"), &[Launch, Manage]),
         ],
     },

@@ -16,7 +16,7 @@ register! {
     optional: [Ssh, Sftp, Ftp, S3],
     schemes: [],
     commands: [],
-    menu: [Import, ImportXml, Undo],
+    menu: [Import, ImportXml, ImportText, Undo],
     handler: route,
     bytes: translate,
 }

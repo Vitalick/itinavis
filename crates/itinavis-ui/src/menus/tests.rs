@@ -55,6 +55,7 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
         assert!(!Item::LocalShell.available_with(only));
     }
     for plugin in [Plugin::Serial, Plugin::Telnet, Plugin::Raw] {
+        assert!(Item::Connect.available_with(|p| p == plugin));
         assert!(Item::Stream.available_with(|p| p == plugin));
         assert!(Item::Rows.available_with(|p| p == plugin));
         assert!(!Item::Servers.available_with(|p| p == plugin));

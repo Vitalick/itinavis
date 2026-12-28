@@ -240,6 +240,70 @@ mod tests {
         assert!(one.password().is_err() && two.password().is_err());
     }
 
+    #[gpui_kit::test]
+    #[ignore = "Uses a temporary random account in the system credential store"]
+    async fn password_menu_refreshes_after_each_change(cx: &mut gpui_kit::TestAppContext) {
+        use crate::remote::PasswordEntry;
+        use gpui_kit::{AppContext, component::WindowExt, test::TestWindowExt};
+        use itinavis_files::{LocalFiles, Location};
+        use std::sync::Arc;
+        if !super::profiles::vault::Lifetime::Protected.is_supported() {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: temp.path().into(),
+        };
+        let (window, _workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                crate::bind_keys(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| crate::Workspace::new(folder, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        let a = Account {
+            title: "Menu test".into(),
+            user: "temporary".into(),
+            method: Method::Password,
+            key: String::new(),
+            reference: None,
+        };
+        save(
+            None,
+            Some((a, super::Zeroizing::new("temporary value".to_owned()))),
+        )
+        .unwrap();
+        let mut results = Vec::new();
+        for value in ["first change", "second change"] {
+            let previous = cx.update(|cx| PasswordEntry::revision(cx));
+            let entry = PasswordEntry::list().remove(0);
+            cx.update_window(window, |_, win, cx| entry.edit(win, cx))
+                .unwrap();
+            cx.run_until_parked();
+            let changed = cx
+                .update_window(window, |_, win, cx| {
+                    win.render_frame(cx);
+                    win.click("account-secret", cx);
+                    win.input(value, cx);
+                    win.click("account-save", cx);
+                    !win.has_active_dialog(cx) && PasswordEntry::revision(cx) != previous
+                })
+                .unwrap();
+            let account = accounts().unwrap().remove(0);
+            results.push(changed && account.password().is_ok_and(|p| p.as_str() == value));
+            cx.run_until_parked();
+        }
+        let account = accounts().unwrap().remove(0);
+        save(Some(&account), None).unwrap();
+        assert_eq!(results, [true, true]);
+    }
+
     #[test]
     fn inaccessible_store_preserves_the_saved_account_for_retry() {
         let account = Account {
