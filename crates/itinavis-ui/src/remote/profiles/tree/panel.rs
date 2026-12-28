@@ -148,10 +148,8 @@ impl Manager {
             disabled,
             cx,
         );
-        if !include_import
-            && show_tree
-            && let Some(target) = m.visible_target(cx)
-        {
+        let target = m.single_target(cx);
+        if !include_import && show_tree && (target.is_some() || store.mark_count() > 0) {
             menu = menu.submenu(label("server.actions.profiles"), win, cx, {
                 let owner = owner.clone();
                 move |menu, _, _| {
@@ -172,7 +170,7 @@ impl Manager {
                             "server.actions.copy_path",
                             |m, _, cx| m.copy_path(cx),
                         ));
-                    if let Target::Profile(id) = target {
+                    if let Some(Target::Profile(id)) = target {
                         menu = menu.item(
                             super::context::action(
                                 &owner,
@@ -188,7 +186,7 @@ impl Manager {
                             "server.actions.properties",
                             Self::properties,
                         )
-                        .disabled(disabled),
+                        .disabled(disabled || target.is_none()),
                     )
                 }
             });

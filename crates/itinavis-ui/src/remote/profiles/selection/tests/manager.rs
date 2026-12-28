@@ -47,6 +47,33 @@ async fn server_shortcuts_follow_marks_instead_of_the_previous_cursor(cx: &mut T
         win.press("ctrl-d", cx);
         win.render_frame(cx);
         assert_eq!(win.find("duplicate-name").value(), Some("Server 2 (1)"));
+        win.click("cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-manage", cx);
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let entry = menu.find_by_label(&itinavis::label("server.actions.profiles"));
+        menu.hover(entry.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(Duration::from_millis(330));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut menu = win.within("submenu");
+        let entry = menu.find_by_label(&itinavis::label("server.actions.duplicate"));
+        menu.click(entry.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("duplicate-name").value(), Some("Server 2 (1)"));
     })
     .unwrap();
 }
