@@ -1,15 +1,17 @@
-English | [Русский](README.ru.md)
-
 <div align="center">
 
-<img src="docs/images/itinavis.png" width="92" alt="">
+<img src="docs/images/itinavis.png" width="112" alt="">
+
+English | [Русский](README.ru.md) | [简体中文](README.zh.md)
 
 # Itinavis
 
-[![Latest release](https://img.shields.io/github/v/release/Vitalick/itinavis?label=release&color=5962ed)](https://github.com/Vitalick/itinavis/releases/latest) [![License GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-14766f)](LICENSE)
+**Dual-pane file manager with local and remote terminals**
 
-**Local and remote files and terminals in one window**<br>
-Windows · macOS · Linux
+[![Release](https://img.shields.io/github/v/release/Vitalick/itinavis?label=Release&color=5962ed)](https://github.com/Vitalick/itinavis/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Vitalick/itinavis/total?label=Downloads&color=248351)](https://github.com/Vitalick/itinavis/releases)
+[![Platforms Windows | macOS | Linux](https://img.shields.io/static/v1?label=Platforms&message=Windows%20%7C%20macOS%20%7C%20Linux&color=0078d4)](https://github.com/Vitalick/itinavis/releases)
+[![License GPL-3.0-only](https://img.shields.io/static/v1?label=License&message=GPL-3.0-only&color=14766f)](LICENSE)
 
 [Download Itinavis](https://github.com/Vitalick/itinavis/releases) · [Features](#features) · [Install](docs/USER_GUIDE.md#profiles-portable-use-and-installation) · [User guide](docs/USER_GUIDE.md) · [Command line](crates/itinavis-cli/README.md)
 
@@ -176,7 +178,7 @@ Arrange folders and terminals side by side or spread them across windows. Moving
 
 ---
 
-[Build from source](docs/BUILD.md) · [Roadmap](ROADMAP.md)
+[Build from source](docs/BUILD.md) · [Roadmap (Russian)](ROADMAP.md)
 
 ## License
 
