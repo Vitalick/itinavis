@@ -23,6 +23,9 @@ use windows::Win32::{
 impl super::super::FileDragPlatform for Workspace {
     type Target = HWND;
     const DRAG_MODE: FileDragMode = FileDragMode::NativeWithFallback;
+    const LINK_ACTION: &'static str = "transfer.link";
+    const LINK_CONFIRM: &'static str = "transfer.link_confirm";
+    const LINK_ERROR: &'static str = "transfer.link_error";
 
     fn create_link(source: &std::path::Path, destination: &std::path::Path) -> io::Result<()> {
         use windows::{

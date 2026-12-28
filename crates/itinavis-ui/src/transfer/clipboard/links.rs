@@ -27,14 +27,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let owner = cx.weak_entity();
+        let confirm = cx.focus_handle();
+        let button = confirm.clone();
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let (owner, paths, target) = (owner.clone(), paths.clone(), target.clone());
             dialog
                 .confirm()
-                .title(label("transfer.link"))
-                .child(label("transfer.link_confirm"))
+                .title(label(Self::LINK_ACTION))
+                .child(label(Self::LINK_CONFIRM))
                 .child(target.path.display().to_string())
-                .footer(crate::commands::buttons("transfer.link"))
+                .footer(crate::commands::buttons(Self::LINK_ACTION).ok_focus(&button))
                 .on_ok(move |_, _, cx| {
                     let paths = paths.clone();
                     let target = target.clone();
@@ -47,7 +49,7 @@ impl Workspace {
                                 w.refresh_location(&target, cx);
                                 if let Err(error) = result {
                                     w.notice =
-                                        Some(format!("{}: {error}", label("transfer.link_error")));
+                                        Some(format!("{}: {error}", label(Self::LINK_ERROR)));
                                 }
                                 cx.notify();
                             });
@@ -57,6 +59,7 @@ impl Workspace {
                     true
                 })
         });
+        confirm.focus(win, cx);
     }
 }
 

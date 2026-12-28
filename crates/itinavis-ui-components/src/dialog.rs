@@ -1,5 +1,7 @@
 use crate::Button;
-use gpui::{Action, App, IntoElement, ParentElement, RenderOnce, SharedString, Window};
+use gpui::{
+    Action, App, FocusHandle, IntoElement, ParentElement, RenderOnce, SharedString, Window,
+};
 use gpui_kit::component::{
     button::{ButtonVariant, ButtonVariants},
     dialog::{Cancel, Confirm, DialogFooter},
@@ -12,6 +14,7 @@ pub struct DialogButtons {
     ok: SharedString,
     cancel: SharedString,
     variant: ButtonVariant,
+    ok_focus: Option<FocusHandle>,
 }
 
 impl DialogButtons {
@@ -20,10 +23,16 @@ impl DialogButtons {
             ok: ok.into(),
             cancel: cancel.into(),
             variant: ButtonVariant::Primary,
+            ok_focus: None,
         }
     }
     pub fn ok_variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    pub fn ok_focus(mut self, focus: &FocusHandle) -> Self {
+        self.ok_focus = Some(focus.clone());
         self
     }
 }
@@ -31,18 +40,21 @@ impl DialogButtons {
 impl RenderOnce for DialogButtons {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut action = |id: &'static str, text: SharedString, command: Box<dyn Action>| {
-            let focus = window
-                .use_keyed_state(
-                    if id == "ok" {
-                        "dialog-confirm-focus"
-                    } else {
-                        "dialog-cancel-focus"
-                    },
-                    cx,
-                    |_, cx| cx.focus_handle(),
-                )
-                .read(cx)
-                .clone();
+            let focus = match (id, &self.ok_focus) {
+                ("ok", Some(handle)) => handle.clone(),
+                _ => window
+                    .use_keyed_state(
+                        if id == "ok" {
+                            "dialog-confirm-focus"
+                        } else {
+                            "dialog-cancel-focus"
+                        },
+                        cx,
+                        |_, cx| cx.focus_handle(),
+                    )
+                    .read(cx)
+                    .clone(),
+            };
             Button::new(id)
                 .label(text)
                 .track_focus(&focus)

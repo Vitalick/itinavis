@@ -952,8 +952,11 @@ impl Workspace {
         let include = cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.include")));
         let exclude = cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.exclude")));
         let owner = cx.weak_entity();
-        let confirm_focus = matches!(action, TaskAction::Copy | TaskAction::Delete)
-            .then(|| cx.focus_handle().tab_stop(true));
+        // A drop already chose the destination. Enter should confirm the
+        // move instead of opening the tabs and bookmarks picker.
+        let confirm_focus = (matches!(action, TaskAction::Copy | TaskAction::Delete)
+            || (action == TaskAction::Move && selected.is_some()))
+        .then(|| cx.focus_handle().tab_stop(true));
         let form = cx.new(|cx: &mut Context<TransferForm>| {
             for input in [&path, &name] {
                 cx.subscribe(input, |form, _, event, cx| {
@@ -1036,9 +1039,9 @@ impl Workspace {
                                             .label(label("transfer.delete.confirm"))
                                             .disabled(form.read(cx).plan.is_none())
                                     })
-                                    .when(action == TaskAction::Copy, |b| {
+                                    .when(action != TaskAction::Delete, |b| {
                                         b.primary()
-                                            .label(label("common.copy"))
+                                            .label(label(key))
                                             .disabled(form.read(cx).pending)
                                     })
                                     .track_focus(&handle)
@@ -1063,7 +1066,7 @@ impl Workspace {
             form.dialog = Some(id);
             form.scan(win, cx);
         });
-        if action == TaskAction::Copy
+        if action != TaskAction::Delete
             && let Some(handle) = confirm_focus
         {
             handle.focus(win, cx);

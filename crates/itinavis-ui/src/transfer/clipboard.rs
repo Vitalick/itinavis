@@ -40,6 +40,10 @@ pub(crate) struct FileDropTarget(<Workspace as FileDragPlatform>::Target);
 trait FileDragPlatform: Sized + 'static {
     type Target: Copy;
     const DRAG_MODE: FileDragMode;
+    const LINK_ACTION: &'static str = "transfer.symlink";
+    const LINK_CONFIRM: &'static str = "transfer.symlink_confirm";
+    const LINK_ERROR: &'static str = "transfer.symlink_error";
+
     fn create_link(source: &Path, destination: &Path) -> io::Result<()>;
 
     fn install(_: &Window, _: &Context<Self>) -> io::Result<Option<Self::Target>> {
@@ -186,7 +190,7 @@ impl Workspace {
                         let key = match action {
                             FileDropAction::Copy => "transfer.actions.copy_error",
                             FileDropAction::Move => "transfer.actions.move_error",
-                            FileDropAction::Link => "transfer.link_error",
+                            FileDropAction::Link => Self::LINK_ERROR,
                         };
                         w.notice = Some(format!("{} · {error}", label(key)));
                         cx.notify();

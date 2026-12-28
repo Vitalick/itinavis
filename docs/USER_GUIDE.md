@@ -1103,7 +1103,7 @@ Release over the same folder to cancel.
 
 1. Open two different folders. Drag a row onto another pane, a folder, a background tab or a second Itinavis window. Dragging a marked row includes the marked set. Dragging any other row includes just that item.
 2. Choose the action before releasing. Windows defaults to a move on the same drive and a copy between drives. Use **Ctrl** to copy, **Shift** to move and **Alt** or **Ctrl+Shift** for a shortcut. On Linux use **Ctrl**, **Shift** or **Ctrl+Shift** respectively. On macOS use **Option**, **Command** or **Command+Option**. Shortcuts and symbolic links require local folders at both ends.
-3. Check the operation and destination. Press **Enter** to confirm or **Esc** to cancel. Resolve copy and move conflicts separately. A move removes the original from the source folder. A shortcut leaves the original in place.
+3. Check the operation and destination. For a link, the button reads **Create shortcut** on Windows and **Create symbolic link** on macOS and Linux. Press **Enter** to confirm or **Esc** to cancel. Resolve any copy or move conflicts. A move removes the original from the source folder. A shortcut or symbolic link leaves it in place.
 
 [↑ Tasks](#tasks)
 

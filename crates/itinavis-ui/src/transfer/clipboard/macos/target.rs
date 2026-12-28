@@ -2,7 +2,7 @@
 //! hit view. Leave GPUI's view in charge of ordinary input and rendering.
 use super::super::target::{FileTarget, Selection};
 use crate::Workspace;
-use gpui_kit::{Context, ExternalPaths, Modifiers, Window, point, px};
+use gpui_kit::{Context, ExternalPaths, Modifiers, Pixels, Point, Window, point, px};
 use itinavis_files_ui::FileDropAction;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
@@ -10,11 +10,14 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSDragOperation as Operation, NSDraggingDestination, NSDraggingInfo, NSEvent,
-    NSEventModifierFlags as Flags, NSPasteboardTypeFileURL, NSView,
+    NSEventModifierFlags as Flags, NSPasteboard, NSPasteboardTypeFileURL, NSView,
 };
 use objc2_foundation::{NSArray, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{cell::RefCell, rc::Rc};
+
+#[cfg(test)]
+mod tests;
 
 struct Destination {
     target: FileTarget,
@@ -35,12 +38,7 @@ define_class!(
     unsafe impl NSDraggingDestination for ItinavisFileDropView {
         #[unsafe(method(draggingEntered:))]
         fn enter(&self, sender: &Info) -> Operation {
-            self.cancel_drag();
-            let Some(paths) = super::read_paths(&sender.draggingPasteboard()) else {
-                return Operation::None;
-            };
-            let files = Selection::new(ExternalPaths(paths.into()));
-            self.ivars().files.replace(Some(Rc::new(files)));
+            self.ivars().enter(&sender.draggingPasteboard());
             self.update_drag(sender, false)
         }
 
@@ -51,12 +49,12 @@ define_class!(
 
         #[unsafe(method(draggingExited:))]
         fn exit(&self, _: Option<&Info>) {
-            self.cancel_drag();
+            self.ivars().cancel_drag();
         }
 
         #[unsafe(method(draggingEnded:))]
         fn end(&self, _: &Info) {
-            self.cancel_drag();
+            self.ivars().cancel_drag();
         }
 
         #[unsafe(method(wantsPeriodicDraggingUpdates))]
@@ -96,32 +94,52 @@ fn requested(flags: Flags, allowed: Operation) -> Option<(FileDropAction, Operat
 }
 
 impl ItinavisFileDropView {
-    fn cancel_drag(&self) {
-        if self.ivars().files.take().is_some() {
-            self.ivars().target.leave();
-        }
-    }
-
     fn update_drag(&self, sender: &Info, submit: bool) -> Operation {
-        let state = self.ivars();
-        let Some(files) = (if submit {
-            state.files.take()
-        } else {
-            state.files.borrow().clone()
-        }) else {
-            return Operation::None;
-        };
         let at = self.convertPoint_fromView(sender.draggingLocation(), None);
         let position = point(
             px(at.x as f32),
             px((self.bounds().size.height - at.y) as f32),
         );
-        let choice = requested(
+        self.ivars().update_drag(
+            position,
             NSEvent::modifierFlags_class(),
             sender.draggingSourceOperationMask(),
-        );
-        state
-            .target
+            submit,
+        )
+    }
+}
+
+impl Destination {
+    fn enter(&self, board: &NSPasteboard) {
+        self.cancel_drag();
+        if let Some(paths) = super::read_paths(board) {
+            let files = Selection::new(ExternalPaths(paths.into()));
+            self.files.replace(Some(Rc::new(files)));
+        }
+    }
+
+    fn cancel_drag(&self) {
+        if self.files.take().is_some() {
+            self.target.leave();
+        }
+    }
+
+    fn update_drag(
+        &self,
+        position: Point<Pixels>,
+        flags: Flags,
+        allowed: Operation,
+        submit: bool,
+    ) -> Operation {
+        let Some(files) = (if submit {
+            self.files.take()
+        } else {
+            self.files.borrow().clone()
+        }) else {
+            return Operation::None;
+        };
+        let choice = requested(flags, allowed);
+        self.target
             .dispatch(
                 &files,
                 |_| position,
