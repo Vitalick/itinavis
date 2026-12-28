@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.6.x | File list navigation | [0.6.6](#066---keyboard-navigation-in-the-file-list) **IN PROGRESS** |
+| 0.6.x | Files, servers and commands | [0.6.6](#066---navigation-and-actions-in-lists) **IN PROGRESS** |
 | 0.7.x | Docker and container terminals | [0.7.0](#070---docker-in-the-file-manager) · [0.7.1](#071---container-terminals) |
 | 0.8.x | AI agents and plugins | [0.8.0](#080---ai-agent-integration) · [0.8.1](#081---mcp-tools-for-file-operations) · [0.8.2](#082---mcp-tools-for-terminals) |
 | 0.9.x | Network shares, storage and transfers | [0.9.0](#090---local-network-and-smb-shares) · [0.9.1](#091---remote-file-operations) · [0.9.2](#092---cloud-storage) · [0.9.3](#093---resuming-remote-transfers) · [0.9.4](#094---scheduled-folder-synchronization) |
@@ -16,7 +16,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 [Possible issues](#possible-issues)
 
-## 0.6.6 - Keyboard navigation in the file list
+## 0.6.6 - Navigation and actions in lists
 
 **IN PROGRESS**
 
@@ -28,9 +28,46 @@ Move `Workspace`, `QuickView` and `FileSlot` into separate modules in `itinavis-
 
 ### Jump to a file by the first letter of its name
 
+**IN PROGRESS**
+
 With the file list focused, press a letter to move the cursor to the first visible name starting with that letter. If the current name already starts with the letter, move to the next match in the displayed order. Wrap to the first match after the last one. Leave the cursor in place if nothing matches.
 
 Handle each press independently so repeated presses cycle through matches. Keep marked items intact and let text fields, the terminal and existing shortcuts handle their own input.
+
+### Choose the file drop operation with modifier keys
+
+While dragging files between panes, over folders and onto tabs, show the operation that will run on release. Respect the desktop conventions of the current platform. On Windows, Ctrl requests a copy, Shift a move and Alt or Ctrl+Shift a shortcut. Recalculate when modifiers change. Respect the source and destination capabilities, including remote folders. Reject unsupported operations without silently changing them. Keep confirmation, conflict handling and cancellation.
+
+### Organize servers and saved commands directly in their lists
+
+**IN PROGRESS**
+
+Drag servers, commands and their folders to move them, even with modifiers held. Show the destination folder or insertion line before release. Prevent moves into a folder's own subtree. Allow manual ordering and resetting it to alphabetical order. Keep logical sorting where available.
+
+Click an already selected name once or press F2 to rename it in place. Enter accepts the edit and Escape cancels it. Keep double-click activation, selection, folder expansion and dragging separate from renaming.
+
+### Duplicate, find and connect to saved servers
+
+**IN PROGRESS**
+
+- Add **Duplicate…** to the server menu. Select the suggested unique name in a dialog with editable name, host and port. Keep the original unchanged and inherit other applicable settings.
+- Keep the live filter. Add a separate **Find…** dialog with independent options for server name, host, description, folder name and case sensitivity. **Find next** reveals each match in the tree.
+- Keep existing server and folder menus. Offer terminal, SFTP, file transfer and combined sessions where supported, opening in tabs, a new window or a new tab group. Support connecting a folder in tabs, quick connect, creating servers and folders, cut, copy, copy path, paste, delete, rename, desktop shortcuts, properties, export and XML import.
+- Include expand and collapse all, refresh, alphabetical, logical and manual order, descriptions and transfer session visibility. Give common actions toolbar buttons with tooltips. Keep secondary actions accessible in narrow panels.
+
+### Identify pinned commands and use the same menu everywhere
+
+Only show the folder path if another pinned command has the same name. Pinning both copies shows `Default/SomeCommand` and `Extended/SomeCommand`. Unpinning either leaves `SomeCommand`. Right-clicking a pin opens the same menu for that command as in the list, even when the sidebar is closed.
+
+### Manage and send saved commands
+
+Keep existing command and folder actions, including insertion into the draft. Offer sending to the active session, all sessions, selected tab groups or visible sessions. Include new command and folder, cut, copy, paste, delete, rename, expand and collapse all and command properties. Add common actions to the toolbar with shortcuts and tooltips.
+
+Extend command properties with a function selector, sending a string, description, icon color, tooltip toggle, clear action and inline escape help. Support carriage return, newline, backslash, one-second pause, tab, clipboard contents, Escape and Backspace. Keep existing literal commands, parameters and syntax highlighting intact.
+
+### Quick connect and Enter host
+
+Provide **Quick connect…** on the main screen and when opening a tab. Focus **Enter host** with Alt+R. Use SSH by default for a bare host. Let the user choose the protocol and connection mode, including terminal and SFTP, before connecting. Offer the port, user, available credentials, authentication and route options, opening in a tab, optional profile saving and showing Quick connect at startup. Keep host verification and credential prompts.
 
 ## 0.7.0 - Docker in the file manager
 
