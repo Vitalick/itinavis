@@ -104,6 +104,9 @@ impl Render for Workspace {
                 if !e.modifiers.control {
                     w.ctrl_tab_cycle = None;
                 }
+                if !e.modifiers.shift {
+                    w.cycling_panes_from_terminal = false;
+                }
             }))
             .on_action(cx.listener(|w, _: &NewTab, win, cx| {
                 w.keyboard_tab(

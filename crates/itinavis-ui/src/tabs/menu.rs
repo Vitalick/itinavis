@@ -96,6 +96,26 @@ impl TabMenu {
 }
 
 impl Workspace {
+    pub(super) fn pane_context_menu(
+        &self,
+        group: PaneId,
+        menu: PopupMenu,
+        cx: &Context<Self>,
+    ) -> PopupMenu {
+        let owner = cx.weak_entity();
+        self.pane_recipient_menu(group, menu, cx).separator().item(
+            PopupMenuItem::new(label("pane.close"))
+                .icon(MenuIcon::SquareX)
+                .on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        if w.groups.contains_key(&group) {
+                            w.request_close_group(group, win, cx);
+                        }
+                    });
+                }),
+        )
+    }
+
     pub(super) fn tab_actions(
         owner: &Entity<Self>,
         id: TabId,

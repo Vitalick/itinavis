@@ -158,6 +158,14 @@ impl Workspace {
                 cx.listener(|w, _: &SortName, _, cx| w.update_pane(cx, |p, cx| p.sort(false, cx))),
             )
             .on_action(cx.listener(|w, _: &NextPane, win, cx| w.next_pane(win, cx)))
+            .on_action(cx.listener(|w, _: &ContinuePaneCycle, win, cx| {
+                if w.cycling_panes_from_terminal {
+                    w.next_pane(win, cx);
+                } else {
+                    // Allow the root's normal reverse focus traversal.
+                    cx.propagate();
+                }
+            }))
             .on_action(
                 cx.listener(|w, _: &TogglePreview, win, cx| w.perform(menus::Item::Quick, win, cx)),
             )

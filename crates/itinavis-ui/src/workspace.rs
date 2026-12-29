@@ -18,6 +18,7 @@ pub(crate) struct Workspace {
     pub(crate) closed: std::collections::VecDeque<tabs::ClosedTab>,
     pub(crate) recent: Vec<tabs::TabId>,
     pub(crate) ctrl_tab_cycle: Option<tabs::TabCycle>,
+    pub(crate) cycling_panes_from_terminal: bool,
     pub(crate) secondary_window: bool,
     pub(crate) window_areas: tabs::WindowAreas,
     pub(crate) restored: bool,
@@ -105,6 +106,7 @@ impl Workspace {
             workspace.menus.cancel_alt();
             if !win.is_window_active() {
                 workspace.ctrl_tab_cycle = None;
+                workspace.cycling_panes_from_terminal = false;
                 if workspace.divider.take().is_some() {
                     cx.notify();
                 }
@@ -131,6 +133,7 @@ impl Workspace {
             closed: Default::default(),
             recent: vec![0],
             ctrl_tab_cycle: None,
+            cycling_panes_from_terminal: false,
             secondary_window,
             window_areas: Default::default(),
             restored: false,

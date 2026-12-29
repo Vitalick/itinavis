@@ -11,14 +11,11 @@ impl FocusedTerminal {
         cx.run_until_parked();
     }
 
-    fn ctrl(&self, cx: &mut TestAppContext, control: bool) {
+    fn modifiers(&self, cx: &mut TestAppContext, modifiers: gpui_kit::Modifiers) {
         self.interact(cx, |win, cx| {
             win.dispatch_event(
                 gpui_kit::PlatformInput::ModifiersChanged(gpui_kit::ModifiersChangedEvent {
-                    modifiers: gpui_kit::Modifiers {
-                        control,
-                        ..Default::default()
-                    },
+                    modifiers,
                     capslock: gpui_kit::Capslock { on: false },
                 }),
                 cx,
@@ -53,16 +50,16 @@ async fn tab_cycle_continues_across_shell_and_files_until_control_up(cx: &mut Te
     assert_eq!(t.received.try_recv().unwrap(), b"\t");
     press(cx, "ctrl-shift-tab", a);
     press(cx, "ctrl-shift-tab", b);
-    t.ctrl(cx, true);
+    t.modifiers(cx, gpui_kit::Modifiers::control());
     press(cx, "ctrl-tab", shell);
     press(cx, "ctrl-tab", a);
-    t.ctrl(cx, false);
+    t.modifiers(cx, Default::default());
     press(cx, "ctrl-tab", b);
     press(cx, "ctrl-tab", shell);
     press(cx, "ctrl-tab", a);
     press(cx, "ctrl-shift-tab", shell);
     assert!(t.received.is_empty());
-    t.ctrl(cx, false);
+    t.modifiers(cx, Default::default());
     press(cx, "ctrl-tab", shell);
     assert_eq!(t.received.try_recv().unwrap(), b"\t");
     t.interact(cx, |win, cx| win.click(("tab", b), cx));
@@ -86,10 +83,25 @@ async fn shift_tab_leaves_terminal_and_tab_returns_from_files(cx: &mut TestAppCo
             })
         })
         .unwrap();
-    t.interact(cx, |win, cx| win.press("shift-tab", cx));
-    cx.update(|cx| assert_eq!(owner.read(cx).active, other));
+    t.modifiers(cx, gpui_kit::Modifiers::shift());
+    for expected in [other, shell, other] {
+        t.interact(cx, |win, cx| win.press("shift-tab", cx));
+        cx.update(|cx| assert_eq!(owner.read(cx).active, expected));
+    }
+    t.modifiers(cx, Default::default());
     t.interact(cx, |win, cx| win.press("tab", cx));
     cx.update(|cx| assert_eq!(owner.read(cx).active, shell));
+    t.interact(cx, |win, cx| win.press("tab", cx));
+    assert_eq!(t.received.try_recv().unwrap(), b"\t");
+    t.interact(cx, |win, cx| win.press("shift-tab", cx));
+    t.modifiers(cx, Default::default());
+    t.interact(cx, |win, cx| {
+        assert!(owner.read(cx).focus.is_focused(win));
+        win.press("shift-tab", cx);
+        assert_eq!(owner.read(cx).active, other);
+        assert!(!owner.read(cx).focus.is_focused(win));
+        owner.update(cx, |w, cx| w.select_tab(shell, win, cx));
+    });
     for (key, byte) in [("ctrl-f", 6), ("ctrl-r", 18)] {
         t.interact(cx, |win, cx| win.press(key, cx));
         assert_eq!(t.received.try_recv().unwrap(), [byte]);

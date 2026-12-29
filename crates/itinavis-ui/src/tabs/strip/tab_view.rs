@@ -418,6 +418,7 @@ impl Workspace {
             .on_click(cx.listener(move |w, e: &ClickEvent, win, cx| {
                 let modifiers = e.modifiers();
                 if modifiers.shift || modifiers.control || modifiers.platform {
+                    w.clear_tab_marks_except(Some(group), cx);
                     if let Some(data) = w.groups.get_mut(&group).filter(|g| g.tabs.contains(&id)) {
                         data.mark(id, modifiers);
                         cx.notify();

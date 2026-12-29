@@ -16,6 +16,42 @@ enum Action {
 }
 
 impl Workspace {
+    pub(crate) fn bind_tab_selection(cx: &mut App) {
+        // Bound file actions and text sent to the PTY don't necessarily
+        // bubble to the workspace. Observe the original focus before either
+        // path runs, leaving menu navigation and drag cancellation alone.
+        cx.intercept_keystrokes(|event, win, cx| {
+            let key = &event.keystroke;
+            // Close and detach shortcuts operate on the selected set.
+            let tab_action = key.key == "w" && (key.modifiers.control || key.modifiers.platform);
+            if key.is_modifier_key()
+                || tab_action
+                || cx.has_active_drag()
+                || event.context_stack.iter().any(|c| c.contains("PopupMenu"))
+                || (event.context_stack.iter().any(|c| c.contains("TabStrip")) && key.key != "tab")
+            {
+                return;
+            }
+            if let Some(target) = windows::Target::for_handle(win.window_handle(), cx)
+                && !win.has_active_dialog(cx)
+            {
+                let _ = target
+                    .owner
+                    .update(cx, |w, cx| w.clear_tab_marks_except(None, cx));
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn clear_tab_marks_except(&mut self, keep: Option<PaneId>, cx: &mut Context<Self>) {
+        for (&group, tabs) in &mut self.groups {
+            if Some(group) != keep && (!tabs.marked.is_empty() || tabs.anchor.is_some()) {
+                tabs.set_marks(&[], tabs.active);
+                cx.notify();
+            }
+        }
+    }
+
     // Explicit navigation ends a selection. Focusing a tab after a drop or
     // reconnect must leave the selection intact.
     pub(super) fn select_single_tab(
@@ -27,7 +63,7 @@ impl Workspace {
         if !self.files.contains_key(&id) {
             return;
         }
-        self.clear_tab_marks(self.group(id), cx);
+        self.clear_tab_marks_except(None, cx);
         self.select_tab(id, win, cx);
     }
 
@@ -93,6 +129,7 @@ impl Workspace {
                         }
                         match action {
                             Action::SelectAll => {
+                                w.clear_tab_marks_except(Some(group), cx);
                                 let tabs = w.groups.get_mut(&group).unwrap();
                                 tabs.marked = tabs.tabs.iter().copied().collect();
                                 tabs.anchor = Some(id);

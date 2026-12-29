@@ -792,6 +792,17 @@ impl Workspace {
             })
             .id(("strip", group))
             .test_support()
+            .key_context("TabStrip")
+            .when(!data.marked.is_empty() || data.anchor.is_some(), |strip| {
+                strip.on_mouse_down_out(cx.listener(move |w, _, win, cx| {
+                    if !cx.has_active_drag()
+                        && !win.has_active_dialog(cx)
+                        && !win.context_stack().iter().any(|c| c.contains("PopupMenu"))
+                    {
+                        w.clear_tab_marks(group, cx);
+                    }
+                }))
+            })
             .relative()
             .h_8()
             .w_full()
@@ -842,7 +853,7 @@ impl Workspace {
                         let owner = owner.clone();
                         move |menu, _, cx| {
                             let Some(owner) = owner.upgrade() else { return menu };
-                            owner.update(cx, |w, cx| w.pane_recipient_menu(group, menu, cx))
+                            owner.update(cx, |w, cx| w.pane_context_menu(group, menu, cx))
                         }
                     }),
             )

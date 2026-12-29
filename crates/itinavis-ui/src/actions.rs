@@ -30,6 +30,7 @@ actions!(
         CopyFilesToClipboard,
         PasteFiles,
         NextPane,
+        ContinuePaneCycle,
         TogglePreview,
         ToggleHidden,
         QuitItinavis,
@@ -93,6 +94,7 @@ pub(crate) const WORKSPACE_CONTEXT: &str = "Workspace";
 pub(crate) const SEARCH_CONTEXT: &str = "SearchTab";
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    Workspace::bind_tab_selection(cx);
     terminal::bind_input_keys(cx);
     menus::bind_context_menu(cx);
     // Keep workspace navigation in a search tab, but leave editing and
@@ -169,6 +171,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-f2", RightDrive, context),
         KeyBinding::new("alt-d", ActiveDrive, context),
         KeyBinding::new("tab", NextPane, context),
+        KeyBinding::new("shift-tab", ContinuePaneCycle, context),
         KeyBinding::new("insert", Mark, context),
         KeyBinding::new("space", Measure, context),
         KeyBinding::new("alt-left", GoBack, context),

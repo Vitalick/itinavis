@@ -699,9 +699,17 @@ In the tab context menu, **Open** groups new tabs and connections. **Move** send
 
 **Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
 
+Only one pane can have selected tabs. Select tabs in another pane, click inside a terminal or file list, or use the keyboard to resume work there. The tab selection clears. Each pane keeps its active tab, and marked files and command recipients stay selected.
+
 Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, right-click a selected tab and choose **Clear tab selection**. The same menu lets you group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
 
 Click the **×** on a selected tab, middle-click it or choose **Close selected tabs** to review and close the selection in one step. Pinned tabs, locked terminals and tabs with a rename in progress stay open. Closing a tab outside the selection affects only that tab.
+
+To close an entire pane, even when another pane is active, first unpin its tabs, unlock its terminals and finish any renames.
+
+1. Right-click the numbered handle to the left of the tabs and choose **Close pane**.
+2. If the pane contains several tabs, review the full list and confirm once. **Cancel** keeps all tabs open.
+3. Check that only the chosen pane closed. Closing the last pane leaves an empty window.
 
 Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or right-click **+** to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
@@ -885,7 +893,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+C / Ctrl+V | In a file list, copy the marked items or the current item and paste into the open folder. On macOS use Cmd+C and Cmd+V. |
 | Ctrl+Alt+T (macOS **⇧⌘T**) | Reopen the last closed local folder. |
 | Ctrl+Shift+T / Ctrl+Shift+W (macOS **⌥⌘T / ⇧⌘W**) | Split or close a pane. **Settings > Tabs and shortcuts** can swap these shortcuts with the tab shortcuts. **Reopen closed folder** keeps its shortcut. |
-| Tab / Shift+Tab | Focus the next pane from a file list with Tab or from a terminal with Shift+Tab. |
+| Tab / Shift+Tab | In a terminal, press Shift+Tab to reach the next pane. Keep Shift down and press Tab again to cycle through all panes, including file lists. Release Shift to finish. In a file list, Tab switches panes and Shift+Tab moves to the previous control. In a terminal, Tab goes to the running program. |
 | Ctrl+U | Swap the active pane with its neighbor. |
 | Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |

@@ -356,6 +356,7 @@ impl Workspace {
     ) -> bool {
         let m = key.modifiers;
         if m.shift && !m.control && !m.platform {
+            self.cycling_panes_from_terminal = true;
             self.next_pane(win, cx);
         } else if cx.platform_info().is_mac() && m.control != m.platform {
             self.cycle_tab(if m.shift { -1 } else { 1 }, win, cx);
