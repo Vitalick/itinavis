@@ -431,8 +431,9 @@ impl Workspace {
         self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
     }
 
-    fn forget_tab(&mut self, id: TabId, cx: &App) {
+    fn forget_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
         if let Some(slot) = self.files.remove(&id) {
+            self.discard_closed_windows(cx);
             let pane = slot.pane.read(cx);
             let folder = pane.folder();
             if !folder.source.is_remote() && !pane.is_activity() {

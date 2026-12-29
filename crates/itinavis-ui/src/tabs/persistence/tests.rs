@@ -233,6 +233,131 @@ async fn search_saves_its_source_without_restoring_a_spurious_split(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn closing_tabs_after_window_handoff_keeps_the_final_empty_snapshot(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (main, original) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = root.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let (other, owner) = cx
+        .update(|cx| Workspace::workspace_window(root.clone(), cx))
+        .await
+        .unwrap();
+    let (extra, blank) = cx
+        .update(|cx| Workspace::open_native_window(root.clone(), None, None, true, cx))
+        .await
+        .unwrap();
+    cx.run_until_parked();
+
+    cx.update_window(other, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            for profile in [1, 2, 3] {
+                w.create_tab(
+                    w.active,
+                    Some(crate::remote::channels::terminal_location()),
+                    win,
+                    cx,
+                );
+                w.files.get_mut(&w.active).unwrap().resume = Some(super::Resume::Server {
+                    profile: Some(profile),
+                    plugin: None,
+                    terminal: true,
+                    files: false,
+                    folder: None,
+                    caption: None,
+                });
+            }
+            w.close_tab(0, win, cx);
+        });
+    })
+    .unwrap();
+    cx.update_window(main, |_, win, cx| {
+        original.update(cx, |w, cx| w.finish_layout(cx));
+        win.remove_window();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(other, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            assert!(!w.secondary_window);
+            assert_eq!(w.closed_windows.len(), 1);
+            w.close_tab(w.active, win, cx);
+            w.save_layout(cx);
+        });
+    })
+    .unwrap();
+    cx.update_window(extra, |_, win, cx| {
+        blank.update(cx, |w, cx| w.finish_layout(cx));
+        win.remove_window();
+    })
+    .unwrap();
+    let partial = saved_desktop();
+    assert!(partial.others.is_empty());
+    let tabs = &partial.groups[&0].tabs;
+    assert_eq!(tabs.len(), 2);
+    for (profile, tab) in [1, 2].into_iter().zip(tabs) {
+        assert!(
+            matches!(tab.resume, Some(super::Resume::Server {profile: Some(id), ..}) if id == profile)
+        );
+    }
+
+    let queued = owner.update(cx, |w, _| w.layout_writer.advance());
+    cx.update_window(other, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            assert!(w.restore_layout(false, win, cx));
+            assert_eq!(w.files.len(), 2);
+            w.close_group(0, win, cx);
+            assert!(w.request_exit(win, cx));
+        });
+        win.remove_window();
+    })
+    .unwrap();
+    // Keep references alive and deliver stale work after the final close.
+    original.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    queued
+        .write(settings::config_file("workspace.json").unwrap(), partial)
+        .unwrap();
+    for _ in 0..2 {
+        let saved = saved_desktop();
+        assert!(saved.groups.is_empty() && saved.others.is_empty());
+        let (window, workspace) = cx
+            .update(|cx| {
+                let folder = root.clone();
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(folder, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                assert!(w.restored && w.files.is_empty() && w.groups.is_empty());
+                assert_eq!(Workspace::other_layout_windows(cx).count(), 0);
+                assert!(w.request_exit(win, cx));
+            });
+            win.remove_window();
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn closing_empty_primary_first_keeps_the_other_window(cx: &mut TestAppContext) {
     close_pair(cx, true).await;
 }

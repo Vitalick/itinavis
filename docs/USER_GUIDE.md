@@ -836,6 +836,11 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 
 ### Restore a workspace
 
+1. In **Settings > Startup > Open at startup**, select **Continue where I left off** and click **OK**. The hint tells you whether previous tabs will reopen. Changing the default view in **Window > Startup** keeps restoration enabled.
+2. Open several SSH terminals from saved server profiles in two panes. Select a tab in each pane, then quit and restart Itinavis. Check that the tabs return in the same order with both selections intact, even if a session ended before you quit.
+3. Close a few tabs and any extra empty window. Restart to check that only the remaining tabs reopen. If you close all tabs before quitting, the next launch restores a single empty window.
+4. To start with folders instead, choose **Two folders side by side**, set both paths and click **OK**. On the next launch, you should see those folders with no previous tabs.
+
 Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
 On a restored server tab, choose **Connect** to reopen that tab using its saved profile and mode. An SFTP tab also keeps its last folder. Use **Review settings** if the profile is missing or needs changes. Other tabs stay offline.

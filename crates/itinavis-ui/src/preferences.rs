@@ -470,9 +470,6 @@ impl Preferences {
         owner.update(cx, |w, cx| {
             let save_layout =
                 (self.reset_layout || !w.settings.restore_layout) && self.draft.restore_layout;
-            if save_layout {
-                w.layout_startup = self.draft.startup;
-            }
             w.publish_settings(self.draft.clone(), cx);
             self.original = serde_json::to_vec(&self.draft).ok();
             w.schedule_transfers(win, cx);

@@ -91,6 +91,39 @@ fn live_ssh_channel_modes_and_folder() {
 }
 
 #[gpui_kit::test]
+async fn retry_overlay_keeps_the_disconnected_saved_session_on_restart(cx: &mut TestAppContext) {
+    use crate::{
+        remote::{Live, channels},
+        tabs::Resume,
+    };
+    let (_temp, window, workspace, attempt) = login_tab(cx).await;
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            let closed = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let mut session =
+                Live::for_test_connection("fixture", channels::terminal_location(), closed);
+            Arc::get_mut(&mut session).unwrap().profile = attempt.read(cx).profile();
+            let slot = w.files.get_mut(&w.active).unwrap();
+            slot.session = Some(session);
+            assert!(slot.attempt.is_some());
+            w.save_layout(cx);
+            assert!(w.restore_layout(false, win, cx));
+            let slot = &w.files[&w.active];
+            assert!(slot.attempt.is_none() && slot.session.is_none());
+            assert!(matches!(
+                slot.resume,
+                Some(Resume::Server {
+                    profile: Some(7),
+                    files: true,
+                    ..
+                })
+            ));
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn lost_session_reconnects_only_to_the_requested_pane(cx: &mut TestAppContext) {
     use crate::remote::{Live, channels};
     let (_temp, window, workspace, attempt) = login_tab(cx).await;
