@@ -140,6 +140,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "crate::startup::Folders::is_default")]
     pub startup_folders: crate::startup::Folders,
     pub configured: bool,
+    #[serde(default = "enabled")]
+    pub automatic_update_checks: bool,
     #[serde(default)]
     pub ask_at_start: bool,
     #[serde(default)]
@@ -471,6 +473,7 @@ impl Settings {
             startup: Environment::default(),
             startup_folders: Default::default(),
             configured: false,
+            automatic_update_checks: true,
             ask_at_start: false,
             startup_profile: None,
             default_ssh_user: String::new(),

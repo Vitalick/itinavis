@@ -37,6 +37,7 @@ pub(crate) use pointer::ScrollSpeed;
 mod profile;
 pub(crate) use profile::{Face, Keymap, Logging};
 mod session_end;
+pub(crate) mod ssh_log;
 mod stream;
 use local::Launch;
 pub(crate) use local::network_path;
@@ -585,6 +586,7 @@ pub(super) struct Shell {
     error: Option<String>,
     closed: bool,
     final_scroll: ScrollHandle,
+    ssh_log: ssh_log::LogView,
     pub(crate) unread: bool,
     alerts: alerts::Alerts,
     pointer: pointer::Pointer,
@@ -640,6 +642,7 @@ impl Shell {
             }
             let _ = shell.update(cx, |s, cx| {
                 s.closed = true;
+                s.finish_ssh_log();
                 if s.parser.screen().scrollback() == 0 {
                     s.final_scroll.scroll_to_bottom();
                 }
@@ -663,6 +666,7 @@ impl Shell {
             .and_then(|(_, host)| host.rsplit_once(':'))
             .map(|(host, _)| host.to_owned());
         Self {
+            ssh_log: Self::monitor_ssh(&terminal, cx),
             terminal: Box::new(terminal),
             bound_window: None,
             guard: None,
@@ -1248,6 +1252,7 @@ impl Render for Shell {
                     )
                 })
             })
+            .children(self.ssh_log_controls(cx))
             .when_some(self.error.clone(), |d, e| d.child(e))
             .when(self.alerts.new_output, |d| {
                 d.child(

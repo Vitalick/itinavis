@@ -882,6 +882,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
                 ..Default::default()
             },
         ] {
+            win.click(("server", first), cx);
             win.click_with_modifiers(("server", second), modifiers, cx);
             assert_eq!(panel.read(cx).store.read(cx).checked.len(), 2);
             win.click("server-clear-selection", cx);

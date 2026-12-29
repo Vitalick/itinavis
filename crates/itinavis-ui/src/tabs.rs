@@ -288,7 +288,10 @@ impl Workspace {
             self.files[&id]
                 .pane
                 .update(cx, |p, cx| p.focus_activity(win, cx));
-        } else if self.files[&id].terminal_tab {
+        } else if self.files[&id].terminal_tab
+            && self.files[&id].attempt.is_none()
+            && self.files[&id].resume.is_none()
+        {
             self.focus_command(win, cx);
         } else {
             win.focus(&self.focus, cx);
@@ -356,6 +359,7 @@ impl Workspace {
     ) -> bool {
         let m = key.modifiers;
         if m.shift && !m.control && !m.platform {
+            self.cycling_panes_from_terminal = true;
             self.next_pane(win, cx);
         } else if cx.platform_info().is_mac() && m.control != m.platform {
             self.cycle_tab(if m.shift { -1 } else { 1 }, win, cx);
@@ -431,8 +435,9 @@ impl Workspace {
         self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
     }
 
-    fn forget_tab(&mut self, id: TabId, cx: &App) {
+    fn forget_tab(&mut self, id: TabId, cx: &mut Context<Self>) {
         if let Some(slot) = self.files.remove(&id) {
+            self.discard_closed_windows(cx);
             let pane = slot.pane.read(cx);
             let folder = pane.folder();
             if !folder.source.is_remote() && !pane.is_activity() {

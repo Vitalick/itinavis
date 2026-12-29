@@ -1,5 +1,5 @@
 use super::*;
-use crate::actions::{SEARCH_CONTEXT, WORKSPACE_CONTEXT};
+use crate::actions::{OFFLINE_TAB_CONTEXT, SEARCH_CONTEXT, WORKSPACE_CONTEXT};
 use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::base::{ElementExt, Transition, TransitionState, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
@@ -792,6 +792,17 @@ impl Workspace {
             })
             .id(("strip", group))
             .test_support()
+            .key_context("TabStrip")
+            .when(!data.marked.is_empty() || data.anchor.is_some(), |strip| {
+                strip.on_mouse_down_out(cx.listener(move |w, _, win, cx| {
+                    if !cx.has_active_drag()
+                        && !win.has_active_dialog(cx)
+                        && !win.context_stack().iter().any(|c| c.contains("PopupMenu"))
+                    {
+                        w.clear_tab_marks(group, cx);
+                    }
+                }))
+            })
             .relative()
             .h_8()
             .w_full()
@@ -842,7 +853,7 @@ impl Workspace {
                         let owner = owner.clone();
                         move |menu, _, cx| {
                             let Some(owner) = owner.upgrade() else { return menu };
-                            owner.update(cx, |w, cx| w.pane_recipient_menu(group, menu, cx))
+                            owner.update(cx, |w, cx| w.pane_context_menu(group, menu, cx))
                         }
                     }),
             )
@@ -892,6 +903,7 @@ impl Workspace {
                         })
                         .child(self.tab_text(id, self.display_name(id, cx), win, cx))
                         .tooltip(Self::tab_hint(id, cx))
+                        .map(|tab| self.draggable_tab_title(tab, group, id, room, cx))
                         .context_menu({
                             let owner = cx.weak_entity();
                             move |menu, win, cx| {
@@ -1245,6 +1257,7 @@ impl Workspace {
                 div()
                     .id(("pane", group))
                     .test_support()
+                    .map(|pane| self.server_drop_target(pane, id, cx))
                     .when(
                         !slot.terminal_tab
                             && slot.attempt.is_none()
@@ -1301,6 +1314,9 @@ impl Workspace {
                             })
                             .when(slot.pane.read(cx).is_search(), |body| {
                                 body.key_context(SEARCH_CONTEXT)
+                            })
+                            .when(slot.attempt.is_some() || slot.resume.is_some(), |body| {
+                                body.key_context(OFFLINE_TAB_CONTEXT)
                             })
                             .map(|body| self.file_drop_target(body, id, false, cx))
                             .when(slot.privilege_marker(cx).is_some(), |d| {

@@ -11,6 +11,7 @@ use connections::Launch;
 
 #[derive(Default)]
 pub(in crate::remote::profiles) struct ServerContext {
+    pub(in crate::remote::profiles) double_click_selection: Option<selection::DoubleClickSelection>,
     pub(super) insertion: Option<(Target, sidebar_tree::DropPosition)>,
     pub(super) pending_rename: Option<Task<()>>,
     pub(super) rename: Option<rename::Rename>,
@@ -83,11 +84,12 @@ impl Manager {
         if !mods.alt || mods.shift {
             return false;
         }
-        let group = match self.visible_target(cx) {
-            _ if self.store.read(cx).mark_count() > 0 => None,
-            Some(Target::Group(path)) => Some(path),
-            Some(Target::Profile(_)) => None,
-            _ => return false,
+        let target = if self.store.read(cx).mark_count() > 0 {
+            Target::Selection
+        } else if let Some(target) = self.visible_target(cx) {
+            target
+        } else {
+            return false;
         };
         let launch = match (mods.control || mods.platform, e.keystroke.key.as_str()) {
             (true, "t") => Launch::Tabs,
@@ -95,16 +97,19 @@ impl Manager {
             (true, "w") => Launch::Window,
             (true, "g") => Launch::Group,
             (false, "x") => Launch::Files,
-            (false, "b") if group.is_some() || !self.store.read(cx).checked_groups.is_empty() => {
+            (false, "b")
+                if matches!(target, Target::Group(_))
+                    || !self.store.read(cx).checked_groups.is_empty() =>
+            {
                 Launch::Folder
             }
             (true, "e") if Self::desktop_shortcuts_supported() => {
-                self.create_shortcuts(group.as_deref(), win, cx);
+                self.create_shortcuts(&target, win, cx);
                 return true;
             }
             _ => return false,
         };
-        self.launch_selection(launch, group.as_deref(), win, cx);
+        self.launch_selection(launch, &target, win, cx);
         true
     }
 
@@ -112,21 +117,9 @@ impl Manager {
         self.server_context.clipboard.is_some()
     }
 
-    fn select_context_target(&mut self, id: u64, cx: &mut Context<Self>) {
-        if !self.store.read(cx).checked.contains(&id) {
-            self.store.update(cx, |store, cx| {
-                store.checked = [id].into();
-                store.checked_groups.clear();
-                cx.notify();
-            });
-        }
-        self.point_to(id, cx);
-        cx.notify();
-    }
-
     pub(super) fn start_context_selection(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.select_context_target(id, cx);
         self.server_context.drag = Some((id, id));
+        cx.notify();
     }
 
     pub(super) fn extend_context_selection(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -144,6 +137,7 @@ impl Manager {
             return;
         };
         self.server_context.drag = Some((start, id));
+        self.point_to(start, cx);
         self.store.update(cx, |s, cx| {
             s.checked = rows[a.min(b)..=a.max(b)].iter().copied().collect();
             s.checked_groups.clear();
@@ -202,18 +196,19 @@ impl Manager {
         let Some(entity) = owner.upgrade() else {
             return menu;
         };
-        if !entity.read(cx).store.read(cx).checked.contains(&id) {
-            entity.update(cx, |m, cx| m.select_context_target(id, cx));
-        }
         let m = entity.read(cx);
         let store = m.store.read(cx);
         let Some(profile) = store.data.profile(id) else {
             return menu;
         };
         let busy = store.busy || store.path.is_none();
-        let count = store.checked.len();
+        // A context click outside the selection addresses just that profile.
+        // Keep the marks and the range anchor intact, even when the menu closes.
+        let unmarked = (!store.checked.contains(&id)).then_some(id);
+        let target = move || unmarked.map_or(Target::Selection, Target::Profile);
+        let profiles = m.launch_profiles(unmarked, store);
+        let count = profiles.len();
         let single = count == 1;
-        let profiles = m.launch_profiles(None, store);
         let group = profile.group.clone();
         let edit = !profile.unavailable();
         let ssh = profile.storage.is_none();
@@ -254,15 +249,17 @@ impl Manager {
                     .any(|p| launch.mode(p, &store.data).is_some())
                 {
                     menu = menu.item(action(owner, key, move |m, win, cx| {
-                        m.launch_selection(launch, None, win, cx)
+                        m.launch_selection(launch, &target(), win, cx)
                     }));
                 }
             }
         }
         menu = menu.separator();
-        menu = menu.item(action(owner, "server.actions.copy_path", |m, _, cx| {
-            m.copy_path(cx)
-        }));
+        menu = menu.item(action(
+            owner,
+            "server.actions.copy_path",
+            move |m, _, cx| m.copy_path(unmarked, cx),
+        ));
         if single && portable {
             menu = menu
                 .item(
@@ -295,22 +292,25 @@ impl Manager {
                 cx,
                 move |menu, _, cx| {
                     let mut menu = menu
-                        .item(action(&nested, "server.actions.cut", |m, _, cx| {
-                            m.copy_selection(true, cx)
+                        .item(action(&nested, "server.actions.cut", move |m, _, cx| {
+                            m.copy_selection(unmarked, true, cx)
                         }))
-                        .item(action(&nested, "server.actions.copy", |m, _, cx| {
-                            m.copy_selection(false, cx)
+                        .item(action(&nested, "server.actions.copy", move |m, _, cx| {
+                            m.copy_selection(unmarked, false, cx)
                         }));
                     if portable {
-                        menu = menu.item(action(&nested, "server.actions.export", |m, win, cx| {
-                            m.export_selection(None, win, cx)
-                        }));
+                        menu = menu.item(action(
+                            &nested,
+                            "server.actions.export",
+                            move |m, win, cx| m.export_selection(&target(), win, cx),
+                        ));
                     }
                     if edit && Self::desktop_shortcuts_supported() {
-                        menu =
-                            menu.item(action(&nested, "server.actions.shortcuts", |m, win, cx| {
-                                m.create_shortcuts(None, win, cx)
-                            }));
+                        menu = menu.item(action(
+                            &nested,
+                            "server.actions.shortcuts",
+                            move |m, win, cx| m.create_shortcuts(&target(), win, cx),
+                        ));
                     }
                     if reorder {
                         for (up, key) in [(true, "bookmarks.up"), (false, "bookmarks.down")] {
@@ -323,11 +323,9 @@ impl Manager {
                 },
             );
             if has_appearance {
-                menu = menu.item(action(
-                    owner,
-                    "server.actions.reset",
-                    Self::reset_selected_appearance,
-                ));
+                menu = menu.item(action(owner, "server.actions.reset", move |m, win, cx| {
+                    m.reset_selected_appearance(unmarked, win, cx)
+                }));
             }
         }
         menu = Self::tree_menu(menu, owner, win, cx);

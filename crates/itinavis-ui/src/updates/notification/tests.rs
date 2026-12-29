@@ -5,6 +5,37 @@ use super::{
 use gpui_kit::TestAppContext;
 
 #[gpui_kit::test]
+fn disabled_checks_allow_only_explicit_requests(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        super::set_automatic_checks(false, cx);
+        check_at_startup(None, cx);
+        super::check_from_menu(cx);
+        assert!(cx.try_global::<UpdateState>().is_none());
+    });
+    cx.run_until_parked();
+    cx.background_executor.advance_clock(super::CHECK_INTERVAL);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(cx.try_global::<UpdateState>().is_none());
+        check_now(cx);
+        assert!(matches!(
+            cx.global::<UpdateState>(),
+            UpdateState::Checking(_)
+        ));
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        set(UpdateState::Current, cx);
+        super::set_automatic_checks(true, cx);
+        super::scheduled_check(cx);
+        assert!(matches!(
+            cx.global::<UpdateState>(),
+            UpdateState::Checking(_)
+        ));
+    });
+}
+
+#[gpui_kit::test]
 fn startup_and_four_hour_ticks_never_interrupt_an_update(cx: &mut TestAppContext) {
     // The test executable is not a packaged installation. An automatic check
     // must finish as unsupported without contacting a production endpoint.

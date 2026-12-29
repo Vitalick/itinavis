@@ -168,19 +168,19 @@ impl Manager {
                         let mut menu = menu
                             .item(
                                 super::context::action(&owner, "server.actions.cut", |m, _, cx| {
-                                    m.copy_selection(true, cx)
+                                    m.copy_selection(None, true, cx)
                                 })
                                 .disabled(disabled),
                             )
                             .item(super::context::action(
                                 &owner,
                                 "server.actions.copy",
-                                |m, _, cx| m.copy_selection(false, cx),
+                                |m, _, cx| m.copy_selection(None, false, cx),
                             ))
                             .item(super::context::action(
                                 &owner,
                                 "server.actions.copy_path",
-                                |m, _, cx| m.copy_path(cx),
+                                |m, _, cx| m.copy_path(None, cx),
                             ));
                         if let Some(Target::Profile(id)) = target {
                             menu = menu.item(
@@ -406,27 +406,8 @@ impl Manager {
             .child(div().flex_1())
             .when(matches!(filter, Filter::All | Filter::Favorites), |d| {
                 d.child(
-                    Button::new("server.catalog.sort")
-                        .xsmall()
-                        .ghost()
-                        .map(|button| {
-                            if narrow {
-                                button.icon(if selected_order == TreeOrder::Alphabetic {
-                                    assets::IconName::ArrowDownAZ
-                                } else {
-                                    assets::IconName::ListOrdered
-                                })
-                            } else {
-                                button.label(label(order_label(selected_order)))
-                            }
-                        })
-                        .dropdown_caret(!narrow)
-                        .tooltip(format!(
-                            "{} · {}",
-                            label("server.catalog.sort"),
-                            label(order_label(selected_order))
-                        ))
-                        .accessibility_label(label("server.catalog.sort"))
+                    selected_order
+                        .button("server.catalog.sort", order_label(selected_order), narrow)
                         .dropdown_menu(move |mut menu, _, _| {
                             for sorted in
                                 [TreeOrder::Alphabetic, TreeOrder::Logical, TreeOrder::Manual]
@@ -503,7 +484,7 @@ impl Manager {
                     .disabled(store.busy || marked == total)
                     .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
                 Button::new("server-clear-selection")
-                    .disabled(store.mark_count() == 0)
+                    .disabled(count == 0 && self.visible_target(cx).is_none())
                     .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
                 compact_selection,
             ));

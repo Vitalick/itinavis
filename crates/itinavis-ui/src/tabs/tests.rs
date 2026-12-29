@@ -1013,7 +1013,8 @@ async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut Test
     });
     cx.update(|cx| {
         reopened.update(cx, |w, cx| {
-            w.settings.startup.dual = true;
+            w.settings
+                .select_opening(Some(crate::startup::FolderMode::Pair));
             w.settings.save().unwrap();
             w.save_layout(cx);
         })

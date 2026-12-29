@@ -75,6 +75,18 @@ fn main() {
         eprintln!("Itinavis [--portable | --workspace DIR] [--server ID | [--] FOLDER]\n{error}");
         std::process::exit(2)
     });
+    let instance = if restart.is_some() {
+        None
+    } else {
+        match startup::Instance::launch(&path) {
+            Ok(Some(instance)) => Some(instance),
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("Itinavis: {error}");
+                std::process::exit(2);
+            }
+        }
+    };
     application().with_assets(icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
         icons::init(cx);
@@ -86,6 +98,7 @@ fn main() {
         .detach();
         startup::after_unlock(cx, move |gate, cx| {
             let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
+            terminal::ssh_log::start_cleanup(cx);
             itinavis_plugins::registry();
             bind_keys(cx);
             let (bounds, display_id) = restart
@@ -108,6 +121,10 @@ fn main() {
                 if let Some(error) = initial_error {
                     workspace.update(cx, |w, _| w.settings_error = Some(error));
                 }
+                updates::set_automatic_checks(
+                    workspace.read(cx).settings.automatic_update_checks,
+                    cx,
+                );
                 updates::check_at_startup(expected_update, cx);
                 let closing = workspace.downgrade();
                 window.on_window_should_close(cx, move |win, cx| {
@@ -124,11 +141,15 @@ fn main() {
                     if let Some(ack) = acknowledge {
                         let _ = owner.update(cx, |w, cx| {
                             w.resume_admin_open(win, cx);
-                            if ack.ready().is_err() {
+                            if ack.ready().is_err() || startup::Instance::after_restart(cx).is_err()
+                            {
                                 cx.quit();
                             }
                         });
                         return;
+                    }
+                    if let Some(instance) = instance {
+                        instance.listen(cx);
                     }
                     let _ = owner.update(cx, |w, cx| w.startup(win, cx));
                 });

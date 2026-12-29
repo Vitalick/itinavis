@@ -214,10 +214,9 @@ impl Workspace {
                                 w.settings.ask_at_start = false;
                                 w.settings.startup_profile = None;
                                 w.settings.startup_folders.mode = startup::FolderMode::Current;
-                                w.settings.restore_layout = purpose != Purpose::Startup;
-                            }
-                            if purpose != Purpose::Startup {
-                                w.layout_startup = choices;
+                                if purpose != Purpose::Startup {
+                                    w.settings.restore_layout = true;
+                                }
                             }
                             w.settings.configured = true;
                             w.save_settings(cx);

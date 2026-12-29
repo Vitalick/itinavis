@@ -92,7 +92,10 @@ Your browser opens [Vitalick/itinavis](https://github.com/Vitalick/itinavis). Th
 
 ### Update Itinavis
 
-Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup and every four hours while the app stays open. Background checks pause while you confirm or download an update. After restarting, choose **Dismiss** on the update result to resume checks.
+Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. By default, Itinavis checks for stable releases at startup and every four hours. Checks pause during confirmation, download and while the installation result is visible. **Dismiss** closes the message without starting a check.
+
+1. For manual checks only, open **All settings… > General**, clear **Automatically check for updates** and click **Apply**.
+2. Choose **Check for updates** from the menu. **About Itinavis** opens without contacting either source. Click **Check for updates** in the dialog to see progress. The setting survives a restart.
 
 [↑ Tasks](#tasks)
 
@@ -490,8 +493,20 @@ Use a spare shell with no work in progress.
 
 1. Run `echo final-output` and then `exit 0`. Check that the last output and **Shell exited normally · Exit code 0** remain in the tab.
 2. In another terminal run `exit 7`. Check for **Shell exited with an error · Exit code 7**. If the shell was stopped by a signal, the terminal shows the signal name when available.
-3. If an SSH connection drops, look below the last output for a timeout or server message. When the server supplies no details, the message identifies the closed channel or connection and the missing information.
+3. If SSH stops responding, leave the tab open. By default Itinavis probes an idle connection every 30 seconds and allows six unanswered probes. A reply clears the counter and the same shell continues. If the connection ends, check the reason under the last output. The message distinguishes a closed channel, a server disconnect, a network error, a timeout and a plugin failure. If the cause is unknown, check the last event.
 4. In a connected SSH tab using a saved profile, press **Ctrl+D** at an empty shell prompt. Wait for the session to end and for **Press Enter to reconnect.** Press **Enter** in the terminal. Check that the shell prompt returns in the same tab. Verify the host key and sign in again if asked. A one-time connection opens the connection dialog.
+
+**Save an SSH disconnect report**
+
+1. After an unexpected disconnect, click **Details** in the tab to check the last reply, missed probes and any recovery. **View log** highlights the disconnect. To save the preceding 10 minutes of SSH events, click **Save log…** under the disconnect message, check the preview and choose a file. Terminal recording can stay off.
+2. After reconnecting or restarting, open **Help > Diagnostic report** and select an entry under **Recent SSH disconnects**. **Open logs folder** reveals the file. **Compare recent disconnects** puts multiple sessions on a single UTC timeline.
+3. Check the anonymous session numbers and error codes, then click **Save report…** and choose a file. Open it to verify the preview. Commands, output, credentials, addresses, paths and free-form error messages are excluded. Nothing is sent automatically.
+
+An active connection keeps at most 48 events from the last 10 minutes in memory. Itinavis saves a log only after an unexpected disconnect and adds the reconnection result. It removes logs after 24 hours, or sooner if they exceed 64 files or 512 KiB in total, oldest first. Copies you export remain yours. Reconnecting keeps the previous text in scrollback without resending commands.
+
+![SSH report preview with a highlighted timeout and a successful reconnection](images/ssh-log-en.png)
+
+*In this example, the server profile allows two missed replies. The next line shows when the new connection succeeded.*
 
 [↑ Tasks](#tasks)
 
@@ -563,7 +578,13 @@ With **All panes** selected, enter extensions such as `png, jpg, jpeg` and click
 
 ### Choose the startup folder
 
-Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. A folder passed on the command line overrides the first folder. Existing profiles keep their settings.
+Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. On the first launch, a folder passed on the command line overrides the first folder. Existing profiles keep their settings.
+
+1. Leave a window open and launch Itinavis again from the system menu or shortcut with the same profile. This works like **File > New window** (**Ctrl+Alt+N**, **⌘N** on macOS).
+2. Check that one empty window opens and your original tabs and connections stay in place. Passing a folder opens that folder in a new window. A server shortcut opens the requested server in the running application.
+3. Use a different `--workspace` directory to run a separate profile with its own windows and startup settings.
+
+On Windows, if Itinavis is running as administrator, launch it with the same privileges to open a specific folder or server. A regular launch can still open an empty window.
 
 Window size, position, display and maximized or full-screen state are remembered independently of workspace restoration. If that display is disconnected, the window opens within the working area of an available display.
 
@@ -696,9 +717,17 @@ In the tab context menu, **Open** groups new tabs and connections. **Move** send
 
 **Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
 
+Only one pane can have selected tabs. Select tabs in another pane, click inside a terminal or file list, or use the keyboard to resume work there. The tab selection clears. Each pane keeps its active tab, and marked files and command recipients stay selected.
+
 Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, right-click a selected tab and choose **Clear tab selection**. The same menu lets you group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
 
 Click the **×** on a selected tab, middle-click it or choose **Close selected tabs** to review and close the selection in one step. Pinned tabs, locked terminals and tabs with a rename in progress stay open. Closing a tab outside the selection affects only that tab.
+
+To close an entire pane, even when another pane is active, first unpin its tabs, unlock its terminals and finish any renames.
+
+1. Right-click the numbered handle to the left of the tabs and choose **Close pane**.
+2. If the pane contains several tabs, review the full list and confirm once. **Cancel** keeps all tabs open.
+3. Check that only the chosen pane closed. Closing the last pane leaves an empty window.
 
 Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or right-click **+** to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
@@ -715,9 +744,9 @@ To give a pane its own window, start with at least two panes. Select the tab you
 
 To move a whole pane between windows, start with a folder tab and a connected terminal in the same pane.
 
-1. Place two Itinavis windows side by side. **Ctrl+Alt+N** opens an empty window.
+1. Choose **File > New window** (**Ctrl+Alt+N**, **⌘N** on macOS) or launch Itinavis again with the same profile. Place the empty window beside the first one.
 2. Drag the numbered handle into the other window. Check the highlighted area. Drop at an edge to split the destination, in the center to swap panes, or anywhere in the empty workspace to fill it. Press **Esc** before releasing to leave both windows unchanged.
-3. Check the tab order and the active tab. In the terminal, enter a command and check that the existing session responds.
+3. Drag the pane back by its number. Check the tab order and the active tab. In the terminal, enter a command and check that the existing session responds without a new login.
 
 [↑ Tasks](#tasks)
 
@@ -773,6 +802,10 @@ Swap two panes while keeping the tabs in each pane in order. Start with several 
 [↑ Tasks](#tasks)
 
 ### Move tabs between windows
+
+If you already have two windows, drag one tab or several selected tabs by a title. Drop anywhere in an empty workspace. To move them back, drag the same title to the original pane. With **Hide a single tab** enabled, drag the title next to the pane number. Check that the tabs keep their order and the terminal still shows its earlier output.
+
+To create a window as you drag, follow these steps.
 
 1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
 2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. A terminal shows its current screen, including when you drag its entire pane. Locked sessions show the lock screen. Move back into the original window to dismiss the preview, or press **Esc** to cancel.
@@ -833,6 +866,11 @@ On Linux and macOS, with no saved preference, Itinavis uses the executable name 
 
 ### Restore a workspace
 
+1. In **Settings > Startup > Open at startup**, select **Continue where I left off** and click **OK**. The hint tells you whether previous tabs will reopen. Changing the default view in **Window > Startup** keeps restoration enabled.
+2. Open several SSH terminals from saved server profiles in two panes. Select a tab in each pane, then quit and restart Itinavis. Check that the tabs return in the same order with both selections intact, even if a session ended before you quit.
+3. Close a few tabs and any extra empty window. Restart to check that only the remaining tabs reopen. If you close all tabs before quitting, the next launch restores a single empty window.
+4. To start with folders instead, choose **Two folders side by side**, set both paths and click **OK**. On the next launch, you should see those folders with no previous tabs.
+
 Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
 On a restored server tab, choose **Connect** to reopen that tab using its saved profile and mode. An SFTP tab also keeps its last folder. Use **Review settings** if the profile is missing or needs changes. Other tabs stay offline.
@@ -872,12 +910,12 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Control | Action |
 | --- | --- |
 | Ctrl+T / Ctrl+W (macOS **⌘T / ⌘W**) | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab goes to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
-| Ctrl+Tab / Ctrl+Shift+Tab | In files, go to the next or previous tab. From a terminal on Windows or Linux, start with Ctrl+Shift+Tab. Keep Ctrl down and press Tab again to continue across file and terminal tabs. If you started in a terminal, keeping Shift down also moves forward. Release Ctrl to finish. |
+| Ctrl+Tab / Ctrl+Shift+Tab | In files and offline terminals, Ctrl+Tab switches to the next tab and Ctrl+Shift+Tab to the previous one. This also works during sign-in and after a disconnect. From a running terminal on Windows or Linux, start with Ctrl+Shift+Tab. Keep Ctrl down and press Tab to continue. If you started in a running terminal, keeping Shift down also moves forward. Release Ctrl to finish. |
 | ⌘Tab (Mac) | Switch tabs if macOS passes the shortcut to Itinavis. Use Ctrl+Tab if macOS switches apps. You can also click a tab. |
 | Ctrl+C / Ctrl+V | In a file list, copy the marked items or the current item and paste into the open folder. On macOS use Cmd+C and Cmd+V. |
 | Ctrl+Alt+T (macOS **⇧⌘T**) | Reopen the last closed local folder. |
 | Ctrl+Shift+T / Ctrl+Shift+W (macOS **⌥⌘T / ⇧⌘W**) | Split or close a pane. **Settings > Tabs and shortcuts** can swap these shortcuts with the tab shortcuts. **Reopen closed folder** keeps its shortcut. |
-| Tab / Shift+Tab | Focus the next pane from a file list with Tab or from a terminal with Shift+Tab. |
+| Tab / Shift+Tab | In a terminal, press Shift+Tab to reach the next pane. Keep Shift down and press Tab again to cycle through all panes, including file lists. Release Shift to finish. In a file list, Tab switches panes and Shift+Tab moves to the previous control. In a terminal, Tab goes to the running program. |
 | Ctrl+U | Swap the active pane with its neighbor. |
 | Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |
@@ -1267,7 +1305,13 @@ Click a server to select it. Double-click its name or press **Enter** to open an
 
 The double-click setting leaves the buttons in the same order. If only one connection method is available, only that button appears. Storage-only profiles show the folder.
 
-Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
+**Open servers in a specific pane**
+
+1. Open two panes. In **Server list**, set **Double-click** to **SFTP files** for one server and **SSH terminal** for another. A profile set to **Use defaults** follows **Manage > Double-click**.
+2. Select both servers and drag either row onto the other pane. Check that it gains one tab per server in list order, even if it was inactive. The server list keeps its order.
+3. To open files or terminals for the whole selection, drag the folder or terminal icon on a selected row or above the list. The middle **Both** button works by click only. If any selected row would open both tabs, dragging the rows to a pane opens nothing. Double-click to use both channels.
+
+Click a server to select only that row, even if it was part of a larger selection. The count reads **Selected · 1** even with checkboxes hidden. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Double-click a selected server to open the selection in list order using each profile’s launch mode. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
 
 [↑ Tasks](#tasks)
 
@@ -1285,7 +1329,7 @@ Both lists have four buttons to the left of the gear in the header. The plus cre
 
 The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the lightning bolt to the left of the scissors opens **Quick connect** (`Alt+Q`). Use the arrow beside it for **Connect…** (`Alt+Shift+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
 
-1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
+1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-clicking leaves the selection and its count unchanged. On an unselected row the menu applies only to that server.
 2. The count above the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil next to the trash button opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
 3. To move or duplicate profiles, choose **Profiles and folders > Cut** or **Copy**. In the same list, right-click a folder or the empty area at the root and choose **Paste into this folder**. Check the destination. Copies get new IDs, and a number distinguishes duplicate names.
 4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
@@ -1535,7 +1579,8 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 1. In the saved command list, choose **New folder…** (Ctrl+Alt+F). To rename a command or folder, click its selected name again or press F2. Enter accepts the edit and Esc cancels it.
 2. Drag a command or folder and watch for the highlighted folder or insertion line. Dragging always moves the entry. For a copy, use **Copy** (Ctrl+C), select a folder and choose **Paste** (Ctrl+V). **Cut** (Ctrl+X) moves it when pasted.
-3. Open **Command actions > Order**. Choose **Manual** to arrange rows. Choose **Alphabetical** to reset the order and check the names in the folder. **Logical** puts number 2 before 10.
+3. Under the search field, click the current order next to **Show selection checkboxes**. A narrow sidebar shows an icon with a tooltip. Choose **By name**, **Logical** (2 before 10) or **Manual** to arrange rows yourself.
+4. Open **Command actions > Order** and check that the same mode is marked. The order of commands and folders survives a restart independently of the server list. Choose **Reset to alphabetical order** in either menu to clear the manual arrangement and check the names in each folder.
 
 [↑ Tasks](#tasks)
 
@@ -1575,7 +1620,7 @@ Scroll the list with the wheel, trackpad or scrollbar. The search field and butt
 
 ### Delete several saved commands
 
-1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
+1. With at least two entries in **Saved commands**, click one command. Check that the count reads **Selected · 1**. Ctrl-click another command to add it or Shift-click to select the visible range. Right-clicking keeps the selection. A single left click selects just that command. Use **Show selection checkboxes** to check individual commands or whole folders.
 2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear all** to start over.
 3. Check the count above the tree. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
 

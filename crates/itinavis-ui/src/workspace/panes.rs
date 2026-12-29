@@ -60,6 +60,7 @@ impl Workspace {
 
     pub(crate) fn activate(&mut self, id: PaneId, cx: &mut Context<Self>) {
         let group = self.group(id);
+        self.clear_tab_marks_except(Some(group), cx);
         if self.groups[&group].active != id {
             self.dismiss_preview();
             self.groups.get_mut(&group).unwrap().active = id;

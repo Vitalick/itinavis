@@ -204,7 +204,10 @@ impl Workspace {
                     let folder = pane.folder().host_folder();
                     let mut resume = Resume::capture(slot, cx);
                     if !named {
-                        if slot.attempt.is_some() && slot.resume.is_none() {
+                        // A retry overlays the previous session until login succeeds.
+                        // Keep its saved profile, never the transient login form.
+                        if slot.attempt.is_some() && slot.resume.is_none() && slot.session.is_none()
+                        {
                             continue;
                         }
                         match &mut resume {
@@ -318,8 +321,7 @@ impl Workspace {
         };
         SavedLayout {
             version: 1,
-            // A new startup preference must take precedence over this window on restart.
-            startup: self.layout_startup,
+            startup: self.settings.startup,
             layout,
             active,
             groups,
@@ -368,12 +370,32 @@ impl Workspace {
         Some(result)
     }
 
+    // A native window can close before the last reference to its workspace
+    // goes away. It must not be captured again or receive the desktop writer.
+    fn other_layout_windows(cx: &Context<Self>) -> std::vec::IntoIter<Entity<Self>> {
+        let mut windows = Self::other_workspaces(cx);
+        windows.retain(|window| !window.read(cx).layout_finished);
+        windows.into_iter()
+    }
+
+    // Closing windows in sequence preserves the desktop. Closing tabs in a
+    // remaining window starts a new snapshot of just the open windows.
+    pub(super) fn discard_closed_windows(&mut self, cx: &mut Context<Self>) {
+        if self.secondary_window {
+            let primary = Self::other_layout_windows(cx).find(|w| !w.read(cx).secondary_window);
+            if let Some(primary) = primary {
+                primary.update(cx, |w, _| w.closed_windows.clear());
+            }
+        } else {
+            self.closed_windows.clear();
+        }
+    }
+
     fn desktop_snapshot(&self, cx: &Context<Self>) -> SavedLayout {
         let mut saved = self.closed_windows.clone();
         saved.push(self.snapshot(cx));
         let primary = saved.remove(0);
-        let others = Self::other_workspaces(cx)
-            .into_iter()
+        let others = Self::other_layout_windows(cx)
             .filter(|w| w.read(cx).secondary_window)
             .map(|w| w.read(cx).snapshot(cx));
         primary.with_desktop_windows(saved.into_iter().chain(others))
@@ -382,7 +404,7 @@ impl Workspace {
     // Capture on move/resize even when tab restoration is disabled. Like
     // the desktop writer, a final close supersedes any queued disk write.
     pub(crate) fn schedule_placement_save(&mut self, cx: &mut Context<Self>) {
-        if self.secondary_window || !self.closed_windows.is_empty() {
+        if self.layout_finished || self.secondary_window || !self.closed_windows.is_empty() {
             return;
         }
         let wait = cx
@@ -412,6 +434,9 @@ impl Workspace {
     /// Keep a single writer after the first window closes. Retain its panes
     /// when the user then closes the rest of the desktop.
     pub(crate) fn finish_layout(&mut self, cx: &mut Context<Self>) {
+        if self.layout_finished {
+            return;
+        }
         self.pending_placement.take();
         // Closing the primary first promotes a different writer. Its window
         // must not replace the geometry belonging to the restored primary.
@@ -436,7 +461,7 @@ impl Workspace {
             // The last real tab can have moved out of the primary window.
             // Closing its destination first must not leave only a blank desktop.
             if !self.files.is_empty()
-                && let Some(main) = Self::other_workspaces(cx).into_iter().find(|other| {
+                && let Some(main) = Self::other_layout_windows(cx).find(|other| {
                     let w = other.read(cx);
                     w.should_save_layout() && w.files.is_empty() && w.closed_windows.len() < 63
                 })
@@ -444,11 +469,8 @@ impl Workspace {
                 let saved = self.snapshot(cx);
                 main.update(cx, |w, _| w.closed_windows.push(saved));
             }
-            return;
-        }
-        if let Some(next) = Self::other_workspaces(cx)
-            .into_iter()
-            .find(|other| other.read(cx).secondary_window)
+        } else if let Some(next) =
+            Self::other_layout_windows(cx).find(|other| other.read(cx).secondary_window)
         {
             let mut closed = std::mem::take(&mut self.closed_windows);
             if !self.files.is_empty() && self.should_save_layout() && closed.len() < 63 {
@@ -460,10 +482,12 @@ impl Workspace {
                 w.layout_writer = self.layout_writer.clone();
             });
         }
+        self.layout_finished = true;
     }
 
     fn should_save_layout(&self) -> bool {
-        !self.secondary_window
+        !self.layout_finished
+            && !self.secondary_window
             && self.settings.restore_layout
             // Startup skips the entire layout without its core file pane.
             // An empty recovery window must not replace the previous desktop.
@@ -474,14 +498,16 @@ impl Workspace {
     }
 
     pub(crate) fn schedule_layout_save(&mut self, cx: &mut Context<Self>) {
+        if self.layout_finished {
+            return;
+        }
         if self.secondary_window {
             // Defer until both workspace entities are available outside a tab transfer.
             let source = cx.weak_entity();
             cx.defer(move |cx| {
                 let _ = source.update(cx, |_, cx| {
-                    if let Some(main) = Self::other_workspaces(cx)
-                        .into_iter()
-                        .find(|w| !w.read(cx).secondary_window)
+                    if let Some(main) =
+                        Self::other_layout_windows(cx).find(|w| !w.read(cx).secondary_window)
                     {
                         main.update(cx, |owner, cx| owner.schedule_layout_save(cx));
                     }
@@ -552,9 +578,8 @@ impl Workspace {
         let Some(mut saved) = windows::read_layout() else {
             return false;
         };
-        if saved.startup != self.settings.startup {
-            return false;
-        }
+        // The default view can change independently of the startup preset.
+        // Existing tabs retain their own navigation and pane arrangement.
         if explicit {
             saved.use_launch_folder();
         }

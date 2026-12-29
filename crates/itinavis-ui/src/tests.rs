@@ -597,6 +597,7 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         let w = workspace.read(cx);
         assert_eq!(w.settings.startup.mode, WorkMode::Ssh);
         assert_eq!(super::Settings::read().startup, w.settings.startup);
+        assert!(super::Settings::read().restore_layout);
         assert_eq!(w.mode, WorkMode::Files);
         assert_eq!(w.active_pane(cx).navigation(), Navigation::Columns);
     });
@@ -614,7 +615,10 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         cx,
         &["ctrl-shift-p", "design-switch", "design-profile-0", "ok"],
     );
-    cx.update(|cx| assert_eq!(workspace.read(cx).settings.scheme, Scheme::Light));
+    cx.update(|cx| {
+        assert_eq!(workspace.read(cx).settings.scheme, Scheme::Light);
+        assert!(super::Settings::read().restore_layout);
+    });
     actions(
         cx,
         &[

@@ -1,5 +1,5 @@
 //! Desktop links carry only a workspace path and an opaque saved profile id.
-use super::Manager;
+use super::{Manager, Target};
 use gpui_kit::{AppContext, Context, Window};
 use std::{
     io,
@@ -88,12 +88,12 @@ impl Manager {
 
     pub(super) fn create_shortcuts(
         &mut self,
-        group: Option<&str>,
+        target: &Target,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let selected = self
-            .action_profiles(group, self.store.read(cx))
+            .action_profiles(target, self.store.read(cx))
             .into_iter()
             .filter(|p| !p.unavailable())
             .map(|p| (p.id, p.name.clone()))

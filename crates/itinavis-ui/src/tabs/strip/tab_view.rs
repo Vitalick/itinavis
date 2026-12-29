@@ -179,6 +179,48 @@ impl Workspace {
             .bg(cx.theme().primary)
     }
 
+    pub(super) fn draggable_tab_title<E: StatefulInteractiveElement>(
+        &self,
+        tab: E,
+        group: PaneId,
+        id: TabId,
+        width: Pixels,
+        cx: &Context<Self>,
+    ) -> E {
+        let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
+        let drag_owner = cx.weak_entity();
+        tab.on_drag(Drag::Tab(id), move |drag, offset, win, cx| {
+            let workspace = drag_owner.upgrade();
+            let w = workspace.as_ref().map(|w| w.read(cx));
+            let moving = w
+                .and_then(|w| w.groups.get(&group))
+                .map_or_else(|| vec![id], |g| g.moving(id));
+            let bounds = w
+                .and_then(|w| w.window_areas.tab_bounds(group, id))
+                .unwrap_or_else(|| {
+                    Bounds::new(
+                        win.mouse_position() - offset,
+                        size(width, win.rem_size() * 1.875),
+                    )
+                });
+            let press = w
+                .and_then(|w| w.groups.get(&group))
+                .and_then(|g| g.lifts.borrow().press_origin)
+                .filter(|(tab, _)| *tab == id)
+                .map_or(bounds.origin + offset, |(_, p)| p);
+            let preview = DragPreview::Tabs {
+                owner: drag_owner.clone(),
+                group,
+                grabbed: id,
+                bounds,
+                offset: press - bounds.origin,
+            };
+            cx.stop_propagation();
+            win.refresh();
+            Badge::start(preview, *drag, moving, stationary, win, cx)
+        })
+    }
+
     pub(super) fn render_tab(
         &self,
         group: PaneId,
@@ -205,7 +247,6 @@ impl Workspace {
         let compact = available_width < win.rem_size() * 10. + self.privilege_width(id, win, cx);
         // The hover outline gives way to the active tab's focus stripe.
         let outline = (lift / lift::HOVER_LIFT).min((1. - lift) / (1. - lift::HOVER_LIFT));
-        let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let privilege = slot.privilege_marker(cx);
         let badge = slot.tab_badge(cx);
@@ -418,6 +459,7 @@ impl Workspace {
             .on_click(cx.listener(move |w, e: &ClickEvent, win, cx| {
                 let modifiers = e.modifiers();
                 if modifiers.shift || modifiers.control || modifiers.platform {
+                    w.clear_tab_marks_except(Some(group), cx);
                     if let Some(data) = w.groups.get_mut(&group).filter(|g| g.tabs.contains(&id)) {
                         data.mark(id, modifiers);
                         cx.notify();
@@ -442,39 +484,7 @@ impl Workspace {
                 MouseButton::Middle,
                 cx.listener(move |w, _, win, cx| w.close_tab_selection(id, win, cx)),
             )
-            .on_drag(Drag::Tab(id), {
-                let drag_owner = owner.clone();
-                move |drag, offset, win, cx| {
-                    let workspace = drag_owner.upgrade();
-                    let w = workspace.as_ref().map(|w| w.read(cx));
-                    let moving = w
-                        .and_then(|w| w.groups.get(&group))
-                        .map_or_else(|| vec![id], |g| g.moving(id));
-                    let bounds = w
-                        .and_then(|w| w.window_areas.tab_bounds(group, id))
-                        .unwrap_or_else(|| {
-                            Bounds::new(
-                                win.mouse_position() - offset,
-                                size(width, win.rem_size() * 1.875),
-                            )
-                        });
-                    let press = w
-                        .and_then(|w| w.groups.get(&group))
-                        .and_then(|g| g.lifts.borrow().press_origin)
-                        .filter(|(tab, _)| *tab == id)
-                        .map_or(bounds.origin + offset, |(_, p)| p);
-                    let preview = DragPreview::Tabs {
-                        owner: drag_owner.clone(),
-                        group,
-                        grabbed: id,
-                        bounds,
-                        offset: press - bounds.origin,
-                    };
-                    cx.stop_propagation();
-                    win.refresh();
-                    Badge::start(preview, *drag, moving, stationary, win, cx)
-                }
-            })
+            .map(|tab| self.draggable_tab_title(tab, group, id, width, cx))
             .context_menu(move |menu, win, cx| {
                 let Some(owner) = owner.upgrade() else {
                     return menu;

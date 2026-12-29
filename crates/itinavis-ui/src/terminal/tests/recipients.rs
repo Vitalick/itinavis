@@ -665,27 +665,30 @@ async fn tab_menu_preserves_draft_and_paused_direct_input(cx: &mut TestAppContex
         win.click("direct", cx);
         win.press("h", cx);
         win.click("terminal-screen", cx);
+        assert!(tabs.workspace.read(cx).groups[&0].marked.is_empty());
+        // The next range starts at the active tab, not the previous recipient.
         win.click_with_modifiers(("tab", 1usize), Modifiers::shift(), cx);
+        assert_eq!(tabs.workspace.read(cx).groups[&0].marked, [0, 1].into());
     });
     assert_eq!(rx[0].try_recv().unwrap(), b"h");
     assert_eq!(rx[2].try_recv().unwrap(), b"h");
     tabs.assert_live(cx, &[]);
     tabs.send_here(cx, ("tab", 1));
     tabs.assert_live(cx, &[]);
-    tabs.assert_draft_targets(cx, &[1, 2]);
+    tabs.assert_draft_targets(cx, &[0, 1]);
     tabs.act(cx, |win, cx| {
         assert!(win.find("command-live").visible());
         assert!(win.try_find("command-caret").is_none());
         assert!(rx.iter().all(Receiver::is_empty));
         win.click("command-live", cx);
     });
-    tabs.assert_live(cx, &[1, 2]);
+    tabs.assert_live(cx, &[0, 1]);
     tabs.act(cx, |win, cx| {
         win.press("i", cx);
         win.press("escape", cx);
     });
+    assert_eq!(rx[0].try_recv().unwrap(), b"i");
     assert_eq!(rx[1].try_recv().unwrap(), b"i");
-    assert_eq!(rx[2].try_recv().unwrap(), b"i");
     assert!(rx.iter().all(Receiver::is_empty));
 }
 
@@ -1205,6 +1208,11 @@ async fn pane_and_marked_recipient_actions_use_distinct_scopes(cx: &mut TestAppC
     tabs.act(cx, |win, cx| {
         win.click_with_modifiers(("tab", 1usize), Modifiers::shift(), cx);
         win.click_with_modifiers(("tab", 2usize), Modifiers::shift(), cx);
+        let w = tabs.workspace.read(cx);
+        assert!(w.groups[&0].marked.is_empty());
+        assert_eq!(w.groups[&right].marked, [2].into());
+        win.click_with_modifiers(("tab", 1usize), Modifiers::shift(), cx);
+        assert!(tabs.workspace.read(cx).groups[&right].marked.is_empty());
     });
     tabs.assert_draft_targets(cx, &[2]);
     tabs.send_here(cx, ("tab", 1));

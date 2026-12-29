@@ -21,6 +21,7 @@ mod forward;
 #[path = "../../../sdk/native/sftp.rs"]
 mod sftp;
 
+mod keepalive;
 mod key_files;
 pub use key_files::write_key_file;
 mod login;
@@ -82,7 +83,7 @@ pub struct Connection {
     endpoint: (String, u16),
     login: String,
     verified_host: Option<String>,
-    disconnect: Arc<OnceLock<SessionEnd>>,
+    disconnect: Arc<keepalive::Monitor>,
     ssh: Arc<client::Handle<HostKey>>,
     runtime: Arc<tokio::runtime::Runtime>,
     via: Option<Arc<Self>>,
@@ -137,7 +138,7 @@ pub enum ConnectError {
 
 struct HostKey {
     verified_host: Arc<OnceLock<String>>,
-    disconnect: Arc<OnceLock<SessionEnd>>,
+    disconnect: Arc<keepalive::Monitor>,
     host: String,
     port: u16,
     path: PathBuf,
@@ -200,11 +201,38 @@ impl client::Handler for HostKey {
                 } else {
                     info.message
                 };
-                let _ = self.disconnect.set(SessionEnd::ServerDisconnected(message));
+                self.disconnect
+                    .record(itinavis_terminal::ConnectionEvent::ServerDisconnect(
+                        info.reason_code as u32,
+                    ));
+                let _ = self
+                    .disconnect
+                    .end
+                    .set(SessionEnd::ServerDisconnected(message));
                 Ok(())
             }
             client::DisconnectReason::Error(error) => {
-                let _ = self.disconnect.set(terminal::disconnect_reason(&error));
+                let reason = terminal::disconnect_reason(&error);
+                if self.disconnect.end.get().is_none() {
+                    use itinavis_terminal::ConnectionEvent;
+                    match &reason {
+                        SessionEnd::Network { code, .. } => {
+                            self.disconnect.record(ConnectionEvent::NetworkError(*code))
+                        }
+                        SessionEnd::TimedOut => {
+                            if let ConnectError::Io(e) | ConnectError::Ssh(russh::Error::IO(e)) =
+                                &error
+                                && let Some(code) = e.raw_os_error()
+                            {
+                                self.disconnect
+                                    .record(ConnectionEvent::NetworkError(Some(code)));
+                            }
+                            self.disconnect.record(ConnectionEvent::Timeout);
+                        }
+                        _ => {}
+                    }
+                    let _ = self.disconnect.end.set(reason);
+                }
                 Err(error)
             }
         }
@@ -374,7 +402,7 @@ impl Connection {
                 if let Some(tx) = &handler.events {
                     login::stage(tx, Stage::Handshake).await?;
                 }
-                client::connect_stream(config, stream, handler).await
+                client::connect_stream(config, handler.observe(stream), handler).await
             },
         )
     }
@@ -420,7 +448,8 @@ impl Connection {
                 if let Some(tx) = &handler.events {
                     login::stage(tx, Stage::Handshake).await?;
                 }
-                client::connect_stream(config, channel.into_stream(), handler).await
+                client::connect_stream(config, handler.observe(channel.into_stream()), handler)
+                    .await
             },
         )?;
         connection.via = Some(Arc::new(self.clone()));
@@ -605,14 +634,7 @@ impl Connection {
             accepted(&mut shell, "shell").await?;
             Ok(shell)
         })?;
-        Ok(Terminal::new(
-            self.runtime.clone(),
-            shell,
-            emulation,
-            self.via.clone(),
-            self.disconnect.clone(),
-            policy,
-        ))
+        Ok(Terminal::new(self.clone(), shell, emulation, policy))
     }
 
     #[cfg(test)]
@@ -665,7 +687,7 @@ where
     let endpoint = (host.clone(), options.port);
     let (forwarding, listeners) = forward::prepare(transport.forwards);
     let verified_host = Arc::new(OnceLock::new());
-    let disconnect = Arc::new(OnceLock::new());
+    let disconnect = Arc::new(keepalive::Monitor::new(transport));
     let handler = HostKey {
         verified_host: verified_host.clone(),
         disconnect: disconnect.clone(),
@@ -684,13 +706,9 @@ where
     );
     let setup = async {
         let mut config = client::Config {
-            keepalive_interval: transport.keepalive(),
             nodelay: transport.nodelay.unwrap_or(true),
             ..Default::default()
         };
-        if let Some(max) = transport.keepalive_max {
-            config.keepalive_max = usize::from(max);
-        }
         // Enabling flate2 in russh also makes pre-auth zlib available. Never
         // offer that algorithm, including when a profile inherits defaults.
         use russh::compression::{NONE, ZLIB_LEGACY};
@@ -717,6 +735,7 @@ where
             .await?;
         }
         let ssh = Arc::new(ssh);
+        disconnect.authenticated(&ssh);
         if let Some(listeners) = listeners {
             listeners
                 .start(&ssh, transport.forwards, guide.as_ref())

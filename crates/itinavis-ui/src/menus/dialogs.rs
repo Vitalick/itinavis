@@ -102,10 +102,12 @@ impl Workspace {
             };
             let body = cx.new(|cx| {
                 TextareaState::new(win, cx)
-                    .rows(14)
+                    .rows(if cmd == Item::Diagnostics { 5 } else { 14 })
                     .default_value(text.clone())
             });
-            win.open_dialog(cx, move |dialog, win, _| {
+            let diagnostics =
+                (cmd == Item::Diagnostics).then(terminal::ssh_log::recent_disconnects);
+            win.open_dialog(cx, move |dialog, win, cx| {
                 let report = text.clone();
                 dialog
                     .title(label(cmd.label()))
@@ -122,6 +124,7 @@ impl Workspace {
                                 cx.write_to_clipboard(ClipboardItem::new_string(report.clone()))
                             }),
                     )
+                    .children(diagnostics.as_ref().and_then(|render| render(cx)))
             });
             return;
         }

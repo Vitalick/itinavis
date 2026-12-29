@@ -40,6 +40,31 @@ async fn open_terminal_settings(
 }
 
 #[gpui_kit::test]
+async fn automatic_update_checks_apply_cancel_and_reset(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (window, workspace) = open_terminal_settings(cx, dir.path()).await;
+    cx.update_window(window, |_, win, cx| {
+        win.click("settings.general", cx);
+        win.render_frame(cx);
+        let id = "settings.automatic_update_checks";
+        assert_eq!(win.find(id).checked(), Some(true));
+        win.click(id, cx);
+        win.render_frame(cx);
+        assert!(workspace.read(cx).settings.automatic_update_checks);
+        win.click("apply", cx);
+        win.render_frame(cx);
+        assert!(!workspace.read(cx).settings.automatic_update_checks);
+        assert!(!Settings::read().automatic_update_checks);
+        win.click("reset-section", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find(id).checked(), Some(true));
+        win.press("escape", cx);
+        assert!(!Settings::read().automatic_update_checks);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn settings_search_highlights_encodings_and_text_controls(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let (window, _) = open_terminal_settings(cx, temp.path()).await;

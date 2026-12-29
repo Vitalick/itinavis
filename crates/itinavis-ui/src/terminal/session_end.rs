@@ -12,6 +12,12 @@ fn detail(text: &str) -> String {
         .to_owned()
 }
 
+pub(super) fn limit_message(missed: u32, limit: u8) -> String {
+    label("terminal.end.limit")
+        .replace("{missed}", &missed.to_string())
+        .replace("{limit}", &limit.to_string())
+}
+
 fn message(reason: Option<&SessionEnd>, local: bool, stream: Option<&str>) -> String {
     match reason {
         Some(SessionEnd::Exited(code)) => {
@@ -37,6 +43,13 @@ fn message(reason: Option<&SessionEnd>, local: bool, stream: Option<&str>) -> St
             format!("{} · {}", label("terminal.end.ssh_server"), detail(reason))
         }
         Some(SessionEnd::ConnectionClosed) => label("terminal.end.ssh_connection"),
+        Some(SessionEnd::PluginFailed(error)) => {
+            format!("{} · {}", label("terminal.end.plugin"), detail(error))
+        }
+        Some(SessionEnd::Network { message, .. }) => {
+            format!("{} · {}", label("terminal.end.network"), detail(message))
+        }
+        Some(SessionEnd::KeepaliveTimeout { missed, limit }) => limit_message(*missed, *limit),
         Some(SessionEnd::TimedOut) => {
             format!(
                 "{} · {}",
@@ -107,11 +120,19 @@ impl Shell {
     }
 
     pub(super) fn session_end_message(&self) -> String {
-        message(
+        let mut text = message(
             self.terminal.end_reason(),
             self.local.is_some(),
             self.stream_protocol(),
-        )
+        );
+        if matches!(
+            self.terminal.end_reason(),
+            None | Some(SessionEnd::ConnectionClosed)
+        ) && let Some(last) = self.ssh_log.last_event()
+        {
+            text.push_str(&format!(" · {last}"));
+        }
+        text
     }
 
     // Resizing the VT grid for a footer discards its bottom rows. Instead,
@@ -171,6 +192,19 @@ mod tests {
             label("terminal.end.ssh_connection")
         );
         assert!(shell(&SessionEnd::TimedOut).contains(&label("terminal.end.timeout")));
+        let expired = shell(&SessionEnd::KeepaliveTimeout {
+            missed: 3,
+            limit: 3,
+        });
+        assert_eq!(expired.matches('3').count(), 2);
+        assert!(
+            shell(&SessionEnd::PluginFailed("read".into())).contains(&label("terminal.end.plugin"))
+        );
+        let reset = shell(&SessionEnd::Network {
+            message: "reset".into(),
+            code: None,
+        });
+        assert!(reset.contains(&label("terminal.end.network")) && reset.contains("reset"));
         let text = shell(&SessionEnd::ServerDisconnected(
             "maintenance\r\n\x1b".into(),
         ));

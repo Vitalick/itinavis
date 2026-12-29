@@ -84,12 +84,23 @@ fn elevated() -> bool {
 }
 
 fn token_elevation() -> io::Result<bool> {
+    // SAFETY: GetCurrentProcess returns a borrowed pseudo handle.
+    process_elevation(unsafe { GetCurrentProcess() })
+}
+
+pub(crate) fn elevated_process(pid: u32) -> bool {
+    query_process(pid)
+        .and_then(|process| process_elevation(process.as_raw_handle()))
+        .unwrap_or(false)
+}
+
+fn process_elevation(process: windows_sys::Win32::Foundation::HANDLE) -> io::Result<bool> {
     let mut raw = null_mut();
     let mut elevation = TOKEN_ELEVATION::default();
     let mut len = 0;
-    // SAFETY: the pseudo handle is borrowed. Only the query token is owned.
+    // SAFETY: the process handle is borrowed. Only the query token is owned.
     unsafe {
-        check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw))?;
+        check(OpenProcessToken(process, TOKEN_QUERY, &mut raw))?;
         let token = OwnedHandle::from_raw_handle(raw);
         check(GetTokenInformation(
             token.as_raw_handle(),
@@ -186,18 +197,21 @@ fn accept(pipe: &File, pid: u32) -> io::Result<()> {
     }
 }
 
-fn verify_server(pipe: &File) -> io::Result<()> {
-    let mut pid = 0;
-    // SAFETY: non-owning process query against the connected pipe's server.
-    let handle = unsafe {
-        check(GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid))?;
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-    };
+fn query_process(pid: u32) -> io::Result<OwnedHandle> {
+    // SAFETY: this opens a non-inheritable process handle for queries only.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: OpenProcess returned an owned non-null process handle.
-    let process = unsafe { OwnedHandle::from_raw_handle(handle) };
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+}
+
+fn verify_server(pipe: &File) -> io::Result<()> {
+    let mut pid = 0;
+    // SAFETY: valid connected pipe and writable PID output.
+    unsafe { check(GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid))? };
+    let process = query_process(pid)?;
     let mut path = vec![0u16; 32768];
     let mut len = path.len() as u32;
     // SAFETY: the output buffer has exactly len UTF-16 code units.

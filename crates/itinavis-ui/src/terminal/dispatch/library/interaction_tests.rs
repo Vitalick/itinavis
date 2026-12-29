@@ -48,8 +48,41 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         win.render_frame(cx);
         let library = workspace.read(cx).command_library.clone().unwrap();
         assert!(win.try_find("snippet.check-all").is_none());
+        let count = |win: &mut gpui_kit::Window, n: usize| {
+            let expected =
+                itinavis::label("common.marked_count").replace("{count}", &n.to_string());
+            assert_eq!(win.find("snippet.count").label(), Some(expected.as_str()));
+        };
+        count(win, 0);
+        win.click("saved-command-Location", cx);
+        count(win, 1);
+        assert!(win.try_find("snippet.check-all").is_none());
+        win.click_with_modifiers(
+            "saved-command-Git/Status",
+            gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        count(win, 2);
+        win.right_click("saved-command-Git/History", cx);
+        count(win, 2);
+        win.press("escape", cx);
+        win.click("saved-command-Git/Status", cx);
+        count(win, 1);
+        assert_eq!(win.find("check-command-Git/Status").checked(), Some(true));
+        assert_eq!(win.find("check-command-Location").checked(), Some(false));
+        win.click("snippet.clear", cx);
+        count(win, 0);
+        win.click("snippet.check-mode", cx);
         let heading = win.find("library-heading").bounds();
         let gear = win.find("snippet.more").bounds();
+        let order = win.find("snippet.order").bounds();
+        let checks = win.find("snippet.check-mode").bounds();
+        assert!(order.top() >= win.find("snippet.search").bounds().bottom());
+        assert_eq!(order.center().y, checks.center().y);
+        assert!(order.right() <= checks.left() && checks.right() <= heading.right());
         for id in [
             "snippet.new",
             "snippet.new-folder",
@@ -175,8 +208,8 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         win.click("cancel", cx);
         win.render_frame(cx);
         assert_eq!(library.read(cx).saved.len(), 4);
-        win.click("saved-command-Git/Status", cx);
-        win.click("saved-command-Git/Status", cx);
+        win.click("check-command-Git/Status", cx);
+        win.click("check-command-Git/Status", cx);
         win.press("delete", cx);
         win.render_frame(cx);
         assert!(win.has_active_dialog(cx));
@@ -748,13 +781,30 @@ async fn command_tree_drag_rename_clipboard_and_properties(cx: &mut TestAppConte
             win.find("snippet.clear").bounds().right() <= win.find("snippet.cut").bounds().left()
         );
     });
+    let order_action = |cx: &mut TestAppContext, current: &'static str, action: &'static str| {
+        act(cx, window, |win, cx| win.click("snippet.order", cx));
+        act(cx, window, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let checked = menu.find_by_label(&itinavis::label(current));
+            assert_eq!(checked.checked(), Some(true));
+            let item = menu.find_by_label(&itinavis::label(action));
+            menu.click(item.path().last().unwrap().clone(), cx);
+        });
+    };
+    order_action(cx, "snippet.manual", "snippet.logical");
+    assert_eq!(load().tree.order, crate::sidebar_tree::TreeOrder::Logical);
     menu_action(cx, "snippet.order");
     wait(cx);
     act(cx, window, |win, cx| {
         let mut menu = win.within("submenu");
-        let item = menu.find_by_label(&itinavis::label("snippet.alphabetic"));
+        let checked = menu.find_by_label(&itinavis::label("snippet.logical"));
+        assert_eq!(checked.checked(), Some(true));
+        let item = menu.find_by_label(&itinavis::label("snippet.manual"));
         menu.click(item.path().last().unwrap().clone(), cx);
     });
+    assert_eq!(load().tree.order, crate::sidebar_tree::TreeOrder::Manual);
+    assert!(!load().tree.manual.is_empty());
+    order_action(cx, "snippet.manual", "server.catalog.reset_order");
     assert_eq!(
         load().tree.order,
         crate::sidebar_tree::TreeOrder::Alphabetic

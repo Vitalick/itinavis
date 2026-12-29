@@ -307,7 +307,12 @@ impl Attempt {
                     .and_then(|s| s.attempt.as_ref())
                     .is_some_and(|a| a.entity_id() == entity)
                 {
-                    transfer::signal(w.settings.transfer.sound_disconnect);
+                    if let Some(shell) = w.files[&id].shell.clone() {
+                        shell.update(cx, |s, cx| {
+                            s.record_ssh_retry(terminal::ssh_log::Retry::Failed, cx)
+                        });
+                    }
+                    transfer::signal(owner.read(cx).settings.transfer.sound_disconnect);
                 }
             }
         });
@@ -695,6 +700,14 @@ impl Attempt {
                     .is_some_and(|a| a.entity_id() == entity)
             {
                 slot.attempt = None;
+                if self.replacing
+                    && self.problem.is_none()
+                    && let Some(shell) = &slot.shell
+                {
+                    shell.update(cx, |s, cx| {
+                        s.record_ssh_retry(terminal::ssh_log::Retry::Cancelled, cx)
+                    });
+                }
                 if !self.replacing {
                     if w.files.len() == 1 && !enabled(Plugin::Files) {
                         w.files.remove(&id);

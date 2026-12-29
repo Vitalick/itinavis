@@ -30,6 +30,7 @@ actions!(
         CopyFilesToClipboard,
         PasteFiles,
         NextPane,
+        ContinuePaneCycle,
         TogglePreview,
         ToggleHidden,
         QuitItinavis,
@@ -91,16 +92,28 @@ actions!(
 
 pub(crate) const WORKSPACE_CONTEXT: &str = "Workspace";
 pub(crate) const SEARCH_CONTEXT: &str = "SearchTab";
+pub(crate) const OFFLINE_TAB_CONTEXT: &str = "OfflineTab";
 
 pub(crate) fn bind_keys(cx: &mut App) {
+    Workspace::bind_tab_selection(cx);
     terminal::bind_input_keys(cx);
     menus::bind_context_menu(cx);
-    // Keep workspace navigation in a search tab, but leave editing and
-    // result navigation (including Enter, arrows and F3) to the search.
+    // Let a login form, disconnected shell or search field keep its own
+    // editing keys. Only tab switching is shared with the file list.
+    for context in [Some(SEARCH_CONTEXT), Some(OFFLINE_TAB_CONTEXT)] {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-tab", NextTab, context),
+            KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
+        ]);
+        if cx.platform_info().is_mac() {
+            cx.bind_keys([
+                KeyBinding::new("cmd-tab", NextTab, context),
+                KeyBinding::new("cmd-shift-tab", PreviousTab, context),
+            ]);
+        }
+    }
     let search = Some(SEARCH_CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("ctrl-tab", NextTab, search),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, search),
         KeyBinding::new("ctrl-t", NewTab, search),
         KeyBinding::new("ctrl-f", FindEntry, search),
         KeyBinding::new("alt-f7", FindFiles, search),
@@ -108,8 +121,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
     if cx.platform_info().is_mac() {
         cx.bind_keys([
             KeyBinding::new("cmd-t", NewTab, search),
-            KeyBinding::new("cmd-tab", NextTab, search),
-            KeyBinding::new("cmd-shift-tab", PreviousTab, search),
             KeyBinding::new("cmd-f", FindEntry, search),
         ]);
     }
@@ -169,6 +180,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-f2", RightDrive, context),
         KeyBinding::new("alt-d", ActiveDrive, context),
         KeyBinding::new("tab", NextPane, context),
+        KeyBinding::new("shift-tab", ContinuePaneCycle, context),
         KeyBinding::new("insert", Mark, context),
         KeyBinding::new("space", Measure, context),
         KeyBinding::new("alt-left", GoBack, context),

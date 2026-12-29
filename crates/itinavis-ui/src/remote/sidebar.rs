@@ -848,7 +848,17 @@ impl Workspace {
                             }
                             requests.push(req);
                         }
-                        Err(key) => failure = Some(key),
+                        Err(key) => {
+                            if exact.is_some()
+                                && let Some(shell) =
+                                    w.files.get(&anchor).and_then(|slot| slot.shell.as_ref())
+                            {
+                                shell.update(cx, |s, cx| {
+                                    s.record_ssh_retry(terminal::ssh_log::Retry::Failed, cx)
+                                });
+                            }
+                            failure = Some(key);
+                        }
                     }
                 }
                 if !requests.is_empty() {

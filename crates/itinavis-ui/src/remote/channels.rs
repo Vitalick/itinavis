@@ -778,6 +778,9 @@ impl Workspace {
         let owner = cx.entity();
         let focus = shell.read(cx).focus.clone();
         div()
+            .when(!shell.read(cx).running(), |d| {
+                d.key_context(crate::actions::OFFLINE_TAB_CONTEXT)
+            })
             .size_full()
             .flex()
             .flex_col()

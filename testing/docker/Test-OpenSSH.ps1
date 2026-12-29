@@ -168,6 +168,8 @@ kill -HUP "$pid"
         if ($LASTEXITCODE -ne 0) { throw 'The SSH terminal lost its final output or reported an incorrect exit reason.' }
         & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh-client --lib live::roundtrip -- --ignored --exact
         if ($LASTEXITCODE -ne 0) { throw 'SSH/SFTP plugin roundtrip failed.' }
+        & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh-client --lib live::keepalive::continuity -- --ignored --exact --nocapture
+        if ($LASTEXITCODE -ne 0) { throw 'SSH keepalive, recovery or disconnect diagnostics failed.' }
         if ($WithUI) {
             & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui remote::attempt::tests::live_ssh_channel_modes_and_folder -- --ignored --exact
             if ($LASTEXITCODE -ne 0) { throw 'The SSH channel and working folder test failed.' }

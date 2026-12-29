@@ -66,7 +66,7 @@ impl Terminal {
                 };
                 // Publish the cause before dropping the last output sender.
                 if let Some(reason) =
-                    reason.unwrap_or_else(|e| Some(SessionEnd::Failed(e.to_string())))
+                    reason.unwrap_or_else(|e| Some(SessionEnd::PluginFailed(e.to_string())))
                 {
                     let _ = result.set(reason);
                 }
@@ -113,5 +113,9 @@ impl Session for Terminal {
     }
     fn end_reason(&self) -> Option<&SessionEnd> {
         self.0.status.get()
+    }
+    fn connection_log(&self) -> Option<itinavis_terminal::ConnectionLog> {
+        let bytes = self.0.packet(&[wire::CONNECTION_LOG]).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 }

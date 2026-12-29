@@ -18,6 +18,7 @@ pub(crate) struct Workspace {
     pub(crate) closed: std::collections::VecDeque<tabs::ClosedTab>,
     pub(crate) recent: Vec<tabs::TabId>,
     pub(crate) ctrl_tab_cycle: Option<tabs::TabCycle>,
+    pub(crate) cycling_panes_from_terminal: bool,
     pub(crate) secondary_window: bool,
     pub(crate) window_areas: tabs::WindowAreas,
     pub(crate) restored: bool,
@@ -25,6 +26,7 @@ pub(crate) struct Workspace {
     pub(crate) pending_save: Option<Task<()>>,
     pub(crate) pending_placement: Option<Task<()>>,
     pub(crate) layout_writer: tabs::LayoutWriter,
+    pub(crate) layout_finished: bool,
     pub(crate) closed_windows: Vec<tabs::SavedLayout>,
     pub(crate) layout_epoch: usize,
     pub(crate) divider: Option<tabs::DividerDrag>,
@@ -35,7 +37,6 @@ pub(crate) struct Workspace {
     pub(crate) viewer: Arc<Viewer>,
     pub(crate) focus: FocusHandle,
     pub(crate) settings: Settings,
-    pub(crate) layout_startup: view::Environment,
     pub(crate) menus: menus::MenuState,
     pub(crate) activities: itinavis_files_ui::Activities,
     pub(crate) command_dispatch: Option<Entity<terminal::Dispatch>>,
@@ -105,6 +106,7 @@ impl Workspace {
             workspace.menus.cancel_alt();
             if !win.is_window_active() {
                 workspace.ctrl_tab_cycle = None;
+                workspace.cycling_panes_from_terminal = false;
                 if workspace.divider.take().is_some() {
                     cx.notify();
                 }
@@ -131,6 +133,7 @@ impl Workspace {
             closed: Default::default(),
             recent: vec![0],
             ctrl_tab_cycle: None,
+            cycling_panes_from_terminal: false,
             secondary_window,
             window_areas: Default::default(),
             restored: false,
@@ -138,6 +141,7 @@ impl Workspace {
             pending_save: None,
             pending_placement: None,
             layout_writer: Default::default(),
+            layout_finished: false,
             closed_windows: Vec::new(),
             layout_epoch: 0,
             divider: None,
@@ -148,7 +152,6 @@ impl Workspace {
             viewer: Arc::new(Viewer::default()),
             focus,
             mode: settings.startup.mode,
-            layout_startup: settings.startup,
             menus: Default::default(),
             activities: itinavis_files_ui::Activities::tabbed(),
             command_dispatch: None,

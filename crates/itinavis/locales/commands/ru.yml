@@ -59,7 +59,7 @@ snippet:
   expand_all: "Развернуть все папки"
   collapse_all: "Свернуть все папки"
   order: "Порядок"
-  alphabetic: "По алфавиту"
+  alphabetic: "По имени"
   logical: "Логический"
   manual: "Вручную"
   more: "Действия с командами"

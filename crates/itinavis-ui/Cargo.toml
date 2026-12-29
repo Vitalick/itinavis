@@ -36,7 +36,7 @@ gpui-kit.workspace = true
 fontdb = "0.24"
 swash = "0.2.10"
 image.workspace = true
-itinavis-config = { version = "0.7.1", path = "../itinavis-config" }
+itinavis-config = { version = "0.7.2", path = "../itinavis-config" }
 itinavis-cli = { path = "../itinavis-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -49,11 +49,11 @@ itinavis-rclone = { path = "../../internal_plugins/rclone" }
 itinavis-terminal = { path = "../../internal_plugins/terminal" }
 itinavis-local = { package = "itinavis-terminal-local", path = "../../internal_plugins/terminal-local" }
 sys-locale = "0.3"
-itinavis = { version = "0.7.1", path = "../itinavis" }
-itinavis-files = { version = "0.7.1", path = "../../internal_plugins/files" }
-itinavis-files-ui = { version = "0.7.1", path = "../../internal_plugins/files-ui" }
-itinavis-viewer = { version = "0.7.1", path = "../../internal_plugins/viewer" }
-itinavis-viewer-ui = { version = "0.7.1", path = "../../internal_plugins/viewer-ui" }
+itinavis = { version = "0.7.2", path = "../itinavis" }
+itinavis-files = { version = "0.7.2", path = "../../internal_plugins/files" }
+itinavis-files-ui = { version = "0.7.2", path = "../../internal_plugins/files-ui" }
+itinavis-viewer = { version = "0.7.2", path = "../../internal_plugins/viewer" }
+itinavis-viewer-ui = { version = "0.7.2", path = "../../internal_plugins/viewer-ui" }
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 async-process = "2"
@@ -65,7 +65,7 @@ raw-window-handle = "0.6"
 objc2 = "0.6.5"
 block2 = "0.6.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSFont", "NSFontManager", "NSFontPanel", "NSPanel", "objc2-core-foundation", "NSCell", "NSEvent", "NSGraphics", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSImage", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL", "NSGeometry", "NSObject", "NSUserDefaults", "NSPropertyList", "NSDictionary", "NSData", "NSError", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL", "NSGeometry", "NSObject", "NSUserDefaults", "NSPropertyList", "NSDictionary", "NSData", "NSError", "NSValue", "NSAppleEventManager", "objc2-core-services"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
@@ -74,6 +74,7 @@ x11rb = { version = "0.13", features = ["shape"] }
 raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
+uds_windows = "1.2"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 raw-window-handle = "0.6"
 windows-core = "0.62.2"
@@ -85,7 +86,7 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell_Common",
 ] }
-windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Security_Credentials", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Security_Credentials", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_IO", "Win32_Networking_WinSock", "Win32_System_Pipes", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_SystemInformation"] }
 windows-registry = "0.6"
 
 [dev-dependencies]

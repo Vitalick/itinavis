@@ -1032,6 +1032,45 @@ async fn plain_click_clears_marks_and_starts_the_next_range_at_the_clicked_tab(
 }
 
 #[gpui_kit::test]
+async fn leaving_a_tab_selection_clears_marks_but_keeps_each_active_tab(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 4).await;
+    let right = strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(3, 0, None, Placement::Right, win, cx);
+            let right = w.group(3);
+            w.move_tab(2, right, None, Placement::Center, win, cx);
+            w.select_tab(0, win, cx);
+            right
+        })
+    });
+    for action in ["body", "other", "key", "switch", "extend"] {
+        strip.frame(cx, 150, |win, cx| {
+            win.click(("tab", 0usize), cx);
+            win.click_with_modifiers(("tab", 1usize), gpui_kit::Modifiers::shift(), cx);
+            win.render_frame(cx);
+            assert_eq!(strip.workspace.read(cx).groups[&0].marked, [0, 1].into());
+            match action {
+                "body" => win.click(("body", 0usize), cx),
+                "other" => win.click(("tab", 2usize), cx),
+                "key" => win.press("down", cx),
+                "switch" => win.press("tab", cx),
+                _ => win.click_with_modifiers(("tab", 3usize), gpui_kit::Modifiers::shift(), cx),
+            }
+            win.render_frame(cx);
+            let w = strip.workspace.read(cx);
+            assert!(w.groups[&0].marked.is_empty(), "{action}");
+            assert_eq!(w.groups[&0].anchor, None);
+            assert_eq!(w.groups[&0].active, 0);
+            assert_eq!(w.groups[&right].active, 2);
+            assert_eq!(
+                w.groups[&right].marked.len(),
+                if action == "extend" { 2 } else { 0 }
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn keyboard_and_tab_list_navigation_also_reset_the_selection(cx: &mut TestAppContext) {
     let strip = Strip::new(cx, 4).await;
     for (use_list, expected) in [(false, 1), (true, 3)] {
@@ -1223,12 +1262,64 @@ async fn select_all_includes_hidden_tabs_and_cancel_keeps_them_selected(cx: &mut
 }
 
 #[gpui_kit::test]
+async fn grip_closes_the_clicked_pane_including_unmarked_tabs(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 4).await;
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(3, 0, None, Placement::Right, win, cx);
+            w.groups.get_mut(&0).unwrap().set_marks(&[0, 1], 0);
+            w.files.get_mut(&2).unwrap().pinned = true;
+        });
+    });
+    let close = |cx: &mut TestAppContext, group: usize| {
+        cx.run_until_parked();
+        strip.frame(cx, 150, |win, cx| win.right_click(("grip", group), cx));
+        cx.run_until_parked();
+        strip.frame(cx, 150, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let action = menu.find_by_label(&itinavis::label("pane.close"));
+            menu.click(action.path().last().unwrap().clone(), cx);
+        });
+        cx.run_until_parked();
+    };
+    close(cx, 0);
+    strip.frame(cx, 150, |win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        strip.workspace.update(cx, |w, cx| {
+            assert_eq!(w.active, 3);
+            assert_eq!(w.notice, Some(itinavis::label("pane.unpin_first")));
+            w.files.get_mut(&2).unwrap().pinned = false;
+            cx.notify();
+        });
+    });
+    for action in ["cancel", "ok"] {
+        close(cx, 0);
+        strip.frame(cx, 150, |win, cx| {
+            assert!(win.has_active_dialog(cx));
+            let w = strip.workspace.read(cx);
+            assert_eq!(w.groups[&0].tabs, [0, 1, 2]);
+            assert_eq!(w.active, 3);
+            win.click(action, cx);
+        });
+        cx.run_until_parked();
+    }
+    let remaining = cx.update(|cx| strip.workspace.read(cx).group(3));
+    assert_eq!(strip.order(cx, remaining), [3]);
+    close(cx, remaining);
+    strip.frame(cx, 150, |win, cx| {
+        assert!(strip.workspace.read(cx).files.is_empty());
+        assert!(win.find("empty-window").visible());
+    });
+}
+
+#[gpui_kit::test]
 async fn selected_tabs_close_together_by_cross_middle_button_or_menu(cx: &mut TestAppContext) {
-    for method in ["cross", "middle", "menu"] {
+    for method in ["cross", "middle", "menu", "shortcut"] {
         let strip = Strip::new(cx, 5).await;
         strip.frame(cx, 0, |win, cx| {
             strip.workspace.update(cx, |w, cx| {
                 w.files.get_mut(&2).unwrap().pinned = true;
+                w.settings.legacy_pane_keys = false;
                 w.groups.get_mut(&0).unwrap().set_marks(&[0, 1, 2], 0);
                 cx.notify();
             });
@@ -1242,6 +1333,7 @@ async fn selected_tabs_close_together_by_cross_middle_button_or_menu(cx: &mut Te
         assert_eq!(strip.order(cx, 0), [0, 1, 2, 3]);
         strip.frame(cx, 150, |win, cx| match method {
             "cross" => win.click(("tab-close", 1usize), cx),
+            "shortcut" => win.press("ctrl-w", cx),
             "middle" => {
                 let position = win.find(("tab", 1usize)).bounds().center();
                 win.simulate_mouse_move(position, cx);

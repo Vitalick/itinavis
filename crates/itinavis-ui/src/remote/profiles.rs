@@ -391,6 +391,7 @@ impl Manager {
         self.store.update(cx, |store, cx| {
             apply(&mut store.checked);
             store.prune_marks();
+            store.clear_empty_cursor();
             cx.notify();
         });
         cx.notify();

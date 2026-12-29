@@ -257,7 +257,7 @@ impl Workspace {
         let moving = self.groups[&self.group(id)].moving(id);
         moving
             .iter()
-            .all(|&t| self.can_detach(t, &[t], cx))
+            .all(|&t| self.can_detach(t, &moving, cx))
             .then_some(moving)
     }
 

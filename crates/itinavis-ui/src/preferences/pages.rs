@@ -527,6 +527,12 @@ impl Preferences {
                     |p, value| p.draft.appearance = value,
                     cx,
                 ),
+                self.check(
+                    "settings.automatic_update_checks",
+                    draft.automatic_update_checks,
+                    |p, enabled| p.draft.automatic_update_checks = enabled,
+                    cx,
+                ),
             ],
             Section::Plugins => Vec::new(),
             Section::Startup => {

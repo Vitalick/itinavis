@@ -112,11 +112,18 @@ impl Manager {
         });
     }
 
-    pub(super) fn reset_selected_appearance(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_selected_appearance(
+        &mut self,
+        single: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let s = self.store.read(cx);
         let mut next = s.data.clone();
         for p in &mut next.profiles {
-            if s.checked.contains(&p.id) && p.storage.is_none() {
+            if single.map_or_else(|| s.checked.contains(&p.id), |id| id == p.id)
+                && p.storage.is_none()
+            {
                 p.prefs.clear_appearance();
             }
         }
@@ -125,10 +132,13 @@ impl Manager {
         }
     }
 
-    fn clipboard_items(&self, cut: bool, cx: &App) -> Vec<Clipboard> {
+    fn clipboard_items(&self, single: Option<u64>, cut: bool, cx: &App) -> Vec<Clipboard> {
         let store = self.store.read(cx);
-        if store.mark_count() == 0 {
-            return match self.visible_target(cx) {
+        if single.is_some() || store.mark_count() == 0 {
+            return match single
+                .map(Target::Profile)
+                .or_else(|| self.visible_target(cx))
+            {
                 Some(Target::Group(path)) => vec![Clipboard::folder(&store.data, &path, cut)],
                 Some(Target::Profile(id)) => store
                     .data
@@ -176,10 +186,11 @@ impl Manager {
 
     pub(in crate::remote::profiles::tree) fn copy_selection(
         &mut self,
+        single: Option<u64>,
         cut: bool,
         cx: &mut Context<Self>,
     ) {
-        let items = self.clipboard_items(cut, cx);
+        let items = self.clipboard_items(single, cut, cx);
         if !items.is_empty() {
             self.server_context.clipboard = Some(items);
             cx.notify();
@@ -195,9 +206,13 @@ impl Manager {
         cx.notify();
     }
 
-    pub(in crate::remote::profiles::tree) fn copy_path(&self, cx: &mut Context<Self>) {
+    pub(in crate::remote::profiles::tree) fn copy_path(
+        &self,
+        single: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
         let mut paths = Vec::new();
-        for item in self.clipboard_items(false, cx) {
+        for item in self.clipboard_items(single, false, cx) {
             if let Some((folder, _)) = item.folder {
                 paths.push(folder);
             } else {
@@ -266,13 +281,13 @@ impl Manager {
 
     pub(super) fn export_selection(
         &mut self,
-        group: Option<&str>,
+        target: &Target,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let store = self.store.read(cx);
         let ids = self
-            .action_profiles(group, store)
+            .action_profiles(target, store)
             .iter()
             .map(|p| p.id)
             .collect();

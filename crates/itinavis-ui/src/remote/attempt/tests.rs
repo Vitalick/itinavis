@@ -91,6 +91,39 @@ fn live_ssh_channel_modes_and_folder() {
 }
 
 #[gpui_kit::test]
+async fn retry_overlay_keeps_the_disconnected_saved_session_on_restart(cx: &mut TestAppContext) {
+    use crate::{
+        remote::{Live, channels},
+        tabs::Resume,
+    };
+    let (_temp, window, workspace, attempt) = login_tab(cx).await;
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            let closed = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let mut session =
+                Live::for_test_connection("fixture", channels::terminal_location(), closed);
+            Arc::get_mut(&mut session).unwrap().profile = attempt.read(cx).profile();
+            let slot = w.files.get_mut(&w.active).unwrap();
+            slot.session = Some(session);
+            assert!(slot.attempt.is_some());
+            w.save_layout(cx);
+            assert!(w.restore_layout(false, win, cx));
+            let slot = &w.files[&w.active];
+            assert!(slot.attempt.is_none() && slot.session.is_none());
+            assert!(matches!(
+                slot.resume,
+                Some(Resume::Server {
+                    profile: Some(7),
+                    files: true,
+                    ..
+                })
+            ));
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn lost_session_reconnects_only_to_the_requested_pane(cx: &mut TestAppContext) {
     use crate::remote::{Live, channels};
     let (_temp, window, workspace, attempt) = login_tab(cx).await;
@@ -846,6 +879,76 @@ async fn shared_key_scope_survives_a_different_host_user_and_path(cx: &mut TestA
     cx.update(|cx| assert!(attempt.read(cx).question().is_some()));
     binding.forget_process().unwrap();
     assert!(binding.load().is_none());
+}
+
+#[gpui_kit::test]
+async fn login_prompt_uses_file_tab_shortcuts_without_submitting_input(cx: &mut TestAppContext) {
+    let (_temp, window, workspace, attempt) = login_tab(cx).await;
+    let (send, recv) = async_channel::bounded(1);
+    let (login, next, previous) = cx
+        .update_window(window, |_, win, cx| {
+            crate::bind_keys(cx);
+            let tabs = workspace.update(cx, |w, cx| {
+                let login = w.active;
+                let folder = w.active_pane(cx).folder().clone();
+                w.create_tab(login, Some(folder.clone()), win, cx);
+                let next = w.active;
+                w.create_tab(next, Some(folder), win, cx);
+                let previous = w.active;
+                w.select_tab(login, win, cx);
+                (login, next, previous)
+            });
+            attempt.update(cx, |a, cx| {
+                a.event(LoginEvent::Stage(Stage::Password), false, win, cx);
+                a.event(
+                    LoginEvent::Prompt(
+                        Prompt::Password {
+                            key_rejected: false,
+                            second_factor: false,
+                        },
+                        send,
+                    ),
+                    false,
+                    win,
+                    cx,
+                );
+            });
+            tabs
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for (key, expected) in [("ctrl-tab", next), ("ctrl-shift-tab", previous)] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(("ssh-answer", 0usize), cx);
+            if key == "ctrl-tab" {
+                win.input("abc", cx);
+            }
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(recv.is_empty());
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                assert_eq!(w.active, expected, "{key}");
+                w.select_tab(login, win, cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("ssh-answer", 0usize), cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let Answer::Secret(secret) = recv.try_recv().unwrap() else {
+        panic!("missing password")
+    };
+    assert_eq!(&**secret, "abc");
 }
 
 #[gpui_kit::test]
