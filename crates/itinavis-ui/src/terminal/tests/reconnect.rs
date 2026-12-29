@@ -132,6 +132,10 @@ async fn restart_keeps_saved_ssh_terminals_in_both_panes_after_disconnect(cx: &m
                 assert!(win.find(("snapshot-connect", group.active)).visible());
             }
         }
+        let next = w.groups[&0].tabs[1];
+        win.press("ctrl-tab", cx);
+        assert_eq!(restored.read(cx).active, next);
+        assert!(!restored.read(cx).connecting);
     })
     .unwrap();
 }

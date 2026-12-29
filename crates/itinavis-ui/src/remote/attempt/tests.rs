@@ -882,6 +882,76 @@ async fn shared_key_scope_survives_a_different_host_user_and_path(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn login_prompt_uses_file_tab_shortcuts_without_submitting_input(cx: &mut TestAppContext) {
+    let (_temp, window, workspace, attempt) = login_tab(cx).await;
+    let (send, recv) = async_channel::bounded(1);
+    let (login, next, previous) = cx
+        .update_window(window, |_, win, cx| {
+            crate::bind_keys(cx);
+            let tabs = workspace.update(cx, |w, cx| {
+                let login = w.active;
+                let folder = w.active_pane(cx).folder().clone();
+                w.create_tab(login, Some(folder.clone()), win, cx);
+                let next = w.active;
+                w.create_tab(next, Some(folder), win, cx);
+                let previous = w.active;
+                w.select_tab(login, win, cx);
+                (login, next, previous)
+            });
+            attempt.update(cx, |a, cx| {
+                a.event(LoginEvent::Stage(Stage::Password), false, win, cx);
+                a.event(
+                    LoginEvent::Prompt(
+                        Prompt::Password {
+                            key_rejected: false,
+                            second_factor: false,
+                        },
+                        send,
+                    ),
+                    false,
+                    win,
+                    cx,
+                );
+            });
+            tabs
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for (key, expected) in [("ctrl-tab", next), ("ctrl-shift-tab", previous)] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(("ssh-answer", 0usize), cx);
+            if key == "ctrl-tab" {
+                win.input("abc", cx);
+            }
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(recv.is_empty());
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                assert_eq!(w.active, expected, "{key}");
+                w.select_tab(login, win, cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("ssh-answer", 0usize), cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let Answer::Secret(secret) = recv.try_recv().unwrap() else {
+        panic!("missing password")
+    };
+    assert_eq!(&**secret, "abc");
+}
+
+#[gpui_kit::test]
 async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAppContext) {
     let (_temp, window, w, attempt) = login_tab(cx).await;
     let (send, recv) = async_channel::bounded(1);

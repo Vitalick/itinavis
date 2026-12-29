@@ -912,7 +912,7 @@ SSH 终端和 SFTP 文件使用独立的标签页。点击 **+** 可在按钮旁
 | 操作方式 | 功能 |
 | --- | --- |
 | Ctrl+T / Ctrl+W（macOS **⌘T / ⌘W**） | 在文件窗格中，用前者复制本地标签页，或在远程标签页中选择要打开的内容，用后者关闭标签页。焦点在终端时，Tab 键由 Shell 处理。此时可按 Ctrl+Shift+T 或点击加号按钮新建标签页，用鼠标中键单击标签页将其关闭。 |
-| Ctrl+Tab / Ctrl+Shift+Tab | 在文件列表中，切换到下一个或上一个标签页。在 Windows 或 Linux 的终端中，先按 Ctrl+Shift+Tab。按住 Ctrl 并反复按 Tab 即可在文件和终端标签页之间继续切换。如果从终端开始切换，按住 Shift 时也会向前切换。松开 Ctrl 结束切换。 |
+| Ctrl+Tab / Ctrl+Shift+Tab | 在文件列表或未连接的终端中，按 Ctrl+Tab 切换到下一个标签页，按 Ctrl+Shift+Tab 切换到上一个标签页。登录过程中和连接断开后也可以这样切换。在 Windows 或 Linux 正在运行的终端中，先按 Ctrl+Shift+Tab。按住 Ctrl 并反复按 Tab 继续切换。如果从正在运行的终端开始切换，按住 Shift 时也会向前切换。松开 Ctrl 结束切换。 |
 | ⌘Tab（Mac） | 如果 macOS 将此快捷键传给 Itinavis，即可用它切换标签页。如果 macOS 用它切换应用，请改用 Ctrl+Tab。也可以直接点击标签页。 |
 | Ctrl+C / Ctrl+V | 在文件列表中，复制已标记的项目或当前项目，然后粘贴到打开的文件夹中。在 macOS 上使用 Cmd+C 和 Cmd+V。 |
 | Ctrl+Alt+T（macOS **⇧⌘T**） | 重新打开上次关闭的本地文件夹。 |

@@ -29,7 +29,7 @@ menu:
 
   commands:
     add_command: "Add command"
-    terminal_tabs: "Switch tabs from a terminal"
+    terminal_tabs: "Switch tabs from a running terminal"
     terminal_pane: "Next pane from a terminal"
     extra_keys: "Other shortcuts"
     keys: "Keyboard shortcuts"

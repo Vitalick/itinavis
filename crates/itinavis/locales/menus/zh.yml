@@ -29,7 +29,7 @@ menu:
 
   commands:
     add_command: "添加命令"
-    terminal_tabs: "在终端中切换标签页"
+    terminal_tabs: "从运行中的终端切换标签页"
     terminal_pane: "从终端切换到下一窗格"
     extra_keys: "其他快捷键"
     keys: "键盘快捷键"

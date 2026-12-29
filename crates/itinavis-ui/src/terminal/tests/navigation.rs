@@ -68,6 +68,19 @@ async fn tab_cycle_continues_across_shell_and_files_until_control_up(cx: &mut Te
     assert_eq!(t.received.try_recv().unwrap(), b"\t");
     t.interact(cx, |win, cx| win.click(("tab", b), cx));
     cx.update(|cx| assert_eq!(owner.read(cx).active, b));
+
+    // The same focused shell must switch to file-tab shortcuts at EOF.
+    t.interact(cx, |win, cx| {
+        owner.update(cx, |w, cx| w.select_tab(shell, win, cx))
+    });
+    t._live.close();
+    cx.run_until_parked();
+    t.modifiers(cx, Default::default());
+    press(cx, "ctrl-tab", a);
+    press(cx, "ctrl-shift-tab", shell);
+    t.modifiers(cx, Default::default());
+    press(cx, "ctrl-shift-tab", b);
+    assert!(t.received.is_empty());
 }
 
 #[gpui_kit::test]

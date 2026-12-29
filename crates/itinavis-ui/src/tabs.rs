@@ -288,7 +288,10 @@ impl Workspace {
             self.files[&id]
                 .pane
                 .update(cx, |p, cx| p.focus_activity(win, cx));
-        } else if self.files[&id].terminal_tab {
+        } else if self.files[&id].terminal_tab
+            && self.files[&id].attempt.is_none()
+            && self.files[&id].resume.is_none()
+        {
             self.focus_command(win, cx);
         } else {
             win.focus(&self.focus, cx);

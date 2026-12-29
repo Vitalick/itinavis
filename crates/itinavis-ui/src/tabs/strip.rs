@@ -1,5 +1,5 @@
 use super::*;
-use crate::actions::{SEARCH_CONTEXT, WORKSPACE_CONTEXT};
+use crate::actions::{OFFLINE_TAB_CONTEXT, SEARCH_CONTEXT, WORKSPACE_CONTEXT};
 use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::base::{ElementExt, Transition, TransitionState, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
@@ -1314,6 +1314,9 @@ impl Workspace {
                             })
                             .when(slot.pane.read(cx).is_search(), |body| {
                                 body.key_context(SEARCH_CONTEXT)
+                            })
+                            .when(slot.attempt.is_some() || slot.resume.is_some(), |body| {
+                                body.key_context(OFFLINE_TAB_CONTEXT)
                             })
                             .map(|body| self.file_drop_target(body, id, false, cx))
                             .when(slot.privilege_marker(cx).is_some(), |d| {

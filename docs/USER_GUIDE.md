@@ -910,7 +910,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Control | Action |
 | --- | --- |
 | Ctrl+T / Ctrl+W (macOS **⌘T / ⌘W**) | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab goes to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
-| Ctrl+Tab / Ctrl+Shift+Tab | In files, go to the next or previous tab. From a terminal on Windows or Linux, start with Ctrl+Shift+Tab. Keep Ctrl down and press Tab again to continue across file and terminal tabs. If you started in a terminal, keeping Shift down also moves forward. Release Ctrl to finish. |
+| Ctrl+Tab / Ctrl+Shift+Tab | In files and offline terminals, Ctrl+Tab switches to the next tab and Ctrl+Shift+Tab to the previous one. This also works during sign-in and after a disconnect. From a running terminal on Windows or Linux, start with Ctrl+Shift+Tab. Keep Ctrl down and press Tab to continue. If you started in a running terminal, keeping Shift down also moves forward. Release Ctrl to finish. |
 | ⌘Tab (Mac) | Switch tabs if macOS passes the shortcut to Itinavis. Use Ctrl+Tab if macOS switches apps. You can also click a tab. |
 | Ctrl+C / Ctrl+V | In a file list, copy the marked items or the current item and paste into the open folder. On macOS use Cmd+C and Cmd+V. |
 | Ctrl+Alt+T (macOS **⇧⌘T**) | Reopen the last closed local folder. |
