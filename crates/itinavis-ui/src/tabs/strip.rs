@@ -1257,6 +1257,7 @@ impl Workspace {
                 div()
                     .id(("pane", group))
                     .test_support()
+                    .map(|pane| self.server_drop_target(pane, id, cx))
                     .when(
                         !slot.terminal_tab
                             && slot.attempt.is_none()

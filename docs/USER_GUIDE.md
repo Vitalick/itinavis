@@ -1287,6 +1287,12 @@ Click a server to select it. Double-click its name or press **Enter** to open an
 
 The double-click setting leaves the buttons in the same order. If only one connection method is available, only that button appears. Storage-only profiles show the folder.
 
+**Open servers in a specific pane**
+
+1. Open two panes. In **Server list**, set **Double-click** to **SFTP files** for one server and **SSH terminal** for another. A profile set to **Use defaults** follows **Manage > Double-click**.
+2. Select both servers and drag either row onto the other pane. Check that it gains one tab per server in list order, even if it was inactive. The server list keeps its order.
+3. To open files or terminals for the whole selection, drag the folder or terminal icon on a selected row or above the list. The middle **Both** button works by click only. If any selected row would open both tabs, dragging the rows to a pane opens nothing. Double-click to use both channels.
+
 Click a server to select only that row, even if it was part of a larger selection. The count reads **Selected · 1** even with checkboxes hidden. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Double-click a selected server to open the selection in list order using each profile’s launch mode. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
 
 [↑ Tasks](#tasks)

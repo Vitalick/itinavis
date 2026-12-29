@@ -3,6 +3,7 @@ use crate::{Workspace, bind_keys, remote::Live};
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
+mod drop;
 mod manager;
 
 fn three_profiles() -> Catalog {

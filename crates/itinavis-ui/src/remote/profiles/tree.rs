@@ -270,7 +270,7 @@ impl Manager {
         selection_tree::row(selected || checked, checkbox, cx)
             .id(("server-row", id as usize))
             .when(!editing, |row| {
-                self.draggable(row, Target::Profile(id), profile.name.clone(), cx)
+                self.row_drop_target(row, Target::Profile(id), cx)
             })
             .on_mouse_down(
                 MouseButton::Right,
@@ -344,6 +344,9 @@ impl Manager {
                     )
                     .id(("server", id as usize))
                     .test_support()
+                    .when(!editing, |row| {
+                        self.server_drag_source(row, Target::Profile(id), None, cx)
+                    })
                     .role(Role::Button)
                     .aria_label(hint.clone())
                     .when(show_hint, |d| {
@@ -476,7 +479,9 @@ impl Manager {
         selection_tree::row(selected || checked, checkbox, cx)
             .id(SharedString::from(format!("server-group-row-{group}")))
             .when(!editing, |row| {
-                self.draggable(row, Target::Group(group.to_owned()), name.to_owned(), cx)
+                let target = Target::Group(group.to_owned());
+                let row = self.server_drag_source(row, target.clone(), None, cx);
+                self.row_drop_target(row, target, cx)
             })
             .map(|d| {
                 itinavis_ui_components::motion::hover_fill(

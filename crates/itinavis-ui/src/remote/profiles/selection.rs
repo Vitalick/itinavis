@@ -376,37 +376,60 @@ impl Manager {
         } else {
             self.anchor
         };
+        match self.server_requests(single, mode, cx) {
+            Ok(requests) => {
+                self.open_server_tabs(requests, anchor, self.profile_destination(cx), win, cx)
+            }
+            Err(reason) => {
+                self.error = Some(reason);
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn server_requests(
+        &self,
+        single: Option<u64>,
+        mode: Option<Mode>,
+        cx: &App,
+    ) -> Result<Vec<Request>, &'static str> {
         let store = self.store.read(cx);
         if store.busy {
-            return;
+            return Ok(Vec::new());
         }
         let mut requests = Vec::new();
         for profile in self.launch_profiles(single, store) {
             if let Some(reason) = profile.disabled_reason() {
-                self.error = Some(reason);
-                cx.notify();
-                return;
+                return Err(reason);
             }
             let mode = mode.unwrap_or_else(|| profile.list_action(&store.data.defaults));
             if mode != Mode::Files && profile.storage.is_some() {
-                self.error = Some("server.selection.files_only");
-                cx.notify();
-                return;
+                return Err("server.selection.files_only");
             }
-            let mut request = Request::from_profile(profile, &store.data, anchor);
+            let mut request = Request::from_profile(profile, &store.data, self.anchor);
             // Row actions override the resolved mode for this attempt only.
             request.prefs.mode = Some(mode);
-            if let Err(key) = request.prepare_plugins() {
-                self.error = Some(key);
-                cx.notify();
-                return;
-            }
-            request.target = self.profile_destination(cx);
+            request.prepare_plugins()?;
             request.follow_previous = !requests.is_empty();
             requests.push(request);
         }
-        if requests.is_empty() {
+        Ok(requests)
+    }
+
+    pub(super) fn open_server_tabs(
+        &self,
+        mut requests: Vec<Request>,
+        anchor: PaneId,
+        destination: Destination,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if requests.is_empty() || self.store.read(cx).busy {
             return;
+        }
+        for request in &mut requests {
+            request.anchor = anchor;
+            request.target = destination;
         }
         if !self.sidebar {
             win.close_dialog(cx);
@@ -433,15 +456,22 @@ impl Manager {
             Mode::Both => (assets::IconName::Rows2, "server.open.pair"),
         };
         let hint = label(hint);
+        let store = self.store.read(cx);
+        let disabled = store.busy || (single.is_none() && store.checked.is_empty());
         Button::new(key)
             .xsmall()
             .icon(icon)
             .tooltip(hint.clone())
             .accessibility_label(hint)
-            .disabled(
-                self.store.read(cx).busy
-                    || (single.is_none() && self.store.read(cx).checked.is_empty()),
-            )
+            .disabled(disabled)
+            .when(self.sidebar && !disabled && mode != Mode::Both, |button| {
+                self.server_drag_source(
+                    button,
+                    single.map_or(Target::Selection, Target::Profile),
+                    Some(mode),
+                    cx,
+                )
+            })
             .on_click(cx.listener(move |m, _, win, cx| m.open_servers(single, Some(mode), win, cx)))
     }
 

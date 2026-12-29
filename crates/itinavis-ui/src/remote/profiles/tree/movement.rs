@@ -1,9 +1,43 @@
 use super::*;
 use sidebar_tree::DropPosition;
+use std::cell::RefCell;
 
 struct ServerDrag {
     source: Target,
     owner: EntityId,
+    // Resolve only when the pointer crosses the drag threshold. A reorder
+    // (including a row set to Both) can have no valid pane destination.
+    requests: RefCell<Vec<Request>>,
+}
+
+impl Workspace {
+    pub(crate) fn server_drop_target<E: InteractiveElement>(
+        &self,
+        pane: E,
+        id: PaneId,
+        cx: &Context<Self>,
+    ) -> E {
+        let Some(manager) = &self.servers else {
+            return pane;
+        };
+        let owner = manager.entity_id();
+        pane.drag_over::<ServerDrag>(move |style, drag, _, cx| {
+            if drag.owner == owner && !drag.requests.borrow().is_empty() {
+                style.border_2().border_color(cx.theme().primary)
+            } else {
+                style
+            }
+        })
+        .on_drop(cx.listener(move |w, drag: &ServerDrag, win, cx| {
+            if let Some(manager) = w.servers.as_ref().filter(|m| m.entity_id() == drag.owner)
+                && w.files.contains_key(&id)
+            {
+                manager.update(cx, |m, cx| {
+                    m.open_server_tabs(drag.requests.take(), id, Destination::Tab, win, cx)
+                });
+            }
+        }))
+    }
 }
 
 struct DragLabel(String);
@@ -210,11 +244,69 @@ impl Manager {
         }
     }
 
-    pub(super) fn draggable(
+    pub(in crate::remote::profiles) fn server_drag_source<E: StatefulInteractiveElement>(
+        &self,
+        row: E,
+        source: Target,
+        mode: Option<Mode>,
+        cx: &Context<Self>,
+    ) -> E {
+        let store = self.store.read(cx);
+        if store.busy || store.path.is_none() || (!self.sidebar && self.filter != Filter::All) {
+            return row;
+        }
+        let owner = cx.weak_entity();
+        let drag = ServerDrag {
+            source,
+            owner: cx.entity_id(),
+            requests: RefCell::default(),
+        };
+        row.on_drag(drag, move |drag, _, _, cx| {
+            let name = owner
+                .update(cx, |m, cx| {
+                    m.server_context.insertion = None;
+                    m.server_context.pending_rename = None;
+                    cx.notify();
+                    let store = m.store.read(cx);
+                    let (name, single) = match &drag.source {
+                        Target::Profile(id) => {
+                            let name = store
+                                .data
+                                .profile(*id)
+                                .map(|p| p.name.clone())
+                                .unwrap_or_default();
+                            (name, (!store.checked.contains(id)).then_some(*id))
+                        }
+                        Target::Selection => (mode.map(Mode::list_label).unwrap_or_default(), None),
+                        Target::Group(path) => {
+                            return path.rsplit('/').next().unwrap_or(path).to_owned();
+                        }
+                        Target::All => return String::new(),
+                    };
+                    // Never start part of a batch when one of the rows would
+                    // open a pair of tabs. Row reordering remains available.
+                    if m.sidebar
+                        && let Ok(requests) = m.server_requests(single, mode, cx)
+                        && !requests.iter().any(|r| r.prefs.mode == Some(Mode::Both))
+                    {
+                        let count = requests.len();
+                        drag.requests.replace(requests);
+                        if count > 1 || drag.source == Target::Selection {
+                            return label("common.marked_count")
+                                .replace("{count}", &count.to_string());
+                        }
+                    }
+                    name
+                })
+                .unwrap_or_default();
+            cx.new(|_| DragLabel(name))
+        })
+    }
+
+    pub(super) fn row_drop_target(
         &self,
         row: Stateful<Div>,
         target: Target,
-        name: String,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let store = self.store.read(cx);
@@ -229,25 +321,10 @@ impl Manager {
             .filter(|(item, _)| item == &target && cx.has_active_drag())
             .map(|(_, pos)| *pos);
         let hover = target.clone();
-        let owner = cx.weak_entity();
         row.relative()
             .when_some(indicator, |row, pos| {
                 row.child(pos.indicator(cx).id("server-drop-target").test_support())
             })
-            .on_drag(
-                ServerDrag {
-                    source: target.clone(),
-                    owner: cx.entity_id(),
-                },
-                move |_, _, _, cx| {
-                    let _ = owner.update(cx, |m, cx| {
-                        m.server_context.insertion = None;
-                        m.server_context.pending_rename = None;
-                        cx.notify();
-                    });
-                    cx.new(|_| DragLabel(name.clone()))
-                },
-            )
             .on_drag_move(
                 cx.listener(move |m, event: &DragMoveEvent<ServerDrag>, _, cx| {
                     let drag = event.drag(cx);
@@ -265,6 +342,7 @@ impl Manager {
                     }
                     let pos = DropPosition::at(event.bounds, pointer.y, folder);
                     if drag.owner == cx.entity_id()
+                        && drag.source != Target::Selection
                         && destination(&m.store.read(cx).data, &drag.source, &hover, pos).is_some()
                     {
                         let insertion = Some((hover.clone(), pos));
