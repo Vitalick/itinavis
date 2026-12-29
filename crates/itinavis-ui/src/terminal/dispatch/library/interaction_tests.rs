@@ -50,6 +50,11 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         assert!(win.try_find("snippet.check-all").is_none());
         let heading = win.find("library-heading").bounds();
         let gear = win.find("snippet.more").bounds();
+        let order = win.find("snippet.order").bounds();
+        let checks = win.find("snippet.check-mode").bounds();
+        assert!(order.top() >= win.find("snippet.search").bounds().bottom());
+        assert_eq!(order.center().y, checks.center().y);
+        assert!(order.right() <= checks.left() && checks.right() <= heading.right());
         for id in [
             "snippet.new",
             "snippet.new-folder",
@@ -748,13 +753,30 @@ async fn command_tree_drag_rename_clipboard_and_properties(cx: &mut TestAppConte
             win.find("snippet.clear").bounds().right() <= win.find("snippet.cut").bounds().left()
         );
     });
+    let order_action = |cx: &mut TestAppContext, current: &'static str, action: &'static str| {
+        act(cx, window, |win, cx| win.click("snippet.order", cx));
+        act(cx, window, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let checked = menu.find_by_label(&itinavis::label(current));
+            assert_eq!(checked.checked(), Some(true));
+            let item = menu.find_by_label(&itinavis::label(action));
+            menu.click(item.path().last().unwrap().clone(), cx);
+        });
+    };
+    order_action(cx, "snippet.manual", "snippet.logical");
+    assert_eq!(load().tree.order, crate::sidebar_tree::TreeOrder::Logical);
     menu_action(cx, "snippet.order");
     wait(cx);
     act(cx, window, |win, cx| {
         let mut menu = win.within("submenu");
-        let item = menu.find_by_label(&itinavis::label("snippet.alphabetic"));
+        let checked = menu.find_by_label(&itinavis::label("snippet.logical"));
+        assert_eq!(checked.checked(), Some(true));
+        let item = menu.find_by_label(&itinavis::label("snippet.manual"));
         menu.click(item.path().last().unwrap().clone(), cx);
     });
+    assert_eq!(load().tree.order, crate::sidebar_tree::TreeOrder::Manual);
+    assert!(!load().tree.manual.is_empty());
+    order_action(cx, "snippet.manual", "server.catalog.reset_order");
     assert_eq!(
         load().tree.order,
         crate::sidebar_tree::TreeOrder::Alphabetic

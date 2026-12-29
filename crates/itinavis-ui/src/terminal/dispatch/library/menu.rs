@@ -1,5 +1,14 @@
 use super::*;
 use gpui_kit::component::menu::PopupMenu;
+use sidebar_tree::TreeOrder;
+
+pub(super) fn order_label(order: TreeOrder) -> &'static str {
+    match order {
+        TreeOrder::Alphabetic => "snippet.alphabetic",
+        TreeOrder::Logical => "snippet.logical",
+        TreeOrder::Manual => "snippet.manual",
+    }
+}
 
 fn action_item(key: &'static str) -> PopupMenuItem {
     let shortcut = match key {
@@ -47,6 +56,26 @@ impl Workspace {
 }
 
 impl Library {
+    pub(super) fn order_menu(
+        mut menu: PopupMenu,
+        owner: &WeakEntity<Library>,
+        order: TreeOrder,
+    ) -> PopupMenu {
+        let action = |title, choice| {
+            let owner = owner.clone();
+            PopupMenuItem::new(label(title)).on_click(move |_, win, cx| {
+                let _ = owner.update(cx, |s, cx| s.change_order(choice, win, cx));
+            })
+        };
+        for choice in [TreeOrder::Alphabetic, TreeOrder::Logical, TreeOrder::Manual] {
+            menu = menu.item(action(order_label(choice), choice).checked(order == choice));
+        }
+        menu.separator().item(
+            action("server.catalog.reset_order", TreeOrder::Alphabetic)
+                .icon(crate::assets::IconName::RotateCcw),
+        )
+    }
+
     pub(super) fn command_menu(
         owner: &WeakEntity<Library>,
         key: &CommandKey,
@@ -229,24 +258,7 @@ impl Library {
             label("snippet.order"),
             win,
             cx,
-            move |mut menu, _, _| {
-                use sidebar_tree::TreeOrder;
-                for (choice, title) in [
-                    (TreeOrder::Alphabetic, "snippet.alphabetic"),
-                    (TreeOrder::Logical, "snippet.logical"),
-                    (TreeOrder::Manual, "snippet.manual"),
-                ] {
-                    let owner = ordering.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(label(title))
-                            .checked(order == choice)
-                            .on_click(move |_, win, cx| {
-                                let _ = owner.update(cx, |s, cx| s.change_order(choice, win, cx));
-                            }),
-                    );
-                }
-                menu
-            },
+            move |menu, _, _| Self::order_menu(menu, &ordering, order),
         )
     }
 }

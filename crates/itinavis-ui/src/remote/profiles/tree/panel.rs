@@ -406,27 +406,8 @@ impl Manager {
             .child(div().flex_1())
             .when(matches!(filter, Filter::All | Filter::Favorites), |d| {
                 d.child(
-                    Button::new("server.catalog.sort")
-                        .xsmall()
-                        .ghost()
-                        .map(|button| {
-                            if narrow {
-                                button.icon(if selected_order == TreeOrder::Alphabetic {
-                                    assets::IconName::ArrowDownAZ
-                                } else {
-                                    assets::IconName::ListOrdered
-                                })
-                            } else {
-                                button.label(label(order_label(selected_order)))
-                            }
-                        })
-                        .dropdown_caret(!narrow)
-                        .tooltip(format!(
-                            "{} · {}",
-                            label("server.catalog.sort"),
-                            label(order_label(selected_order))
-                        ))
-                        .accessibility_label(label("server.catalog.sort"))
+                    selected_order
+                        .button("server.catalog.sort", order_label(selected_order), narrow)
                         .dropdown_menu(move |mut menu, _, _| {
                             for sorted in
                                 [TreeOrder::Alphabetic, TreeOrder::Logical, TreeOrder::Manual]

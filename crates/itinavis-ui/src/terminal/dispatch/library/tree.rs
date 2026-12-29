@@ -1,6 +1,7 @@
 use super::*;
 use crate::selection_tree::{self, Item as TreeItem};
 use gpui_kit::component::{Icon, scroll::ScrollableElement};
+use itinavis_ui_components::DropdownMenu;
 
 struct CommandRow {
     depth: usize,
@@ -308,6 +309,8 @@ impl Library {
         compact_selection: bool,
         cx: &Context<Self>,
     ) -> Div {
+        let owner = cx.weak_entity();
+        let order = self.saved.tree.order;
         let query = self.query(cx);
         let rows = self.command_rows(&query);
         let list = selection_tree::list(cx)
@@ -357,31 +360,40 @@ impl Library {
             .min_h_0()
             .gap_1()
             .child(
+                div().flex().gap_1().flex_shrink_0().items_center().child(
+                    div()
+                        .id("snippet.filter")
+                        .min_w_0()
+                        .flex_1()
+                        .tooltip(|win, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(format!(
+                                "{} · {}",
+                                label("snippet.search"),
+                                itinavis::shortcut("Alt+Y")
+                            ))
+                            .build(win, cx)
+                        })
+                        .child(
+                            Input::new(&self.filter)
+                                .id("snippet.search")
+                                .small()
+                                .cleanable(true)
+                                .aria_label(label("snippet.search")),
+                        ),
+                ),
+            )
+            .child(
                 div()
                     .flex()
-                    .gap_1()
                     .flex_shrink_0()
                     .items_center()
+                    .justify_end()
+                    .gap_1()
                     .child(
-                        div()
-                            .id("snippet.filter")
-                            .min_w_0()
-                            .flex_1()
-                            .tooltip(|win, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(format!(
-                                    "{} · {}",
-                                    label("snippet.search"),
-                                    itinavis::shortcut("Alt+Y")
-                                ))
-                                .build(win, cx)
-                            })
-                            .child(
-                                Input::new(&self.filter)
-                                    .id("snippet.search")
-                                    .small()
-                                    .cleanable(true)
-                                    .aria_label(label("snippet.search")),
-                            ),
+                        order
+                            .button("snippet.order", menu::order_label(order), narrow)
+                            .disabled(self.busy || self.path.is_none())
+                            .dropdown_menu(move |menu, _, _| Self::order_menu(menu, &owner, order)),
                     )
                     .child(
                         sidebar_tree::action(

@@ -24,6 +24,24 @@ pub(crate) enum TreeOrder {
 }
 
 impl TreeOrder {
+    pub(crate) fn button(self, id: &'static str, caption: &'static str, narrow: bool) -> Button {
+        let button = Button::new(id)
+            .xsmall()
+            .ghost()
+            .dropdown_caret(!narrow)
+            .tooltip(format!("{} · {}", label(id), label(caption)))
+            .accessibility_label(label(id));
+        if narrow {
+            button.icon(if self == Self::Alphabetic {
+                IconName::ArrowDownAZ
+            } else {
+                IconName::ListOrdered
+            })
+        } else {
+            button.label(label(caption))
+        }
+    }
+
     pub(crate) fn compare(self, a: &str, b: &str) -> Ordering {
         match self {
             Self::Alphabetic => a.to_lowercase().cmp(&b.to_lowercase()),

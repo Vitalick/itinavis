@@ -59,7 +59,7 @@ snippet:
   expand_all: "Expand all folders"
   collapse_all: "Collapse all folders"
   order: "Order"
-  alphabetic: "Alphabetical"
+  alphabetic: "By name"
   logical: "Logical"
   manual: "Manual"
   more: "Command actions"

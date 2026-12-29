@@ -59,7 +59,7 @@ snippet:
   expand_all: "展开所有文件夹"
   collapse_all: "折叠所有文件夹"
   order: "排序方式"
-  alphabetic: "按字母顺序"
+  alphabetic: "按名称"
   logical: "逻辑顺序"
   manual: "手动"
   more: "命令操作"

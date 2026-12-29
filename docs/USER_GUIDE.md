@@ -1538,7 +1538,8 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 1. In the saved command list, choose **New folder…** (Ctrl+Alt+F). To rename a command or folder, click its selected name again or press F2. Enter accepts the edit and Esc cancels it.
 2. Drag a command or folder and watch for the highlighted folder or insertion line. Dragging always moves the entry. For a copy, use **Copy** (Ctrl+C), select a folder and choose **Paste** (Ctrl+V). **Cut** (Ctrl+X) moves it when pasted.
-3. Open **Command actions > Order**. Choose **Manual** to arrange rows. Choose **Alphabetical** to reset the order and check the names in the folder. **Logical** puts number 2 before 10.
+3. Under the search field, click the current order next to **Show selection checkboxes**. A narrow sidebar shows an icon with a tooltip. Choose **By name**, **Logical** (2 before 10) or **Manual** to arrange rows yourself.
+4. Open **Command actions > Order** and check that the same mode is marked. The order of commands and folders survives a restart independently of the server list. Choose **Reset to alphabetical order** in either menu to clear the manual arrangement and check the names in each folder.
 
 [↑ Tasks](#tasks)
 
