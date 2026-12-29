@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::{ffi::OsString, io, path::PathBuf, sync::OnceLock};
 
 mod home;
+mod instance;
 mod unlock;
 pub(crate) use home::StartPage;
+pub(crate) use instance::Instance;
 pub(super) use unlock::after_unlock;
 
 #[cfg(test)]

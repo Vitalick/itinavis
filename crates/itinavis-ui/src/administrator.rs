@@ -15,7 +15,7 @@ mod windows;
 #[cfg(windows)]
 use windows::Native;
 #[cfg(windows)]
-pub(crate) use windows::run_installer;
+pub(crate) use windows::{elevated_process, run_installer};
 
 trait Elevation {
     type Receipt;

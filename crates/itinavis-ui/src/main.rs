@@ -75,6 +75,18 @@ fn main() {
         eprintln!("Itinavis [--portable | --workspace DIR] [--server ID | [--] FOLDER]\n{error}");
         std::process::exit(2)
     });
+    let instance = if restart.is_some() {
+        None
+    } else {
+        match startup::Instance::launch(&path) {
+            Ok(Some(instance)) => Some(instance),
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("Itinavis: {error}");
+                std::process::exit(2);
+            }
+        }
+    };
     application().with_assets(icons::Icons).run(move |cx| {
         gpui_kit::init(cx);
         icons::init(cx);
@@ -128,11 +140,15 @@ fn main() {
                     if let Some(ack) = acknowledge {
                         let _ = owner.update(cx, |w, cx| {
                             w.resume_admin_open(win, cx);
-                            if ack.ready().is_err() {
+                            if ack.ready().is_err() || startup::Instance::after_restart(cx).is_err()
+                            {
                                 cx.quit();
                             }
                         });
                         return;
+                    }
+                    if let Some(instance) = instance {
+                        instance.listen(cx);
                     }
                     let _ = owner.update(cx, |w, cx| w.startup(win, cx));
                 });

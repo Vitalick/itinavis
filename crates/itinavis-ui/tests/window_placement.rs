@@ -43,22 +43,28 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
     }
 }
 
-unsafe extern "system" fn find_window(hwnd: HWND, data: isize) -> i32 {
-    // SAFETY: EnumWindows runs synchronously with a unique pointer to this pair.
-    let (pid, found) = unsafe { &mut *(data as *mut (u32, HWND)) };
-    let mut owner = 0;
-    // SAFETY: hwnd comes from EnumWindows, owner is writable.
-    unsafe {
-        GetWindowThreadProcessId(hwnd, &mut owner);
-        if owner == *pid && IsWindowVisible(hwnd) != 0 {
-            *found = hwnd;
-            return 0;
-        }
-    }
-    1
-}
-
 impl App {
+    fn windows(&self) -> Vec<HWND> {
+        unsafe extern "system" fn collect(hwnd: HWND, data: isize) -> i32 {
+            // SAFETY: EnumWindows runs synchronously with a unique pointer to this pair.
+            let (pid, windows) = unsafe { &mut *(data as *mut (u32, Vec<HWND>)) };
+            let mut owner = 0;
+            // SAFETY: hwnd comes from EnumWindows and owner is writable.
+            unsafe {
+                GetWindowThreadProcessId(hwnd, &mut owner);
+                if owner == *pid && IsWindowVisible(hwnd) != 0 {
+                    windows.push(hwnd);
+                }
+            }
+            1
+        }
+
+        let mut search = (self.0.id(), Vec::new());
+        // SAFETY: search lives through the synchronous enumeration.
+        unsafe { EnumWindows(Some(collect), std::ptr::from_mut(&mut search) as isize) };
+        search.1
+    }
+
     fn open(profile: &Path) -> (Self, HWND) {
         // A normal launch from the shell can override the first ShowWindow.
         let mut app = App(Command::new(env!("CARGO_BIN_EXE_itinavis-ui"))
@@ -67,15 +73,14 @@ impl App {
             .show_window(SW_SHOWNORMAL as u16)
             .spawn()
             .unwrap());
-        let mut search: (u32, HWND) = (app.0.id(), null_mut());
+        let mut window = null_mut();
         wait_until(|| {
             assert!(app.0.try_wait().unwrap().is_none());
-            // SAFETY: search lives through the synchronous enumeration.
-            unsafe { EnumWindows(Some(find_window), std::ptr::from_mut(&mut search) as isize) };
-            !search.1.is_null()
+            window = app.windows().into_iter().next().unwrap_or_default();
+            !window.is_null()
         });
         sleep(Duration::from_millis(500));
-        (app, search.1)
+        (app, window)
     }
 
     fn close(mut self, hwnd: HWND) {
@@ -134,6 +139,51 @@ fn fill_work_area(hwnd: HWND) -> [i32; 4] {
 
 fn read(profile: &Path, file: &str) -> serde_json::Value {
     serde_json::from_slice(&fs::read(profile.join(file)).unwrap()).unwrap()
+}
+
+#[test]
+#[ignore = "Run on a Windows desktop. Opens temporary Itinavis windows."]
+fn repeat_launch_adds_one_window_to_the_same_process() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp.path().join("Первый профиль");
+    let folder = temp.path().join("第二个文件夹");
+    fs::create_dir(&folder).unwrap();
+    let (app, main) = App::open(&profile);
+    let relaunch = |path: Option<&Path>| {
+        let before = app.windows();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_itinavis-ui"));
+        command.arg("--workspace").arg(&profile);
+        if let Some(path) = path {
+            command.arg(path);
+        }
+        let mut launcher = App(command.spawn().unwrap());
+        wait_until(|| launcher.0.try_wait().unwrap().is_some());
+        assert!(launcher.0.wait().unwrap().success());
+        wait_until(|| app.windows().len() == before.len() + 1);
+        app.windows()
+            .into_iter()
+            .find(|h| !before.contains(h))
+            .unwrap()
+    };
+    let blank = relaunch(None);
+    let explicit = relaunch(Some(&folder));
+    let (other, second) = App::open(&temp.path().join("other"));
+    assert_ne!(other.0.id(), app.0.id());
+    other.close(second);
+    assert_eq!(app.windows().len(), 3);
+    for window in [blank, main] {
+        // SAFETY: both handles are visible windows in this test's original child process.
+        assert_ne!(unsafe { PostMessageW(window, WM_CLOSE, 0, 0) }, 0);
+        wait_until(|| !app.windows().contains(&window));
+    }
+    app.close(explicit);
+    let saved = read(&profile, "workspace.json");
+    let others = saved["others"].as_array().unwrap();
+    assert_eq!(others.len(), 1);
+    assert_eq!(
+        others[0]["groups"]["0"]["tabs"][0]["path"],
+        folder.to_str().unwrap()
+    );
 }
 
 #[test]

@@ -566,7 +566,13 @@ With **All panes** selected, enter extensions such as `png, jpg, jpeg` and click
 
 ### Choose the startup folder
 
-Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. A folder passed on the command line overrides the first folder. Existing profiles keep their settings.
+Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. On the first launch, a folder passed on the command line overrides the first folder. Existing profiles keep their settings.
+
+1. Leave a window open and launch Itinavis again from the system menu or shortcut with the same profile. This works like **File > New window** (**Ctrl+Alt+N**, **⌘N** on macOS).
+2. Check that one empty window opens and your original tabs and connections stay in place. Passing a folder opens that folder in a new window. A server shortcut opens the requested server in the running application.
+3. Use a different `--workspace` directory to run a separate profile with its own windows and startup settings.
+
+On Windows, if Itinavis is running as administrator, launch it with the same privileges to open a specific folder or server. A regular launch can still open an empty window.
 
 Window size, position, display and maximized or full-screen state are remembered independently of workspace restoration. If that display is disconnected, the window opens within the working area of an available display.
 
