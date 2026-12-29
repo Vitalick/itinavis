@@ -65,16 +65,18 @@ Follow the [Itinavis UI style reference](docs/STYLE_REFERENCE.md) when designing
 - Mark the release `IN PROGRESS` from the first task until all tasks are implemented. Use `CHECKING` when only verification remains and `DONE` when every task is `DONE` and all release checks pass.
 - When checks span platforms or sessions, list them under the task in the roadmap before handing off. Make each line usable without chat history, for example `- [x] Windows - <build or commit>, <action and observed result>` and `- [ ] macOS - <setup, action and expected result>`. Leave failed or blocked checks open with the reason.
 - When resuming verification, start with unchecked items for the current OS even if the release is still `IN PROGRESS`. Update the checklist and task and release statuses after each result. Reopen affected checks after relevant code changes.
-- Keep completed tasks and checks visible until release unless the user explicitly requests pre-tag cleanup. Use the same cleanup steps below in either case.
+- Keep completed tasks and checks visible until tag preparation begins. Then follow the mandatory cleanup steps in **Release tags**.
 
 ## Release tags
 
+- **Clean `ROADMAP.md` first.** A request to prepare a version for tagging, finalize a release tag, create a tag or recreate a tag includes roadmap cleanup. Do not wait for a separate cleanup request.
+- Carry unfinished tasks and pending checks forward with their current status. Remove the target release section, its index link and status. Update the series summary or remove the row if empty. Verify the remaining links and preserve unrelated plans and checks.
+- Commit the cleanup before tagging. Inspect `git show <release-commit>:ROADMAP.md` in the exact commit to be tagged. **Do not declare the version ready or create or push the tag if that commit still contains the release section or its index entry.** Fix the roadmap and verify the new commit first.
 - Use annotated tags named `vX.Y.Z`, matching the workspace version in `Cargo.toml`. The release script uses the annotation as the GitHub release notes.
 - Read the previous release tag's annotation and compare its commit with the release commit. In the template below, replace `vX.Y.Z` with the new tag and `vA.B.C` with the previous release tag.
 - Describe only user-visible changes since that release. Write concise English bullets followed by full Russian and Simplified Chinese translations in the same order. Use backticks for file names, commands and shortcuts. Keep the blank lines and match each underline to its heading.
-- When asked to finalize a tag or draft its text, return the complete annotation in one copyable block. Leave the roadmap unchanged unless the user also requests cleanup, either now or later.
-- For cleanup, carry unfinished work and pending checks forward with their current status. Remove the target release section and its index link and status from `ROADMAP.md`. Update the series summary or remove the row if empty. Verify the remaining links in the roadmap.
-- The user creates the tag manually from the annotation. Neither finalization nor cleanup authorizes creating or pushing a tag.
+- When asked to finalize a tag or draft its text, return the complete annotation in one copyable block.
+- Create or push a tag only when the user explicitly requests that action. Otherwise leave tagging to the user.
 
 ```text
 Itinavis vX.Y.Z
