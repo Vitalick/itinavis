@@ -544,6 +544,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let active = self.active == id;
+        let previous = if req.restored
+            && let Some(shell) = &self.files[&id].shell
+        {
+            shell.update(cx, |s, cx| s.before_ssh_reconnect(cx))
+        } else {
+            None
+        };
         let title = req.title();
         if let Some(error) = opened.diagnostics.unavailable {
             self.notice = Some(format!("{} · {}", title, label(error)));
@@ -603,6 +610,11 @@ impl Workspace {
         }
         let pair = !terminal_only && opened.terminal.is_some();
         let focus = self.install_channels(id, session.clone(), bookmarks, opened.terminal, win, cx);
+        if let Some(previous) = previous
+            && let Some(shell) = &self.files[&focus].shell
+        {
+            shell.update(cx, |s, _| s.restore_ssh_output(&previous));
+        }
         if let Some(view) = file_view {
             self.files[&id].pane.update(cx, |p, cx| view.apply(p, cx));
         }

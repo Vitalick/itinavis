@@ -493,8 +493,20 @@ Use a spare shell with no work in progress.
 
 1. Run `echo final-output` and then `exit 0`. Check that the last output and **Shell exited normally · Exit code 0** remain in the tab.
 2. In another terminal run `exit 7`. Check for **Shell exited with an error · Exit code 7**. If the shell was stopped by a signal, the terminal shows the signal name when available.
-3. If an SSH connection drops, look below the last output for a timeout or server message. When the server supplies no details, the message identifies the closed channel or connection and the missing information.
+3. If SSH stops responding, leave the tab open. By default Itinavis probes an idle connection every 30 seconds and allows six unanswered probes. A reply clears the counter and the same shell continues. If the connection ends, check the reason under the last output. The message distinguishes a closed channel, a server disconnect, a network error, a timeout and a plugin failure. If the cause is unknown, check the last event.
 4. In a connected SSH tab using a saved profile, press **Ctrl+D** at an empty shell prompt. Wait for the session to end and for **Press Enter to reconnect.** Press **Enter** in the terminal. Check that the shell prompt returns in the same tab. Verify the host key and sign in again if asked. A one-time connection opens the connection dialog.
+
+**Save an SSH disconnect report**
+
+1. After an unexpected disconnect, click **Details** in the tab to check the last reply, missed probes and any recovery. **View log** highlights the disconnect. To save the preceding 10 minutes of SSH events, click **Save log…** under the disconnect message, check the preview and choose a file. Terminal recording can stay off.
+2. After reconnecting or restarting, open **Help > Diagnostic report** and select an entry under **Recent SSH disconnects**. **Open logs folder** reveals the file. **Compare recent disconnects** puts multiple sessions on a single UTC timeline.
+3. Check the anonymous session numbers and error codes, then click **Save report…** and choose a file. Open it to verify the preview. Commands, output, credentials, addresses, paths and free-form error messages are excluded. Nothing is sent automatically.
+
+An active connection keeps at most 48 events from the last 10 minutes in memory. Itinavis saves a log only after an unexpected disconnect and adds the reconnection result. It removes logs after 24 hours, or sooner if they exceed 64 files or 512 KiB in total, oldest first. Copies you export remain yours. Reconnecting keeps the previous text in scrollback without resending commands.
+
+![SSH report preview with a highlighted timeout and a successful reconnection](images/ssh-log-en.png)
+
+*In this example, the server profile allows two missed replies. The next line shows when the new connection succeeded.*
 
 [↑ Tasks](#tasks)
 

@@ -43,8 +43,8 @@ SHARED_IMAGES = (
         "parameter-demo", "parameter", "paused", "preview-demo", "preview", "queue-demo", "queue",
         "quick-connect", "quick-error", "quick-stream", "recipients", "remove-master-password",
         "saved-commands", "saved-credentials", "search-editor", "search-terminal", "server-menu",
-        "sftp-copy-demo", "sftp-copy", "sidebar-selection", "space-demo", "space", "tab-drag-demo",
-        "tab-drag", "terminal-encodings", "terminal-profiles", "update-check", "update",
+        "sftp-copy-demo", "sftp-copy", "sidebar-selection", "space-demo", "space", "ssh-log",
+        "tab-drag-demo", "tab-drag", "terminal-encodings", "terminal-profiles", "update-check", "update",
         "workspace-demo", "workspace",
     )),
 )

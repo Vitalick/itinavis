@@ -120,11 +120,19 @@ impl Shell {
     }
 
     pub(super) fn session_end_message(&self) -> String {
-        message(
+        let mut text = message(
             self.terminal.end_reason(),
             self.local.is_some(),
             self.stream_protocol(),
-        )
+        );
+        if matches!(
+            self.terminal.end_reason(),
+            None | Some(SessionEnd::ConnectionClosed)
+        ) && let Some(last) = self.ssh_log.last_event()
+        {
+            text.push_str(&format!(" · {last}"));
+        }
+        text
     }
 
     // Resizing the VT grid for a footer discards its bottom rows. Instead,

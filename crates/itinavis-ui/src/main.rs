@@ -98,6 +98,7 @@ fn main() {
         .detach();
         startup::after_unlock(cx, move |gate, cx| {
             let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
+            terminal::ssh_log::start_cleanup(cx);
             itinavis_plugins::registry();
             bind_keys(cx);
             let (bounds, display_id) = restart

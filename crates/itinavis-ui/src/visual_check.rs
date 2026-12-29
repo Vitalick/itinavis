@@ -160,6 +160,12 @@ fn plugin_settings_snapshots() {
 
 #[test]
 #[ignore = "Run alone on a Windows desktop with D3D11"]
+fn ssh_log_en() {
+    workspace_snapshots(Sample::SshLog);
+}
+
+#[test]
+#[ignore = "Run alone on a Windows desktop with D3D11"]
 fn server_menu_en() {
     workspace_snapshots(Sample::Servers("en"));
 }
@@ -185,6 +191,7 @@ fn saved_commands_ru() {
 #[derive(Clone, Copy)]
 enum Sample {
     Workspace,
+    SshLog,
     Plugins,
     Editor(&'static str),
     Delete(&'static str),
@@ -257,6 +264,7 @@ fn workspace_snapshots(sample: Sample) {
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
         settings.language = match sample {
+            Sample::SshLog => "en",
             Sample::Delete(language) | Sample::Editor(language) | Sample::Fonts(language) | Sample::Search(language) => language,
             Sample::Recipients(language) => {
                 settings.command = true;
@@ -372,6 +380,24 @@ fn workspace_snapshots(sample: Sample) {
                 }
                 if !ready {
                     return Err("Sample folders did not finish loading".to_owned());
+                }
+                if matches!(sample, Sample::SshLog) {
+                    cx.update_window(window, |_, win, cx| {
+                        crate::terminal::ssh_log::sample_report(win, cx);
+                    }).map_err(|e| e.to_string())?;
+                    cx.background_executor().timer(Duration::from_millis(300)).await;
+                    return cx.update_window(window, |_, win, cx| {
+                        win.render_frame(cx);
+                        assert!(win.find("ssh-log-highlight").visible());
+                        assert!(win.find("save-ssh-report").visible());
+                        let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/ssh-log-en.png");
+                        use image::GenericImageView;
+                        let bounds = win.within("dialog").find("surface").bounds();
+                        let edge = |v: gpui_kit::Pixels| (f32::from(v) * win.scale_factor()).round() as u32;
+                        win.render_to_image().map_err(|e| e.to_string())?
+                            .view(edge(bounds.left()), edge(bounds.top()), edge(bounds.size.width), edge(bounds.size.height))
+                            .to_image().save(output).map_err(|e| e.to_string())
+                    }).map_err(|e| e.to_string())?;
                 }
                 if let Sample::Delete(language) = sample {
                     let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug");
