@@ -162,7 +162,7 @@ tabs:
     unread: "New terminal output"
 
 window:
-  drop_tab: "Drag a tab into this window"
+  drop_tab: "Drag tabs or a pane into this window"
   empty: "Empty window"
   minimize: "Minimize"
   new: "New window"

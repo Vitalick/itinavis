@@ -726,9 +726,9 @@ To give a pane its own window, start with at least two panes. Select the tab you
 
 To move a whole pane between windows, start with a folder tab and a connected terminal in the same pane.
 
-1. Place two Itinavis windows side by side. **Ctrl+Alt+N** opens an empty window.
+1. Choose **File > New window** (**Ctrl+Alt+N**, **⌘N** on macOS) or launch Itinavis again with the same profile. Place the empty window beside the first one.
 2. Drag the numbered handle into the other window. Check the highlighted area. Drop at an edge to split the destination, in the center to swap panes, or anywhere in the empty workspace to fill it. Press **Esc** before releasing to leave both windows unchanged.
-3. Check the tab order and the active tab. In the terminal, enter a command and check that the existing session responds.
+3. Drag the pane back by its number. Check the tab order and the active tab. In the terminal, enter a command and check that the existing session responds without a new login.
 
 [↑ Tasks](#tasks)
 
@@ -784,6 +784,10 @@ Swap two panes while keeping the tabs in each pane in order. Start with several 
 [↑ Tasks](#tasks)
 
 ### Move tabs between windows
+
+If you already have two windows, drag one tab or several selected tabs by a title. Drop anywhere in an empty workspace. To move them back, drag the same title to the original pane. With **Hide a single tab** enabled, drag the title next to the pane number. Check that the tabs keep their order and the terminal still shows its earlier output.
+
+To create a window as you drag, follow these steps.
 
 1. Start with two or more tabs and a visible tab strip. Drag one tab, or select several in the same pane and drag any selected tab. The selected tabs keep their order and checkmarks.
 2. Keep holding the mouse button and move outside the window. A full Itinavis window appears with the grabbed tab under the pointer. A terminal shows its current screen, including when you drag its entire pane. Locked sessions show the lock screen. Move back into the original window to dismiss the preview, or press **Esc** to cancel.

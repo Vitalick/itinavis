@@ -19,6 +19,8 @@ mod reconnect;
 mod search;
 #[path = "tests/throughput.rs"]
 mod throughput;
+#[path = "tests/window_drag.rs"]
+mod window_drag;
 #[cfg(windows)]
 #[path = "tests/windows.rs"]
 mod windows;

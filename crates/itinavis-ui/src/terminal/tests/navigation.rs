@@ -2,7 +2,11 @@ use super::*;
 use gpui_kit::{App, OperatingSystem, Window};
 
 impl FocusedTerminal {
-    fn interact(&self, cx: &mut TestAppContext, action: impl FnOnce(&mut Window, &mut App)) {
+    pub(super) fn interact(
+        &self,
+        cx: &mut TestAppContext,
+        action: impl FnOnce(&mut Window, &mut App),
+    ) {
         cx.update_window(self.window, |_, win, cx| {
             win.render_frame(cx);
             action(win, cx);

@@ -162,7 +162,7 @@ tabs:
     unread: "终端有新输出"
 
 window:
-  drop_tab: "将标签页拖到此窗口"
+  drop_tab: "将标签页或整个窗格拖到此窗口"
   empty: "空窗口"
   minimize: "最小化"
   new: "新建窗口"

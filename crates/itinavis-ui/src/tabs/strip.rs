@@ -903,6 +903,7 @@ impl Workspace {
                         })
                         .child(self.tab_text(id, self.display_name(id, cx), win, cx))
                         .tooltip(Self::tab_hint(id, cx))
+                        .map(|tab| self.draggable_tab_title(tab, group, id, room, cx))
                         .context_menu({
                             let owner = cx.weak_entity();
                             move |menu, win, cx| {
