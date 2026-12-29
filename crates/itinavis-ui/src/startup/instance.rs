@@ -253,6 +253,12 @@ impl Instance {
         Native::watch_reopen(self.sender.clone(), cx);
         let requests = self.receiver.clone();
         cx.set_global(self);
+        // AppKit can terminate the process without dropping GPUI globals.
+        cx.on_app_quit(|cx| {
+            cx.remove_global::<Self>();
+            std::future::ready(())
+        })
+        .detach();
         cx.spawn(async move |cx| {
             while let Ok(request) = requests.recv().await {
                 cx.update(|cx| request.show(cx));

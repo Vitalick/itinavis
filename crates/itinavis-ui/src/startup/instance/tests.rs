@@ -44,6 +44,20 @@ fn one_writer_per_profile_and_stale_address_recovery() {
 }
 
 #[gpui_kit::test]
+fn shutdown_releases_the_profile_and_removes_the_socket(cx: &mut TestAppContext) {
+    let address = config_file("itinavis-window").unwrap();
+    let instance = Instance::acquire(address.clone(), None).unwrap().unwrap();
+    let directory = instance.directory.path().to_owned();
+    cx.update(|cx| instance.listen(cx));
+
+    cx.quit();
+
+    assert!(!address.try_exists().unwrap());
+    assert!(!directory.try_exists().unwrap());
+    assert!(Instance::acquire(address, None).unwrap().is_some());
+}
+
+#[gpui_kit::test]
 async fn relaunch_opens_one_empty_window_without_replaying_the_desktop(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
