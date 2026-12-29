@@ -787,7 +787,7 @@ fn interruptible(options: Options, trust: &Path) -> (Connection, TcpStream) {
         trust.to_owned(),
         move |config, handler| async move {
             let wire = tokio::net::TcpStream::from_std(stream)?;
-            client::connect_stream(config, wire, handler).await
+            client::connect_stream(config, handler.observe(wire), handler).await
         },
     )
     .unwrap();
@@ -885,7 +885,7 @@ fn live_pty_interruption() {
             assert_eq!(pty.exit_code(), None);
             assert!(matches!(
                 pty.end_reason(),
-                Some(SessionEnd::ConnectionClosed | SessionEnd::Failed(_))
+                Some(SessionEnd::ConnectionClosed | SessionEnd::Network { .. })
             ));
         })
         .await

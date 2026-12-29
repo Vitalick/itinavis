@@ -6,7 +6,6 @@ use std::{
 
 use async_channel::{Receiver, Sender, TrySendError};
 use russh::ChannelMsg;
-use tokio::runtime::Runtime;
 
 use super::{ChannelHandle, ConnectError, channel_policy};
 
@@ -20,7 +19,10 @@ pub(super) fn disconnect_reason(error: &ConnectError) -> SessionEnd {
         ConnectError::Io(e) | ConnectError::Ssh(Error::IO(e)) => match e.kind() {
             io::ErrorKind::TimedOut => SessionEnd::TimedOut,
             io::ErrorKind::UnexpectedEof => SessionEnd::ConnectionClosed,
-            _ => SessionEnd::Failed(e.to_string()),
+            _ => SessionEnd::Network {
+                message: e.to_string(),
+                code: e.raw_os_error(),
+            },
         },
         _ => SessionEnd::Failed(error.to_string()),
     }
@@ -38,24 +40,25 @@ pub struct Terminal {
     output: Receiver<Vec<u8>>,
     emulation: Emulation,
     status: Arc<OnceLock<SessionEnd>>,
-    _runtime: Arc<Runtime>,
-    _via: Option<Arc<super::Connection>>,
+    connection: super::Connection,
+    final_log: Arc<OnceLock<itinavis_terminal::ConnectionLog>>,
 }
 
 impl Terminal {
     pub(super) fn new(
-        runtime: Arc<Runtime>,
+        connection: super::Connection,
         channel: ChannelHandle,
         emulation: Emulation,
-        via: Option<Arc<super::Connection>>,
-        disconnect: Arc<OnceLock<SessionEnd>>,
         policy: channel_policy::Pty,
     ) -> Self {
         let (input, requests) = async_channel::bounded(policy.input);
         let (responses, output) = async_channel::bounded(policy.output);
         let status = Arc::new(OnceLock::new());
         let result = status.clone();
-        runtime.spawn(async move {
+        let disconnect = connection.disconnect.clone();
+        let final_log = Arc::new(OnceLock::new());
+        let frozen = final_log.clone();
+        connection.runtime.spawn(async move {
             let (mut reader, writer) = channel.split();
             let read = async {
                 let mut reason = None;
@@ -90,7 +93,7 @@ impl Terminal {
                 // A transport failure drops the reader without CHANNEL_CLOSE.
                 // Never overwrite an exit reported by this particular shell.
                 reason
-                    .or_else(|| disconnect.get().cloned())
+                    .or_else(|| disconnect.end.get().cloned())
                     .or(Some(SessionEnd::ConnectionClosed))
             };
             let write = async {
@@ -120,6 +123,7 @@ impl Terminal {
             if let Some(reason) = reason {
                 let _ = result.set(reason);
             }
+            let _ = frozen.set(disconnect.snapshot());
             responses.close();
             requests.close();
             let _ = writer.close().await;
@@ -129,8 +133,8 @@ impl Terminal {
             output,
             emulation,
             status,
-            _runtime: runtime,
-            _via: via,
+            connection,
+            final_log,
         }
     }
 
@@ -180,5 +184,14 @@ impl Session for Terminal {
 
     fn end_reason(&self) -> Option<&SessionEnd> {
         self.status.get()
+    }
+
+    fn connection_log(&self) -> Option<itinavis_terminal::ConnectionLog> {
+        Some(
+            self.final_log
+                .get()
+                .cloned()
+                .unwrap_or_else(|| self.connection.disconnect.snapshot()),
+        )
     }
 }

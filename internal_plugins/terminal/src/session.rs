@@ -13,8 +13,63 @@ pub enum SessionEnd {
     },
     ServerDisconnected(String),
     ConnectionClosed,
+    Network {
+        message: String,
+        code: Option<i32>,
+    },
+    PluginFailed(String),
+    KeepaliveTimeout {
+        missed: u32,
+        limit: u8,
+    },
     TimedOut,
     Failed(String),
+}
+
+/// Only structured, non-identifying data crosses into the diagnostic log.
+/// Free-form SessionEnd details are for the interactive UI only.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ConnectionLog {
+    pub plugin_version: [u32; 3],
+    pub interval_secs: u32,
+    pub limit: u8,
+    pub started_ms: i64,
+    pub last_reply_ms: Option<i64>,
+    pub missed: u32,
+    pub events: Vec<(i64, ConnectionEvent)>,
+}
+
+impl ConnectionLog {
+    pub const MAX_EVENTS: usize = 48;
+    pub const WINDOW_MS: i64 = 10 * 60 * 1000;
+
+    /// Keep a rolling window even when probes are disabled or very infrequent.
+    pub fn trim(&mut self, now: i64) {
+        let cutoff = now.saturating_sub(Self::WINDOW_MS);
+        self.events.retain(|(at, _)| *at >= cutoff);
+        if self.started_ms < cutoff {
+            self.started_ms = 0;
+        }
+        self.last_reply_ms = self.last_reply_ms.filter(|at| *at >= cutoff);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ConnectionEvent {
+    Probe,
+    Missed(u32),
+    Resumed,
+    ServerDisconnect(u32),
+    NetworkError(Option<i32>),
+    Timeout,
+    Eof,
+}
+
+pub fn timestamp_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
 }
 
 /// A session has a single reader. Callers must never block the UI to send input.
@@ -31,6 +86,9 @@ pub trait Session: Send + Sync + 'static {
     fn end_reason(&self) -> Option<&SessionEnd> {
         None
     }
+    fn connection_log(&self) -> Option<ConnectionLog> {
+        None
+    }
     fn exit_code(&self) -> Option<u32> {
         match self.end_reason()? {
             SessionEnd::Exited(code) => Some(*code),
@@ -43,8 +101,12 @@ pub trait Session: Send + Sync + 'static {
     }
     fn error(&self) -> Option<String> {
         match self.end_reason()? {
-            SessionEnd::Failed(message) => Some(message.clone()),
-            SessionEnd::TimedOut => Some(io::Error::from(io::ErrorKind::TimedOut).to_string()),
+            SessionEnd::Failed(message)
+            | SessionEnd::PluginFailed(message)
+            | SessionEnd::Network { message, .. } => Some(message.clone()),
+            SessionEnd::TimedOut | SessionEnd::KeepaliveTimeout { .. } => {
+                Some(io::Error::from(io::ErrorKind::TimedOut).to_string())
+            }
             _ => None,
         }
     }

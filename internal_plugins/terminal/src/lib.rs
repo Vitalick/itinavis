@@ -4,7 +4,7 @@ pub mod history;
 mod selection;
 mod session;
 pub use selection::Selection;
-pub use session::{Emulation, Session, SessionEnd};
+pub use session::{ConnectionEvent, ConnectionLog, Emulation, Session, SessionEnd, timestamp_ms};
 
 use serde::{Deserialize, Serialize};
 use std::{ops::Range, sync::LazyLock};

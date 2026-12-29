@@ -40,7 +40,10 @@ fn terminal_disconnects_preserve_timeout_and_network_errors() {
     )));
     assert_eq!(
         terminal::disconnect_reason(&reset),
-        SessionEnd::Failed("reset by peer".into())
+        SessionEnd::Network {
+            message: "reset by peer".into(),
+            code: None
+        }
     );
 }
 
@@ -87,7 +90,7 @@ fn ssh_sftp_and_pty_share_one_connection() {
                 .unwrap();
                 let _ = session.await;
             });
-            client::connect_stream(client_config, peer, handler)
+            client::connect_stream(client_config, handler.observe(peer), handler)
         })
     };
     match attempt(options.clone()) {
@@ -513,7 +516,7 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
                     let session = server::run_stream(server, socket, echo).await.unwrap();
                     let _ = session.await;
                 });
-                client::connect_stream(config, peer, handler)
+                client::connect_stream(config, handler.observe(peer), handler)
             },
         )
         .unwrap();
@@ -598,6 +601,17 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
                 itinavis_terminal::Session::end_reason(&disconnected),
                 Some(&SessionEnd::ServerDisconnected("maintenance".into()))
             );
+            let server_event = itinavis_terminal::ConnectionEvent::ServerDisconnect(
+                russh::Disconnect::ByApplication as u32,
+            );
+            for (term, expected) in [(&closed, false), (&disconnected, true)] {
+                let log = itinavis_terminal::Session::connection_log(term).unwrap();
+                assert!(log.last_reply_ms.is_some());
+                assert_eq!(
+                    log.events.iter().any(|(_, event)| *event == server_event),
+                    expected
+                );
+            }
         }
     }
 }

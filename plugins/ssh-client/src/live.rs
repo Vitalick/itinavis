@@ -2,6 +2,7 @@
 use super::*;
 use itinavis_terminal::{Session, SessionEnd};
 use std::{env, io::Read};
+mod keepalive;
 
 fn fixture() -> Options {
     let path = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
