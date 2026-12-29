@@ -3,6 +3,25 @@ use super::*;
 use crate::{assets::IconName as Icon, controls::Checkbox};
 
 impl Library {
+    // A row revealed after a paste or rename may have a preview without
+    // being the user's starting point for the next checkbox selection.
+    fn single_mark(&self) -> Option<&str> {
+        let key = self.selected.as_ref()?;
+        (self.marked.is_empty() && !key.imported && self.range_start.as_ref() == Some(&key.name))
+            .then_some(key.name.as_str())
+    }
+
+    fn is_marked(&self, name: &str) -> bool {
+        self.marked.contains(name) || self.single_mark() == Some(name)
+    }
+
+    fn extend_selection(&mut self) {
+        if let Some(name) = self.single_mark() {
+            self.marked.insert(name.to_owned());
+        }
+        self.selected = None;
+    }
+
     pub(super) fn clear_marks(&mut self) {
         self.marked.clear();
         self.range_start = None;
@@ -19,7 +38,7 @@ impl Library {
             return;
         }
         self.show_checks = true;
-        self.selected = None;
+        self.extend_selection();
         let mut range = None;
         if extend && let Some(anchor) = &self.range_start {
             let names = self.visible_saved_names(cx);
@@ -52,7 +71,7 @@ impl Library {
         if self.busy {
             return;
         }
-        self.selected = None;
+        self.extend_selection();
         self.range_start = None;
         for name in names {
             if checked {
@@ -123,7 +142,7 @@ impl Library {
         names: Vec<String>,
         cx: &Context<Self>,
     ) -> Checkbox {
-        let count = names.iter().filter(|n| self.marked.contains(*n)).count();
+        let count = names.iter().filter(|n| self.is_marked(n)).count();
         Checkbox::new(id)
             .accessibility_label(title)
             .checked(count > 0 && count == names.len())
@@ -145,7 +164,7 @@ impl Library {
         } else {
             let path = name.to_owned();
             Checkbox::new(SharedString::from(format!("check-command-{name}")))
-                .checked(self.marked.contains(name))
+                .checked(self.is_marked(name))
                 .accessibility_label(path.clone())
                 .disabled(self.busy)
                 .on_change(cx.listener(move |s, _, win, cx| {
@@ -177,9 +196,10 @@ impl Library {
     }
 
     pub(super) fn selection_summary(&self, cx: &Context<Self>) -> Div {
+        let count = self.marked.len().max(usize::from(self.selected.is_some()));
         sidebar_tree::selection_summary(
             "snippet.count",
-            label("common.marked_count").replace("{count}", &self.marked.len().to_string()),
+            label("common.marked_count").replace("{count}", &count.to_string()),
         )
         .on_key_down(cx.listener(Self::selection_key))
     }
@@ -222,9 +242,7 @@ impl Library {
         cx: &Context<Self>,
     ) -> Div {
         let count = self.marked.len();
-        let can_select = self
-            .matching_names(query)
-            .any(|name| !self.marked.contains(name));
+        let can_select = self.matching_names(query).any(|name| !self.is_marked(name));
         let current = self.current_key(cx);
         let can_edit = !current.imported && !current.name.is_empty();
         let single_command = match count {
@@ -259,9 +277,10 @@ impl Library {
                         s.mark_group(&names, true, win, cx);
                     }));
                 let clear = Button::new("snippet.clear")
-                    .disabled(count == 0 || self.busy)
+                    .disabled((count == 0 && self.selected.is_none()) || self.busy)
                     .on_click(cx.listener(|s, _, _, cx| {
                         s.clear_marks();
+                        s.selected = None;
                         cx.notify();
                     }));
                 sidebar_tree::selection_actions(

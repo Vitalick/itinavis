@@ -32,8 +32,7 @@ impl Manager {
             let _ = m.update_in(cx, |m, win, cx| {
                 if !cx.has_active_drag()
                     && win.focused(cx) == focus
-                    && m.store.read(cx).mark_count() == 0
-                    && m.visible_target(cx).as_ref() == Some(&target)
+                    && m.single_target(cx).as_ref() == Some(&target)
                 {
                     m.rename_row(target, win, cx);
                 }

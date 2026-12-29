@@ -186,7 +186,7 @@ impl Library {
                 let caption = self.name_label(
                     &key,
                     key.caption(if show_path { name } else { title }),
-                    selected,
+                    selected && self.marked.is_empty(),
                     cx,
                 );
                 let command = if key.imported {
@@ -216,9 +216,7 @@ impl Library {
                         if event.click_count() != 1 || mods != Modifiers::default() {
                             s.pending_rename = None;
                         }
-                        if !key.imported
-                            && (s.show_checks || mods.shift || mods.control || mods.secondary(cx))
-                        {
+                        if !key.imported && (mods.shift || mods.control || mods.secondary(cx)) {
                             if event.click_count() == 1 {
                                 s.mark_command(&key.name, mods.shift, win, cx);
                             }

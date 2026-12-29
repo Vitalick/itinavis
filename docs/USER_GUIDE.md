@@ -1283,7 +1283,7 @@ Click a server to select it. Double-click its name or press **Enter** to open an
 
 The double-click setting leaves the buttons in the same order. If only one connection method is available, only that button appears. Storage-only profiles show the folder.
 
-Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
+Click a server to select only that row, even if it was part of a larger selection. The count reads **Selected · 1** even with checkboxes hidden. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Double-click a selected server to open the selection in list order using each profile’s launch mode. Delete and the trash button show the same confirmation list. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
 
 [↑ Tasks](#tasks)
 
@@ -1301,7 +1301,7 @@ Both lists have four buttons to the left of the gear in the header. The plus cre
 
 The server list, saved commands and recipients use the same double checkmark for **Select all** and eraser for **Clear all**. In the server selection row, the lightning bolt to the left of the scissors opens **Quick connect** (`Alt+Q`). Use the arrow beside it for **Connect…** (`Alt+Shift+Q`). In the command list the paper plane in the same position is **Send command**. Both lists group **Cut**, **Copy**, **Paste** and **Edit** beside **Delete**. Use the button before the pencil to duplicate a server or pin a command to the top toolbar. In narrow panels use the context menu for clipboard actions.
 
-1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
+1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-clicking leaves the selection and its count unchanged. On an unselected row the menu applies only to that server.
 2. The count above the tree shares a row with the same icons as each server. For the checked servers, the terminal opens SSH, the two panes open SSH and SFTP in separate tabs and the folder opens files. The pencil next to the trash button opens **Edit** for the selected profiles. Check the tab names or review the profiles before saving. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
 3. To move or duplicate profiles, choose **Profiles and folders > Cut** or **Copy**. In the same list, right-click a folder or the empty area at the root and choose **Paste into this folder**. Check the destination. Copies get new IDs, and a number distinguishes duplicate names.
 4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
@@ -1592,7 +1592,7 @@ Scroll the list with the wheel, trackpad or scrollbar. The search field and butt
 
 ### Delete several saved commands
 
-1. With at least two entries in **Saved commands**, click **Show selection checkboxes**. Check a command or a whole folder. Shift-click a second command to select the visible range.
+1. With at least two entries in **Saved commands**, click one command. Check that the count reads **Selected · 1**. Ctrl-click another command to add it or Shift-click to select the visible range. Right-clicking keeps the selection. A single left click selects just that command. Use **Show selection checkboxes** to check individual commands or whole folders.
 2. Click **Select all** above the list, even when checkboxes are hidden. During a search, this button and the header checkbox select all matches, including those in collapsed folders. Earlier selections outside the search remain checked. Use **Clear all** to start over.
 3. Check the count above the tree. Click the trash button or press **Delete** with the list focused. Review all folder paths and click **Delete** once. Clear the search and check that only the listed commands disappeared. The draft and terminal output stay unchanged.
 

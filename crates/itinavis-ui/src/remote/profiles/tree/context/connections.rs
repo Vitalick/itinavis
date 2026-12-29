@@ -36,24 +36,21 @@ impl Launch {
 impl Manager {
     pub(super) fn action_profiles<'a>(
         &self,
-        group: Option<&str>,
+        target: &Target,
         store: &'a Store,
     ) -> Vec<&'a Profile> {
+        let Target::Group(path) = target else {
+            return match target {
+                Target::Profile(id) => self.launch_profiles(Some(*id), store),
+                Target::Selection => self.launch_profiles(None, store),
+                _ => Vec::new(),
+            };
+        };
         let mut rows = Vec::new();
         self.branches("", 0, "", true, &mut rows, store);
         rows.into_iter()
             .filter_map(|row| match row {
-                Row::Server(profile, _)
-                    if group.map_or_else(
-                        || {
-                            store.checked.contains(&profile.id)
-                                || store.mark_count() == 0 && store.cursor == Some(profile.id)
-                        },
-                        |path| group_contains(path, &profile.group),
-                    ) =>
-                {
-                    Some(profile)
-                }
+                Row::Server(profile, _) if group_contains(path, &profile.group) => Some(profile),
                 _ => None,
             })
             .collect()
@@ -62,12 +59,12 @@ impl Manager {
     fn context_requests(
         &self,
         launch: Launch,
-        group: Option<&str>,
+        target: &Target,
         anchor: tabs::TabId,
         store: &Store,
     ) -> Vec<Request> {
         let mut requests = Vec::new();
-        for profile in self.action_profiles(group, store) {
+        for profile in self.action_profiles(target, store) {
             let Some(mode) = launch.mode(profile, &store.data) else {
                 continue;
             };
@@ -87,7 +84,7 @@ impl Manager {
     pub(super) fn launch_selection(
         &mut self,
         launch: Launch,
-        group: Option<&str>,
+        target: &Target,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -103,7 +100,7 @@ impl Manager {
         } else {
             self.anchor
         };
-        let requests = self.context_requests(launch, group, anchor, store.read(cx));
+        let requests = self.context_requests(launch, target, anchor, store.read(cx));
         if requests.is_empty() {
             return;
         }

@@ -48,6 +48,34 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         win.render_frame(cx);
         let library = workspace.read(cx).command_library.clone().unwrap();
         assert!(win.try_find("snippet.check-all").is_none());
+        let count = |win: &mut gpui_kit::Window, n: usize| {
+            let expected =
+                itinavis::label("common.marked_count").replace("{count}", &n.to_string());
+            assert_eq!(win.find("snippet.count").label(), Some(expected.as_str()));
+        };
+        count(win, 0);
+        win.click("saved-command-Location", cx);
+        count(win, 1);
+        assert!(win.try_find("snippet.check-all").is_none());
+        win.click_with_modifiers(
+            "saved-command-Git/Status",
+            gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        count(win, 2);
+        win.right_click("saved-command-Git/History", cx);
+        count(win, 2);
+        win.press("escape", cx);
+        win.click("saved-command-Git/Status", cx);
+        count(win, 1);
+        assert_eq!(win.find("check-command-Git/Status").checked(), Some(true));
+        assert_eq!(win.find("check-command-Location").checked(), Some(false));
+        win.click("snippet.clear", cx);
+        count(win, 0);
+        win.click("snippet.check-mode", cx);
         let heading = win.find("library-heading").bounds();
         let gear = win.find("snippet.more").bounds();
         let order = win.find("snippet.order").bounds();
@@ -180,8 +208,8 @@ async fn mark_ranges_and_delete_only_matching_saved_paths_after_confirmation(
         win.click("cancel", cx);
         win.render_frame(cx);
         assert_eq!(library.read(cx).saved.len(), 4);
-        win.click("saved-command-Git/Status", cx);
-        win.click("saved-command-Git/Status", cx);
+        win.click("check-command-Git/Status", cx);
+        win.click("check-command-Git/Status", cx);
         win.press("delete", cx);
         win.render_frame(cx);
         assert!(win.has_active_dialog(cx));

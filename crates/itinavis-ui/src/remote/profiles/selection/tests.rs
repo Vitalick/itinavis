@@ -608,7 +608,21 @@ async fn right_drag_selects_until_release_and_routes_ordered_tabs(cx: &mut TestA
     })
     .unwrap();
     cx.run_until_parked();
-    cx.update(|cx| assert_eq!(panel.read(cx).store.read(cx).checked, [1].into()));
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(panel.read(cx).store.read(cx).checked, [2, 3].into());
+        let mut menu = win.within("popup-menu");
+        let item = menu.find_by_label(&itinavis::label("server.open.ssh"));
+        menu.click(item.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let queue = &owner.read(cx).server_queue;
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].original.id, 1);
+        assert_eq!(panel.read(cx).store.read(cx).checked, [2, 3].into());
+    });
 }
 
 #[gpui_kit::test]
@@ -814,9 +828,10 @@ async fn server_menu_navigates_search_and_refreshes_the_tree(cx: &mut TestAppCon
     })
     .unwrap();
     cx.run_until_parked();
-    cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(2)));
+    // Opening the menu on Server 1 no longer moves the search cursor there.
+    cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(3)));
     choose(cx, "server.actions.next");
-    cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(2)));
+    cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(1)));
     let mut edited = saved.clone();
     edited.profiles[0].name = "Edited".to_string();
     catalog::save(&path, &saved, edited).unwrap();
@@ -1341,14 +1356,16 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
         assert!(win.try_find(("server-caption", 3usize)).is_none());
         win.click("server-check-mode", cx);
         win.render_frame(cx);
-        win.click(("check-server", 3usize), cx);
+        assert_eq!(win.find(("check-server", 3usize)).checked(), Some(true));
     })
     .unwrap();
     cx.run_until_parked();
     let verify = |cx: &mut TestAppContext, expected: &[u64]| {
         cx.update(|cx| {
             let state = panel.read(cx);
-            assert_eq!(state.selected, Some(3));
+            if expected.is_empty() {
+                assert_eq!(state.selected, None);
+            }
             assert_eq!(
                 state.store.read(cx).checked,
                 expected.iter().copied().collect()
@@ -1439,7 +1456,7 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
             panel.read(cx).store.read(cx).group_cursor.as_deref(),
             Some("Team/Operations")
         );
-        assert_eq!(panel.read(cx).store.read(cx).checked, [2, 3].into());
+        assert_eq!(panel.read(cx).store.read(cx).checked, [2].into());
         assert_eq!(panel.read(cx).visible_servers(cx), [1, 3]);
     });
     // A previous cursor in a closed group must not join a fresh Ctrl selection.
@@ -1525,7 +1542,6 @@ async fn double_click_opens_the_whole_selection_with_each_servers_own_mode(
                 cx,
             );
             win.render_frame(cx);
-            win.click(("server", 2usize), cx);
             assert_eq!(panel.read(cx).store.read(cx).checked, [1, 2].into());
             win.double_click(("server", 1usize), cx);
         })
@@ -1546,7 +1562,7 @@ async fn double_click_opens_the_whole_selection_with_each_servers_own_mode(
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             win.click(("server", 3usize), cx);
-            assert!(panel.read(cx).store.read(cx).checked.is_empty());
+            assert_eq!(panel.read(cx).store.read(cx).checked, [3].into());
         })
         .unwrap();
     }
@@ -1581,6 +1597,19 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
         assert!(win.find(("server-ssh", 1usize)).visible());
         assert!(win.try_find(("check-server", 1usize)).is_none());
         assert!(win.try_find(("server-caption", 1usize)).is_none());
+        let count = |win: &mut gpui_kit::Window, n: usize| {
+            let expected =
+                itinavis::label("common.marked_count").replace("{count}", &n.to_string());
+            assert_eq!(
+                win.find("server-selection-count").label(),
+                Some(expected.as_str())
+            );
+        };
+        count(win, 0);
+        win.click(("server", 1usize), cx);
+        count(win, 1);
+        win.click("server-clear-selection", cx);
+        count(win, 0);
         win.click(("server", 1usize), cx);
         win.click_with_modifiers(
             ("server", 3usize),
@@ -1600,8 +1629,12 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
             cx,
         );
         assert_eq!(panel.read(cx).store.read(cx).checked, [1, 3].into());
+        count(win, 2);
+        win.click(("server", 1usize), cx);
+        count(win, 1);
+        assert_eq!(panel.read(cx).store.read(cx).checked, [1].into());
         win.click(("server", 2usize), cx);
-        assert!(panel.read(cx).store.read(cx).checked.is_empty());
+        assert_eq!(panel.read(cx).store.read(cx).checked, [2].into());
         assert_eq!(panel.read(cx).tree_cursor(cx), Some(2));
         win.click("server-search", cx);
         win.input("server-1", cx);

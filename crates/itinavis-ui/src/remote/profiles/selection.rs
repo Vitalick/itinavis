@@ -6,6 +6,14 @@ use std::rc::Rc;
 #[cfg(test)]
 mod tests;
 
+// On release show the single row immediately. If the OS reports a second
+// click on that row, launch the set that was selected before the first one.
+pub(super) struct DoubleClickSelection {
+    row: u64,
+    profiles: BTreeSet<u64>,
+    groups: BTreeSet<String>,
+}
+
 impl Store {
     pub(super) fn mark_count(&self) -> usize {
         self.checked.len() + self.checked_groups.len()
@@ -14,6 +22,13 @@ impl Store {
     pub(super) fn prune_marks(&mut self) {
         self.data
             .retain_complete_groups(&self.checked, &mut self.checked_groups);
+    }
+
+    pub(super) fn clear_empty_cursor(&mut self) {
+        if self.mark_count() == 0 {
+            self.cursor = None;
+            self.group_cursor = None;
+        }
     }
 }
 
@@ -283,6 +298,7 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let previous = self.server_context.double_click_selection.take();
         let modifiers = event.modifiers();
         let extend = modifiers.control || modifiers.platform;
         if modifiers.shift {
@@ -294,26 +310,25 @@ impl Manager {
             if data.profile(id).is_none_or(Profile::unavailable) {
                 return;
             }
-            let previous = self.tree_cursor(cx).filter(|&old| {
-                old != id
-                    && self.store.read(cx).mark_count() == 0
-                    && self.visible_servers(cx).contains(&old)
-            });
             self.check(cx, |selected| {
-                if selected.is_empty() {
-                    selected.extend(previous);
-                }
                 if !selected.remove(&id) {
                     selected.insert(id);
                 }
             });
             return;
         }
-        let store = self.store.read(cx);
-        if store.mark_count() != 0 && !store.checked.contains(&id) {
-            self.clear_marks(cx);
-        }
         if event.click_count() == 2 {
+            if let Some(previous) = previous.filter(|selection| selection.row == id) {
+                self.store.update(cx, |store, cx| {
+                    if store.mark_count() == 1 && store.checked.contains(&id) {
+                        store.checked = previous.profiles;
+                        store.checked.retain(|id| store.data.profile(*id).is_some());
+                        store.checked_groups = previous.groups;
+                        store.prune_marks();
+                        cx.notify();
+                    }
+                });
+            }
             self.open_row(id, win, cx);
             return;
         }
@@ -323,6 +338,20 @@ impl Manager {
         }
         self.page = Page::Summary;
         self.point_to(id, cx);
+        self.server_context.double_click_selection = self.store.update(cx, |store, cx| {
+            let selected = store.checked.contains(&id) && store.mark_count() > 1;
+            let profiles = std::mem::take(&mut store.checked);
+            let groups = std::mem::take(&mut store.checked_groups);
+            if store.data.profile(id).is_some_and(|p| !p.unavailable()) {
+                store.checked.insert(id);
+            }
+            cx.notify();
+            selected.then_some(DoubleClickSelection {
+                row: id,
+                profiles,
+                groups,
+            })
+        });
         self.error = None;
         cx.notify();
     }
@@ -431,7 +460,12 @@ impl Manager {
             .filter(|p| store.checked.contains(&p.id))
             .all(|p| !p.unavailable() && (p.storage.is_some() || channels.files));
         let mut count = if store.checked_groups.is_empty() {
-            label("common.marked_count").replace("{count}", &store.checked.len().to_string())
+            let count = if store.checked.is_empty() {
+                usize::from(self.visible_target(cx).is_some())
+            } else {
+                store.checked.len()
+            };
+            label("common.marked_count").replace("{count}", &count.to_string())
         } else {
             counts(store.checked.len(), store.checked_groups.len())
         };

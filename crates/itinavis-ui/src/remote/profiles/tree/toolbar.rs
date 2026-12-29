@@ -107,6 +107,8 @@ impl Manager {
         };
         let empty = current.is_none() && store.mark_count() == 0;
         let can_edit_batch = !store.checked.is_empty()
+            && !(store.mark_count() == 1
+                && store.cursor.is_some_and(|id| store.checked.contains(&id)))
             && store
                 .data
                 .profiles
@@ -119,12 +121,12 @@ impl Manager {
             d.child(
                 tool("server-cut", "server.actions.cut", Icon::Scissors, "Ctrl+X")
                     .disabled(empty || readonly)
-                    .on_click(cx.listener(|m, _, _, cx| m.copy_selection(true, cx))),
+                    .on_click(cx.listener(|m, _, _, cx| m.copy_selection(None, true, cx))),
             )
             .child(
                 tool("server-copy", "server.actions.copy", Icon::Copy, "Ctrl+C")
                     .disabled(empty)
-                    .on_click(cx.listener(|m, _, _, cx| m.copy_selection(false, cx))),
+                    .on_click(cx.listener(|m, _, _, cx| m.copy_selection(None, false, cx))),
             )
             .child(
                 tool(

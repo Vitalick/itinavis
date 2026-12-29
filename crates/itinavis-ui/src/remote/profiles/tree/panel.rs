@@ -168,19 +168,19 @@ impl Manager {
                         let mut menu = menu
                             .item(
                                 super::context::action(&owner, "server.actions.cut", |m, _, cx| {
-                                    m.copy_selection(true, cx)
+                                    m.copy_selection(None, true, cx)
                                 })
                                 .disabled(disabled),
                             )
                             .item(super::context::action(
                                 &owner,
                                 "server.actions.copy",
-                                |m, _, cx| m.copy_selection(false, cx),
+                                |m, _, cx| m.copy_selection(None, false, cx),
                             ))
                             .item(super::context::action(
                                 &owner,
                                 "server.actions.copy_path",
-                                |m, _, cx| m.copy_path(cx),
+                                |m, _, cx| m.copy_path(None, cx),
                             ));
                         if let Some(Target::Profile(id)) = target {
                             menu = menu.item(
@@ -484,7 +484,7 @@ impl Manager {
                     .disabled(store.busy || marked == total)
                     .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
                 Button::new("server-clear-selection")
-                    .disabled(store.mark_count() == 0)
+                    .disabled(count == 0 && self.visible_target(cx).is_none())
                     .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
                 compact_selection,
             ));

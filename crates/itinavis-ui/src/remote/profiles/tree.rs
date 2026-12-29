@@ -206,8 +206,9 @@ impl Manager {
             profile.name.clone()
         };
         let store = self.store.read(cx);
-        let selected = store.mark_count() == 0 && self.tree_cursor(cx) == Some(id);
-        let checked = self.store.read(cx).checked.contains(&id);
+        let checked = store.checked.contains(&id);
+        let selected = self.tree_cursor(cx) == Some(id)
+            && (store.mark_count() == 0 || (checked && store.mark_count() == 1));
         let reason = profile.disabled_reason();
         let unavailable = reason.is_some();
         let storage = profile.storage.is_some();
@@ -796,7 +797,10 @@ impl Manager {
             }
         }
         if !extend {
-            self.clear_marks(cx);
+            self.store.update(cx, |store, _| {
+                store.checked.clear();
+                store.checked_groups.clear();
+            });
         }
         self.set_marks(marks, true, cx);
     }
@@ -903,6 +907,7 @@ impl Manager {
                 }
             }
             store.prune_marks();
+            store.clear_empty_cursor();
             cx.notify();
         });
         cx.notify();
@@ -920,6 +925,7 @@ impl Manager {
         self.store.update(cx, |store, cx| {
             store.checked.clear();
             store.checked_groups.clear();
+            store.clear_empty_cursor();
             cx.notify();
         });
         cx.notify();
@@ -1169,9 +1175,9 @@ impl Manager {
                             m.rename_row(target, win, cx)
                         }
                     }
-                    "c" if primary && mods.shift && !mods.alt => m.copy_path(cx),
+                    "c" if primary && mods.shift && !mods.alt => m.copy_path(None, cx),
                     "c" | "x" if primary && !mods.shift && !mods.alt => {
-                        m.copy_selection(e.keystroke.key == "x", cx)
+                        m.copy_selection(None, e.keystroke.key == "x", cx)
                     }
                     "v" if primary && !mods.shift && !mods.alt => {
                         m.paste(&m.current_group(cx), win, cx)

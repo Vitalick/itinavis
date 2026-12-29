@@ -13,7 +13,7 @@ impl Manager {
         };
         let m = manager.read(cx);
         let store = m.store.read(cx);
-        let profiles = m.action_profiles(Some(path), store);
+        let profiles = m.action_profiles(&Target::Group(path.to_owned()), store);
         for (launch, key) in [
             (Launch::Folder, "server.actions.tabs"),
             (Launch::Window, "server.actions.window"),
@@ -23,10 +23,10 @@ impl Manager {
                 .iter()
                 .any(|p| launch.mode(p, &store.data).is_some())
             {
-                let folder = path.to_owned();
+                let folder = Target::Group(path.to_owned());
                 menu = menu.item(
                     action(owner, key, move |m, win, cx| {
-                        m.launch_selection(launch, Some(&folder), win, cx)
+                        m.launch_selection(launch, &folder, win, cx)
                     })
                     .disabled(busy),
                 );
@@ -54,10 +54,10 @@ impl Manager {
             .disabled(busy),
         );
         if profiles.iter().any(|p| !p.unavailable()) && Self::desktop_shortcuts_supported() {
-            let folder = path.to_owned();
+            let folder = Target::Group(path.to_owned());
             menu = menu.item(
                 action(owner, "server.actions.shortcuts", move |m, win, cx| {
-                    m.create_shortcuts(Some(&folder), win, cx)
+                    m.create_shortcuts(&folder, win, cx)
                 })
                 .disabled(busy),
             );
@@ -66,10 +66,10 @@ impl Manager {
             .iter()
             .any(|p| !matches!(p.storage, Some(Storage::Unavailable(_))))
         {
-            let folder = path.to_owned();
+            let folder = Target::Group(path.to_owned());
             menu = menu.item(
                 action(owner, "server.actions.export", move |m, win, cx| {
-                    m.export_selection(Some(&folder), win, cx)
+                    m.export_selection(&folder, win, cx)
                 })
                 .disabled(busy),
             );
