@@ -278,6 +278,7 @@ impl Preferences {
             Section::General => {
                 self.draft.language = defaults.language;
                 self.draft.appearance = defaults.appearance;
+                self.draft.automatic_update_checks = defaults.automatic_update_checks;
                 self.preview(win, cx);
             }
             Section::Startup => {
@@ -890,6 +891,7 @@ impl Render for Preferences {
 
 impl Workspace {
     pub(super) fn publish_settings(&mut self, next: Settings, cx: &mut Context<Self>) {
+        updates::set_automatic_checks(next.automatic_update_checks, cx);
         self.apply_window_settings(next, cx);
         self.share_settings(cx);
     }

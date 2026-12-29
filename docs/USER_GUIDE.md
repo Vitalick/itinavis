@@ -92,7 +92,10 @@ Your browser opens [Vitalick/itinavis](https://github.com/Vitalick/itinavis). Th
 
 ### Update Itinavis
 
-Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup and every four hours while the app stays open. Background checks pause while you confirm or download an update. After restarting, choose **Dismiss** on the update result to resume checks.
+Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. By default, Itinavis checks for stable releases at startup and every four hours. Checks pause during confirmation, download and while the installation result is visible. **Dismiss** closes the message without starting a check.
+
+1. For manual checks only, open **All settings… > General**, clear **Automatically check for updates** and click **Apply**.
+2. Choose **Check for updates** from the menu. **About Itinavis** opens without contacting either source. Click **Check for updates** in the dialog to see progress. The setting survives a restart.
 
 [↑ Tasks](#tasks)
 

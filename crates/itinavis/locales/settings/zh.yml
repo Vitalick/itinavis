@@ -46,6 +46,7 @@ settings:
   english: "English"
   error: "设置错误"
   general: "常规"
+  automatic_update_checks: "自动检查更新"
   language: "语言"
   layout: "继续上次的工作"
   layout_hint: "恢复窗口、文件夹、标签页和光标位置。本地 Shell 会重新启动，不会重复执行命令。"

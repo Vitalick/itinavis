@@ -19,8 +19,8 @@ use releases::{CheckPhase, Offer, Source, check};
 #[cfg(test)]
 mod tests;
 pub(super) use notification::{
-    check_at_startup, check_now, has_update_action, render_about_updates, render_update_action,
-    render_update_result,
+    check_at_startup, check_from_menu, has_update_action, render_about_updates,
+    render_update_action, render_update_result, set_automatic_checks,
 };
 #[cfg(target_os = "linux")]
 mod linux;

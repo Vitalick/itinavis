@@ -4,7 +4,7 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 #[gpui_kit::test]
 async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::TestAppContext) {
     use crate::{bind_keys, menus::Item};
-    use gpui_kit::{AppContext, px, size, test::TestWindowExt};
+    use gpui_kit::{AppContext, component::WindowExt, px, size, test::TestWindowExt};
     use itinavis_files::{LocalFiles, Location};
     use notification::UpdateState;
 
@@ -168,9 +168,18 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         assert!(win.try_find("about-update").is_none());
         assert!(win.try_find("install-update").is_none());
         assert!(win.find("check-updates").visible());
+        win.close_dialog(cx);
         notification::check_at_startup(Some(env!("CARGO_PKG_VERSION").parse().unwrap()), cx);
         win.render_frame(cx);
         assert!(win.find("dismiss-installed").visible());
+        win.click("dismiss-installed", cx);
+        assert!(cx.try_global::<UpdateState>().is_none());
+        notification::set_automatic_checks(false, cx);
+        workspace.update(cx, |w, cx| w.perform(Item::CheckUpdates, win, cx));
+        win.render_frame(cx);
+        assert!(win.find("check-updates").visible());
+        assert!(cx.try_global::<UpdateState>().is_none());
+        win.press("escape", cx);
         notification::check_at_startup(Some(Version::new(42, 0, 0)), cx);
         win.render_frame(cx);
         assert!(win.try_find("dismiss-installed").is_none());

@@ -46,6 +46,7 @@ settings:
   english: "English"
   error: "Settings error"
   general: "General"
+  automatic_update_checks: "Automatically check for updates"
   language: "Language"
   layout: "Continue where I left off"
   layout_hint: "Restore windows, folders, tabs and cursor positions. Local shells restart without replaying commands."

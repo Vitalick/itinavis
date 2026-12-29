@@ -826,7 +826,7 @@ impl Workspace {
             Launch | Manage => self.launch_dialog((cmd == Manage).then_some(0), win, cx),
             Plugins => self.show_plugins(win, cx),
             CheckUpdates => {
-                updates::check_now(cx);
+                updates::check_from_menu(cx);
                 self.help_dialog(About, win, cx);
             }
             Shortcuts | About | Handbook | Diagnostics => self.help_dialog(cmd, win, cx),

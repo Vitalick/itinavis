@@ -108,6 +108,10 @@ fn main() {
                 if let Some(error) = initial_error {
                     workspace.update(cx, |w, _| w.settings_error = Some(error));
                 }
+                updates::set_automatic_checks(
+                    workspace.read(cx).settings.automatic_update_checks,
+                    cx,
+                );
                 updates::check_at_startup(expected_update, cx);
                 let closing = workspace.downgrade();
                 window.on_window_should_close(cx, move |win, cx| {

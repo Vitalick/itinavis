@@ -17,6 +17,24 @@ mod tests;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 
+struct AutomaticChecks(bool);
+impl Global for AutomaticChecks {}
+
+pub(crate) fn set_automatic_checks(enabled: bool, cx: &mut App) {
+    cx.set_global(AutomaticChecks(enabled));
+}
+
+fn automatic_checks(cx: &App) -> bool {
+    cx.try_global::<AutomaticChecks>()
+        .is_none_or(|checks| checks.0)
+}
+
+pub(crate) fn check_from_menu(cx: &mut App) {
+    if automatic_checks(cx) {
+        check_now(cx);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Checks {
     website: Option<CheckPhase>,
@@ -197,6 +215,9 @@ fn run_with_progress<P: Send + 'static, T: Send + 'static>(
 }
 
 fn check_releases(automatic: bool, cx: &mut App) {
+    if automatic && !automatic_checks(cx) {
+        return;
+    }
     if cx
         .try_global::<UpdateState>()
         .is_some_and(UpdateState::busy)
@@ -537,7 +558,10 @@ pub(crate) fn render_update_result(cx: &App) -> Option<Div> {
                         .small()
                         .ghost()
                         .label(label("update.dismiss"))
-                        .on_click(|_, _, cx| check_releases(true, cx)),
+                        .on_click(|_, _, cx| {
+                            cx.remove_global::<UpdateState>();
+                            cx.refresh_windows();
+                        }),
                 ),
         );
     }
